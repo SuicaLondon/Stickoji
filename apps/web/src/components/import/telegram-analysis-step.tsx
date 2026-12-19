@@ -1,3 +1,4 @@
+import { hostedStickerAnalysis } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { TelegramImported } from '../../hooks/import/use-telegram-import'
 import { useStickerJobs } from '../../hooks/queue/use-jobs'
@@ -34,7 +35,7 @@ export function TelegramAnalysisStep({ imported }: { imported: TelegramImported 
   const state = stepState(jobs, queued)
   let reason = null
   if (queued === 0 && !jobs?.length) {
-    reason = m.analysisReady
+    if (!hostedStickerAnalysis) reason = m.analysisReady
     if (imported.preview.alreadyImported) reason = m.queueReuse
   }
   return (
@@ -42,7 +43,7 @@ export function TelegramAnalysisStep({ imported }: { imported: TelegramImported 
       state={state}
       title={m.stepAnalysis}
       description={t(m.jobsQueued, { count: queued })}
-      aside={state === 'active' && <LiveIndicator />}
+      aside={!hostedStickerAnalysis && state === 'active' && <LiveIndicator />}
     >
       {reason && <p className="text-small text-muted">{reason}</p>}
       {jobs !== undefined && jobs.length > 0 && (

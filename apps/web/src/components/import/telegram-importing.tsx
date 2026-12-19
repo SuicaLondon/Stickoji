@@ -1,3 +1,4 @@
+import { hostedStickerAnalysis } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { Messages } from '../../locales/en'
 import type { TelegramPreview } from '../../types/api'
@@ -11,6 +12,7 @@ function analysisPlan(
   m: Messages['import']['telegram'],
 ): { state: StepState; description: string } {
   if (preview.alreadyImported) return { state: 'skipped', description: m.queueReuse }
+  if (hostedStickerAnalysis) return { state: 'waiting', description: m.hostedAnalysis }
   return { state: 'waiting', description: m.queueAfter }
 }
 

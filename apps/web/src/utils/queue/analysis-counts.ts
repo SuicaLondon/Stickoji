@@ -1,4 +1,5 @@
 import type { Status } from '../../components/ui/status-mark'
+import { canAnalyzeSticker, hostedStickerAnalysis } from '../../dashboard'
 import type { Job, PostBody, Sticker } from '../../types/api'
 import { type Catalog } from '../collections/scopes'
 import { isAnalyzed, stickerStatus } from '../sticker/analysis'
@@ -14,6 +15,8 @@ export type AnalysisCounts = Record<AnalysisPart, number> & {
   total: number
   // Every sticker has an analysis, so there is nothing left to start.
   finished: boolean
+  // Keep catalog totals intact while limiting online actions to supported media.
+  hosted?: { supported: number; ready: number; analyzed: number }
 }
 
 // Paused and held jobs still sit in the queue. A failed one waits there for a retry.
@@ -40,11 +43,23 @@ export function coveredStickers(
   return stickers.filter((sticker) => members.has(sticker.id))
 }
 
-// How many stickers are in each state. For covered stickers, `ready` matches what the API would
-// queue now. It is for display: the API decides again when the admin previews and confirms.
+// The API checks eligibility again when the owner previews and confirms.
 export function countAnalysis(stickers: Sticker[], jobs: Map<string, Job>): AnalysisCounts {
   const counts = { analyzed: 0, queued: 0, failed: 0, ready: 0 }
-  for (const sticker of stickers) counts[partOf[stickerStatus(sticker, jobs.get(sticker.id))]] += 1
+  const hosted = { supported: 0, ready: 0, analyzed: 0 }
+  for (const sticker of stickers) {
+    const status = stickerStatus(sticker, jobs.get(sticker.id))
+    counts[partOf[status]] += 1
+    if (!hostedStickerAnalysis || !canAnalyzeSticker(sticker)) continue
+    hosted.supported += 1
+    if (status === 'unanalyzed') hosted.ready += 1
+    if (status === 'analyzed') hosted.analyzed += 1
+  }
   const total = stickers.length
-  return { ...counts, total, finished: total > 0 && stickers.every(isAnalyzed) }
+  return {
+    ...counts,
+    total,
+    finished: total > 0 && stickers.every(isAnalyzed),
+    ...(hostedStickerAnalysis && { hosted }),
+  }
 }

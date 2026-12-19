@@ -71,7 +71,7 @@ function Dashboard({ owner }: { owner?: Owner }) {
       >
         {hostedDashboard && (
           <p className="bg-warn-soft px-5 py-2 text-small text-warn lg:px-8">
-            {hostedStickerAnalysis && messages.app.singleAnalysis}
+            {hostedStickerAnalysis && messages.app.hostedAnalysis}
             {canEditCatalog && !hostedStickerAnalysis && messages.app.catalog}
             {!canEditCatalog && messages.app.preview}
             {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}

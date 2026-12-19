@@ -17,6 +17,12 @@ export const analysisBatchConfirm = analysisScope
     'Reanalysis requires the revision IDs from the preview.',
   )
 export type AnalysisConfirmation = z.infer<typeof analysisBatchConfirm>
+
+export function validHostedSelection({ type, id, stickerIds }: AnalysisConfirmation) {
+  if (type === 'sticker') return stickerIds.length === 1 && stickerIds[0] === id
+  return stickerIds.length > 0
+}
+
 export const analysisBatchPreview = z.object({
   ...selection,
   estimatedMicros: z.int().nonnegative(),

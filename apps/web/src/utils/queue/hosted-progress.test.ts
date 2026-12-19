@@ -88,29 +88,111 @@ it('resumes polling a stale job once after the owner requests delivery', async (
   expect(pendingDeadlines([held], [still], resumed, now + 20000, retries).size).toBe(0)
 })
 
-it('offers manual confirmation for one still in the inspector, never a set or collection', async () => {
+it('follows long batches while jobs finish, then stops after five quiet minutes', async () => {
   hostedBuild(true)
+  const { pendingDeadlines } = await import('./hosted-progress')
+  const jobs = [job('first'), job('next'), job('last')]
+  const now = Date.parse(jobs[0].created_at)
+  const minute = 60_000
+  const first = pendingDeadlines(jobs, [still], undefined, now)
+  jobs[0].state = 'completed'
+  const next = pendingDeadlines(jobs, [still], first, now + 4 * minute)
+  expect(next.get('last')).toBe(now + 9 * minute)
+  jobs[1].state = 'review'
+  const last = pendingDeadlines(jobs, [still], next, now + 8 * minute)
+  expect([...last]).toEqual([['last', now + 13 * minute]])
+  expect(pendingDeadlines(jobs, [still], last, now + 14 * minute)).toEqual(last)
+})
+
+it('resumes a running batch on load without extending the window on every poll', async () => {
+  hostedBuild(true)
+  const { pendingDeadlines } = await import('./hosted-progress')
+  const jobs = [job('worker', { state: 'running' }), job('waiting')]
+  const now = Date.parse(jobs[0].created_at) + 3_600_000
+  const active = pendingDeadlines(jobs, [still], undefined, now)
+  expect(active.get('waiting')).toBeGreaterThan(now)
+  expect(pendingDeadlines(jobs, [still], active, now + 30_000)).toEqual(active)
+  jobs[0].redeliverable = true
+  const stalled = pendingDeadlines(jobs, [still], undefined, now)
+  expect(stalled.get('waiting')).toBeLessThan(now)
+})
+
+async function hostedActions(enabled: boolean, language = 'en') {
+  hostedBuild(enabled)
+  vi.stubGlobal('navigator', { languages: [language] })
   const { createElement } = await import('react')
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { I18nProvider } = await import('../../components/shell/i18n-provider')
   const { StartAnalysis } = await import('../../components/queue/start-analysis')
   const { countAnalysis } = await import('./analysis-counts')
-  function controls(type: 'sticker' | 'set' | 'collection', item = still) {
+  return function controls(type: 'sticker' | 'set' | 'collection', items = [still]) {
     const button = createElement(StartAnalysis, {
-      scope: { type, id: item.id },
-      sticker: item,
-      name: item.id,
-      counts: countAnalysis([item], new Map()),
+      scope: { type, id: 'selection' },
+      ...(type === 'sticker' && { sticker: items[0] }),
+      name: 'selection',
+      counts: countAnalysis(items, new Map()),
     })
     return renderToStaticMarkup(createElement(I18nProvider, { children: button }))
   }
-  expect(controls('sticker')).toContain('aria-haspopup="dialog"')
-  expect(controls('sticker', { ...still, active_revision: 'version' })).toContain(
-    'aria-haspopup="dialog"',
-  )
-  expect(controls('sticker', moving)).toBe('')
+}
+
+it('keeps all analysis actions out of preview builds', async () => {
+  const controls = await hostedActions(false)
+  expect(controls('sticker')).toBe('')
   expect(controls('set')).toBe('')
   expect(controls('collection')).toBe('')
+})
+
+it('offers separate confirmation for new and previously analyzed stills in mixed batches', async () => {
+  const controls = await hostedActions(true)
+  const done = { ...still, id: 's3', active_revision: 'version' }
+  expect(controls('sticker')).toContain('aria-haspopup="dialog"')
+  expect(controls('sticker', [done])).toContain('Reanalyze')
+  for (const scope of ['set', 'collection'] as const) {
+    const both = controls(scope, [still, moving, done])
+    expect(both).toContain('Start analysis')
+    expect(both).toContain('Reanalyze')
+    expect(controls(scope, [done, moving])).not.toContain('Start analysis')
+    expect(controls(scope, [still, { ...moving, active_revision: 'v' }])).not.toContain('Reanalyze')
+    expect(controls(scope, [moving])).toContain('Only static WebP stickers')
+    expect(controls(scope, [moving])).toContain('aria-disabled="true"')
+    expect(controls(scope, [moving])).not.toContain('aria-haspopup')
+  }
+  expect(controls('sticker', [moving])).toContain('animated stickers')
+})
+
+it('explains why unsupported stickers cannot be analyzed in Traditional Chinese', async () => {
+  const controls = await hostedActions(true, 'zh-TW')
+  const { zhTW } = await import('../../locales/zh-TW')
+  expect(controls('sticker', [moving])).toContain(zhTW.analysisBatch.animation)
+  expect(controls('set', [sticker('legacy')])).toContain(zhTW.analysisBatch.staticOnly)
+})
+
+it('counts the whole catalog but skips animations, legacy files and open jobs for online actions', async () => {
+  hostedBuild(true)
+  const { countAnalysis } = await import('./analysis-counts')
+  const items = [
+    still,
+    moving,
+    sticker('legacy'),
+    { ...still, id: 'done', active_revision: 'v' },
+    { ...still, id: 'pending', active_revision: 'v' },
+    { ...still, id: 'failed' },
+  ]
+  const counts = countAnalysis(
+    items,
+    new Map([
+      ['pending', job('proposal', { state: 'review' })],
+      ['failed', job('attempt', { state: 'failed' })],
+    ]),
+  )
+  expect(counts).toMatchObject({
+    total: 6,
+    analyzed: 2,
+    ready: 3,
+    failed: 1,
+    hosted: { supported: 4, ready: 1, analyzed: 1 },
+  })
 })
 
 it('separates delivery recovery from ordinary retries and leaves held jobs alone', async () => {

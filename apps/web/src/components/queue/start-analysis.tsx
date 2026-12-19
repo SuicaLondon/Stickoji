@@ -1,11 +1,12 @@
 import { Sparkles } from 'lucide-react'
-import { useState } from 'react'
-import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
+import { useId, useState } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import type { Sticker } from '../../types/api'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisCounts, AnalysisScope } from '../../utils/queue/analysis-counts'
 import { cn } from '../../utils/shared/cn'
 import { Button } from '../ui/button'
+import { Hint } from '../ui/hint'
 import { AnalysisDialog } from './analysis-dialog'
 
 export function StartAnalysis({
@@ -26,10 +27,26 @@ export function StartAnalysis({
   const m = messages.analysisBatch
   const [selection, setSelection] = useState<AnalysisScope>()
   const [queued, setQueued] = useState<number>()
-  if (!counts) return null
-  if (hostedDashboard && (scope.type !== 'sticker' || !canAnalyzeSticker(sticker))) return null
-  const ready = counts.ready > 0
-  if (hostedDashboard && !selection && !ready && !counts.analyzed) return null
+  const reasonId = useId()
+  if (!counts || (hostedDashboard && !counts.hosted)) return null
+  if (counts.hosted?.supported === 0 && counts.total > 0 && !selection) {
+    let reason = m.staticOnly
+    if (sticker?.moving) reason = m.animation
+    return (
+      <>
+        <Button size={size} unavailable aria-describedby={reasonId}>
+          {m.start}
+          <span className="sr-only"> {name}</span>
+        </Button>
+        <Hint id={reasonId} className="max-w-60">
+          {reason}
+        </Hint>
+      </>
+    )
+  }
+  const eligible = counts.hosted ?? counts
+  const ready = eligible.ready > 0
+  const repeat = eligible.analyzed > 0
   let hint: string | undefined
   if (!ready) hint = m.nothingReady
   let result = ''
@@ -46,11 +63,11 @@ export function StartAnalysis({
       >
         {result}
       </span>
-      {(counts.analyzed > 0 || counts.finished) && (
+      {(repeat || (!hostedDashboard && counts.finished)) && (
         <Button
           size={size}
           aria-haspopup="dialog"
-          unavailable={counts.analyzed === 0}
+          unavailable={!repeat}
           onClick={() => {
             setQueued(undefined)
             setSelection({ ...scope, reanalyze: true })
@@ -60,7 +77,7 @@ export function StartAnalysis({
           {scope.type !== 'sticker' && <span className="sr-only"> {name}</span>}
         </Button>
       )}
-      {!counts.finished && (
+      {!counts.finished && (ready || !hostedDashboard) && (
         <Button
           size={size}
           aria-haspopup="dialog"

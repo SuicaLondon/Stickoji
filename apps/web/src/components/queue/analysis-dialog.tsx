@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isQueueUnavailable, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
+import { hostedStickerAnalysis } from '../../dashboard'
 import { useAction } from '../../hooks/app/use-action'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
@@ -48,6 +49,11 @@ export function AnalysisDialog({
   )
   const stickerIds = preview.data?.stickerIds ?? []
   const count = stickerIds.length
+  const batch = scope.type !== 'sticker'
+  const deliveryUncertain = isQueueUnavailable(confirm.error)
+  let failure = ''
+  if (confirm.isError) failure = errorMessage(confirm.error)
+  if (deliveryUncertain && batch) failure = m.partialDelivery
   function queue() {
     confirm.mutate(stickerIds, {
       onSuccess: ({ queued }) => {
@@ -58,13 +64,14 @@ export function AnalysisDialog({
   }
   // The button waits for the count, then leaves if there is nothing to queue.
   let onConfirm: (() => void) | undefined
-  if (!isQueueUnavailable(confirm.error) && (preview.isPending || count > 0)) onConfirm = queue
+  if (!deliveryUncertain && (preview.isPending || count > 0)) onConfirm = queue
   return (
     <ConfirmDialog
       open={open}
       title={t(title, { name })}
       confirmLabel={confirmLabel}
       busy={preview.isFetching || confirm.isPending}
+      holdOpen={hostedStickerAnalysis && confirm.isPending}
       onConfirm={onConfirm}
       onClose={onClose}
     >
@@ -80,9 +87,10 @@ export function AnalysisDialog({
         </p>
       )}
       {count > 0 && scope.type === 'set' && <p>{m.wholeSet}</p>}
+      {count > 0 && batch && hostedStickerAnalysis && <p>{m.staticOnly}</p>}
       {count > 0 && scope.reanalyze && <p>{m.repeatHint}</p>}
-      {count > 0 && !scope.reanalyze && scope.type !== 'sticker' && <p>{m.skipped}</p>}
-      {confirm.isError && <Notice tone="danger">{errorMessage(confirm.error)}</Notice>}
+      {count > 0 && !scope.reanalyze && batch && <p>{m.skipped}</p>}
+      {failure && <Notice tone="danger">{failure}</Notice>}
     </ConfirmDialog>
   )
 }

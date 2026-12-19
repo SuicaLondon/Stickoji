@@ -1,6 +1,6 @@
 import { CircleCheck } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { hostedDashboard } from '../../dashboard'
+import { hostedDashboard, hostedStickerAnalysis } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useRoute } from '../../hooks/app/use-route'
 import { Button } from '../ui/button'
@@ -41,7 +41,9 @@ export function ImportReceipt({
         <Button variant="primary" onClick={() => navigate('library')}>
           {m.viewLibrary}
         </Button>
-        {!hostedDashboard && <Button onClick={() => navigate('queue')}>{m.viewQueue}</Button>}
+        {(!hostedDashboard || hostedStickerAnalysis) && (
+          <Button onClick={() => navigate('queue')}>{m.viewQueue}</Button>
+        )}
         <Button variant="ghost" onClick={onAnother}>
           {anotherLabel}
         </Button>

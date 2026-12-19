@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, isNotNull, isNull, ne, notExists } from 'drizzle-orm'
 import type { Pool } from 'pg'
-import type { AnalysisConfirmation, AnalysisScope } from '../catalog/analysis-batch.js'
+import {
+  validHostedSelection,
+  type AnalysisConfirmation,
+  type AnalysisScope,
+} from '../catalog/analysis-batch.js'
 import { orm, transaction } from '../platform/db.js'
 import { jobs, setStickers, stickers } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
@@ -49,17 +53,12 @@ function candidates(
 export function createAnalysisBatchRepository(db: Pool, { hosted = false } = {}) {
   return {
     async preview(scope: AnalysisScope) {
-      if (hosted && scope.type !== 'sticker') return []
       return candidates(orm(db), scope, hosted)
     },
     async confirm(scope: AnalysisConfirmation) {
       const { stickerIds, revisionIds } = scope
       if (!stickerIds.length) return []
-      if (
-        hosted &&
-        (scope.type !== 'sticker' || stickerIds.length !== 1 || stickerIds[0] !== scope.id)
-      )
-        return []
+      if (hosted && !validHostedSelection(scope)) return []
       return transaction(db, async (client) => {
         const store = orm(client)
         const rows = await candidates(store, scope, hosted, stickerIds).for('update', {

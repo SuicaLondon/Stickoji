@@ -68,20 +68,28 @@ function hostedTarget(store: ReturnType<typeof orm>, jobId: string) {
 
 const expiredLease = and(eq(jobs.state, 'running'), lte(jobs.lease_until, now))
 const held = { state: 'held' as const, error: 'Lease expired. Verify billing before retrying.' }
-const stalled = and(
-  eq(jobs.hosted, true),
-  or(
-    and(eq(jobs.state, 'queued'), lte(jobs.available_at, sql`${now} - interval '3 minutes'`)),
-    expiredLease,
-  ),
-)
+
+function stalled(store: ReturnType<typeof orm>) {
+  // Serial processing can leave healthy batches queued for several minutes.
+  // A lease records a recent claim even after that sticker finishes.
+  const recentClaim = store
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.hosted, true), gt(jobs.lease_until, now)))
+  const waiting = and(
+    eq(jobs.state, 'queued'),
+    lte(jobs.available_at, sql`${now} - interval '3 minutes'`),
+    notExists(recentClaim),
+  )
+  return and(eq(jobs.hosted, true), or(waiting, expiredLease))
+}
 
 async function listJobs(db: Pool, hosted: boolean) {
   const store = orm(db)
   const fields = {
     ...jobFields,
     ...(hosted && {
-      redeliverable: sql<boolean>`coalesce(${and(stalled, hostedMedia(store))}, false)`,
+      redeliverable: sql<boolean>`coalesce(${and(stalled(store), hostedMedia(store))}, false)`,
     }),
   }
   return store.select(fields).from(jobs).orderBy(desc(jobs.created_at), jobs.id)
@@ -111,7 +119,7 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
     const store = orm(client)
     const retryable = inArray(jobs.state, ['failed', 'paused'])
     let eligible: SQL | undefined = retryable
-    if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled))
+    if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled(store)))
     const target = eq(jobs.id, jobId)
     const [current] = await store
       .select(jobFields)
