@@ -1,10 +1,11 @@
 import type { MiddlewareHandler } from 'hono'
+import { analysisBatchConfirm } from '../../catalog/analysis-batch.js'
 import { searchRequest } from '../../search/contracts.js'
 import type { AccessOptions } from '../../services/access.js'
 
 const reads = new Set(['/scope', '/stickers/history', '/stickers/reviews', '/analysis/preview'])
 
-// Telegram imports finish in the request. Analysis and publication need the local worker.
+// Imports never submit analysis jobs.
 const catalogEdits = new Set([
   '/imports/telegram/preview',
   '/imports/telegram/confirm',
@@ -24,7 +25,10 @@ const catalogEdits = new Set([
   '/characters/review',
 ])
 
-export function hostedGuard(environment: NonNullable<AccessOptions['hosted']>): MiddlewareHandler {
+export function hostedGuard(
+  environment: NonNullable<AccessOptions['hosted']>,
+  hostedAnalysis = false,
+): MiddlewareHandler {
   return async (c, next) => {
     if (c.req.method === 'GET' || c.req.method === 'HEAD') {
       // No persistent stream on a request-scoped function. 204 stops EventSource retries.
@@ -34,6 +38,19 @@ export function hostedGuard(environment: NonNullable<AccessOptions['hosted']>): 
     if (c.req.method === 'POST') {
       if (reads.has(c.req.path)) return next()
       if (environment === 'production' && catalogEdits.has(c.req.path)) return next()
+      if (environment === 'production' && hostedAnalysis) {
+        if (c.req.path === '/jobs/retry') return next()
+        if (c.req.path === '/stickers/reviews/decide') {
+          const decision = await c.req.json().catch(() => null)
+          if (!decision?.edits) return next()
+        }
+        if (c.req.path === '/analysis/confirm') {
+          const input = analysisBatchConfirm.safeParse(await c.req.json().catch(() => null))
+          if (!input.success) return c.json({ error: 'Invalid analysis selection.' }, 400)
+          const { type, id, stickerIds } = input.data
+          if (type === 'sticker' && stickerIds.length === 1 && stickerIds[0] === id) return next()
+        }
+      }
       if (c.req.path === '/search') {
         const body = await c.req.json().catch(() => null)
         const mode = searchRequest.shape.mode.safeParse(body?.mode)

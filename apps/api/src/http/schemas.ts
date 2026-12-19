@@ -41,6 +41,7 @@ export const stickerSchema = z.object({
   manual_tags: tags,
 })
 export const libraryStickerSchema = stickerSchema.extend({
+  telegramBacked: z.boolean().optional(),
   summary: analysisSchema.pick({ text: true, description: true, tags: true }).optional(),
 })
 export const followRequest = z.object({ collectionId: id, setId: id, follow: z.boolean() })
@@ -58,6 +59,7 @@ export const analyzeRequest = z.object({
 
 // Analysis queue, history, usage and spending controls
 export const jobSchema = z.object({
+  redeliverable: z.boolean().optional(),
   id: z.uuid(),
   sticker_id: z.uuid(),
   attempt_id: z.uuid().nullable(),

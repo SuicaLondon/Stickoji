@@ -6,8 +6,14 @@ import { orm, transaction } from '../platform/db.js'
 import { jobs, setStickers, stickers } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
 import { eligibleStickers } from './scope-store.js'
+import { hostedSticker } from './job-store.js'
 
-function candidates(store: ReturnType<typeof orm>, scope: AnalysisScope, approvedIds?: string[]) {
+function candidates(
+  store: ReturnType<typeof orm>,
+  scope: AnalysisScope,
+  hosted: boolean,
+  approvedIds?: string[],
+) {
   let target
   if (scope.type === 'collection')
     target = inArray(stickers.id, eligibleStickers(store, [scope.id]))
@@ -29,20 +35,36 @@ function candidates(store: ReturnType<typeof orm>, scope: AnalysisScope, approve
     .select({ id: stickers.id, revisionId: stickers.active_revision })
     .from(stickers)
     .where(
-      and(target, revision, notExists(openJob), approvedIds && inArray(stickers.id, approvedIds)),
+      and(
+        target,
+        revision,
+        notExists(openJob),
+        approvedIds && inArray(stickers.id, approvedIds),
+        hosted ? hostedSticker(store) : undefined,
+      ),
     )
     .orderBy(stickers.id)
 }
 
-export function createAnalysisBatchRepository(db: Pool) {
+export function createAnalysisBatchRepository(db: Pool, { hosted = false } = {}) {
   return {
-    preview: (scope: AnalysisScope) => candidates(orm(db), scope),
+    async preview(scope: AnalysisScope) {
+      if (hosted && scope.type !== 'sticker') return []
+      return candidates(orm(db), scope, hosted)
+    },
     async confirm(scope: AnalysisConfirmation) {
       const { stickerIds, revisionIds } = scope
       if (!stickerIds.length) return []
+      if (
+        hosted &&
+        (scope.type !== 'sticker' || stickerIds.length !== 1 || stickerIds[0] !== scope.id)
+      )
+        return []
       return transaction(db, async (client) => {
         const store = orm(client)
-        const rows = await candidates(store, scope, stickerIds).for('update', { of: stickers })
+        const rows = await candidates(store, scope, hosted, stickerIds).for('update', {
+          of: stickers,
+        })
         // A replay must not replace a revision published since the preview.
         const eligible = rows.filter(
           ({ id, revisionId }) => !scope.reanalyze || revisionIds?.[id] === revisionId,
@@ -51,7 +73,7 @@ export function createAnalysisBatchRepository(db: Pool) {
         if (eligible.length) {
           queued = await store
             .insert(jobs)
-            .values(eligible.map(({ id }) => ({ sticker_id: id })))
+            .values(eligible.map(({ id }) => ({ sticker_id: id, hosted })))
             .onConflictDoNothing()
             .returning({ stickerId: jobs.sticker_id, jobId: jobs.id })
         }

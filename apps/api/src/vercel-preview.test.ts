@@ -3,6 +3,7 @@ import type { Pool } from 'pg'
 import sharp from 'sharp'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
 import { orm } from './platform/db.js'
@@ -17,6 +18,8 @@ import {
   telegramStickerFiles,
   usageEvents,
 } from './platform/schema.js'
+import { createHostedAnalysisWorker } from './vercel-analysis.js'
+import { acceptCandidate } from './testing/accept-candidate.js'
 import { dockerFixture } from './testing/docker-fixture.js'
 import { simulatedTelegram } from './testing/simulated-telegram.js'
 import { testDatabase } from './testing/test-db.js'
@@ -58,13 +61,14 @@ afterAll(async () => dispose?.())
 function dashboard(
   env: typeof preview & { TELEGRAM_BOT_TOKEN?: string },
   client?: ReturnType<typeof simulatedTelegram>,
+  send?: (jobId: string) => Promise<void>,
 ) {
   const origin = env.DASHBOARD_ORIGIN
   const access = hostedDashboardAccess(env)
   if (client && access.telegram) access.telegram.client = client
   // Keep the real login challenge and session store, simulating only the identity exchange.
   access.login.exchange = async (code) => ({ userId: code, displayName: 'Test account' })
-  const handle = createHostedDashboard(db, access)
+  const handle = createHostedDashboard(db, access, send)
   const get = (path: string, cookie = '') =>
     handle(new Request(origin + '/api' + path, { headers: { cookie } }))
   const post = (path: string, cookie: string, data = {}, from = origin) =>
@@ -509,4 +513,185 @@ it('lets production owners curate shared stickers without starting any worker jo
   ])
   expect(await store.select().from(jobs)).toEqual([])
   expect(await store.select().from(usageEvents)).toEqual([])
+})
+
+describe('hosted analysis', () => {
+  const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture' }
+  const confirm = '/analysis/confirm'
+  const scope = (id: string) => ({ type: 'sticker', id, stickerIds: [id] })
+
+  it('only accepts one matching Telegram still via an owner confirmation', async () => {
+    const store = orm(db)
+    const [legacy, moving] = await store
+      .insert(stickers)
+      .values([
+        { digest: 'd'.repeat(64), format: 'webp', moving: false },
+        { digest: 'e'.repeat(64), format: 'webp', moving: true },
+      ])
+      .returning()
+    await store.insert(telegramStickerFiles).values({
+      sticker_id: moving.id,
+      file_unique_id: 'moving',
+      file_id: 'moving',
+    })
+    const send = vi.fn()
+    const { post, get, login } = dashboard(env, simulatedTelegram(), send)
+    const cookie = await login()
+    const draft = dashboard(preview, undefined, send)
+    const request = scope(legacy.id)
+    const library = await get('/stickers', cookie)
+    expect(await library.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: legacy.id, telegramBacked: false }),
+        expect.objectContaining({ id: moving.id, telegramBacked: true }),
+      ]),
+    )
+    expect((await draft.post(confirm, await draft.login(), request)).status).toBe(403)
+    expect((await post(confirm, '', request)).status).toBe(401)
+    expect((await post(confirm, cookie, request, preview.DASHBOARD_ORIGIN)).status).toBe(403)
+    expect((await post('/stickers/analyze', cookie, { id: legacy.id })).status).toBe(403)
+    for (const input of [
+      { ...request, type: 'set' },
+      { ...request, type: 'collection' },
+      { ...request, stickerIds: [moving.id] },
+      { ...request, stickerIds: [legacy.id, moving.id] },
+    ]) {
+      expect((await post(confirm, cookie, input)).status).toBe(403)
+    }
+    for (const input of [request, scope(moving.id)]) {
+      expect(await (await post('/analysis/preview', cookie, input)).json()).toMatchObject({
+        stickerIds: [],
+      })
+      expect(await (await post(confirm, cookie, input)).json()).toEqual({
+        stickerIds: [],
+        queued: 0,
+      })
+    }
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('processes just the confirmed job once per stage and waits for review on replacement', async () => {
+    const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
+    const bot = simulatedTelegram()
+    const { post, login } = dashboard(env, bot, send)
+    const cookie = await login()
+    const request = async (path: string, input: object) => {
+      const response = await post(path, cookie, input)
+      expect(response.status, path).toBe(200)
+      return response.json()
+    }
+    const staged = await request('/imports/telegram/preview', {
+      link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot',
+    })
+    const receipt = await request('/imports/telegram/confirm', { id: staged.id })
+    expect(receipt.queued).toBe(0)
+    const [other, id] = receipt.stickerIds
+    expect(await request('/analysis/preview', scope(id))).toMatchObject({ stickerIds: [id] })
+    expect(send).not.toHaveBeenCalled()
+
+    // The older, eligible sibling must not be claimed or sent as a reference image.
+    const store = orm(db)
+    const [sibling] = await store.insert(jobs).values({ sticker_id: other }).returning()
+    expect(await request(confirm, scope(id))).toEqual({ stickerIds: [id], queued: 1 })
+    expect(await request(confirm, scope(id))).toEqual({ stickerIds: [], queued: 0 })
+    expect(send).toHaveBeenCalledTimes(1)
+    const [[jobId]] = send.mock.calls
+    const download = vi.spyOn(bot, 'downloadSticker')
+    const value = {
+      text: 'Hello',
+      description: 'A smiling face',
+      characters: [],
+      actions: [],
+      emotions: ['happy'],
+      intent: [],
+      tags: [],
+      motion: null,
+    }
+    const analyze = vi.fn(async () => ({ value, inputTokens: 100, outputTokens: 10 }))
+    const embed = vi.fn(async () => ({
+      value: Array<number>(dimensions).fill(0.1),
+      inputTokens: 20,
+    }))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+    await deliver(jobId)
+    await deliver(jobId)
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(analyze).toHaveBeenCalledTimes(1)
+    expect(embed).toHaveBeenCalledTimes(1)
+    expect(await store.select().from(jobs).where(eq(jobs.id, sibling.id))).toEqual([sibling])
+    const charges = await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId))
+    expect(charges.map((e) => e.operation).sort()).toEqual(['analysis', 'embedding'])
+    expect(charges.every((e) => e.outcome === 'success' && e.reserved === 0)).toBe(true)
+
+    const history = () => request('/stickers/history', { id })
+    const original = await history()
+    expect(original).toHaveLength(1)
+    const reanalysis = { ...scope(id), reanalyze: true }
+    const { revisionIds } = await request('/analysis/preview', reanalysis)
+    await request(confirm, { ...reanalysis, revisionIds })
+    const [reviewId] = send.mock.calls[1]
+    await deliver(reviewId)
+    expect(await history()).toEqual(original)
+    expect(embed).toHaveBeenCalledTimes(1)
+    const correction = await post('/stickers/reviews/decide', cookie, {
+      reviewId,
+      baseRevisionId: original[0].id,
+      stickerId: id,
+      action: 'merge',
+      fromCandidate: [],
+      edits: { text: 'Manual correction' },
+    })
+    expect(correction.status).toBe(403)
+    expect(send).toHaveBeenCalledTimes(2)
+    await acceptCandidate(request, id)
+    expect(send).toHaveBeenNthCalledWith(3, reviewId)
+    await deliver(reviewId)
+    expect(await history()).toMatchObject([{ active: true }, { active: false, id: original[0].id }])
+    expect(analyze).toHaveBeenCalledTimes(2)
+    expect(embed).toHaveBeenCalledTimes(2)
+  })
+
+  it('permits explicit retry after a send failure but holds uncertain provider charges', async () => {
+    const bot = simulatedTelegram()
+    const fileId = 'e2e_flaky_by_sticko_bot:0'
+    const digest = createHash('sha256')
+      .update(await bot.downloadSticker(fileId))
+      .digest('hex')
+    const store = orm(db)
+    const [{ id }] = await store
+      .insert(stickers)
+      .values({ digest, format: 'webp', moving: false })
+      .returning()
+    await store.insert(telegramStickerFiles).values({
+      sticker_id: id,
+      file_unique_id: 'send-failure',
+      file_id: fileId,
+    })
+    const send = vi
+      .fn<(jobId: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined)
+    const { post, login } = dashboard(env, bot, send)
+    const cookie = await login()
+    expect((await post(confirm, cookie, scope(id))).status).toBe(502)
+    const [[jobId]] = send.mock.calls
+    const state = async () => (await store.select().from(jobs).where(eq(jobs.id, jobId)))[0].state
+    expect(await state()).toBe('failed')
+    const analyze = vi.fn().mockRejectedValue(new DOMException('Lost response', 'TimeoutError'))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed: vi.fn() })
+    await deliver(jobId)
+    expect(analyze).not.toHaveBeenCalled()
+    const retry = () => post('/jobs/retry', cookie, { id: jobId })
+    expect((await retry()).status).toBe(200)
+    expect(send).toHaveBeenNthCalledWith(2, jobId)
+    await deliver(jobId)
+    await deliver(jobId)
+    expect(await state()).toBe('held')
+    expect((await retry()).status).toBe(409)
+    expect(analyze).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(
+      await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId)),
+    ).toMatchObject([{ outcome: 'uncertain', held: true }])
+  })
 })

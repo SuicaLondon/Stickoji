@@ -21,6 +21,14 @@ export class ApiError extends Error {
   }
 }
 
+export function isQueueUnavailable(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 502 &&
+    error.message.startsWith('Analysis queue unavailable')
+  )
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {

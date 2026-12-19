@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { createRuntime } from './bootstrap.js'
 import { createAssets } from './catalog/sticker-assets.js'
 import { AssetUnavailable } from './contracts/asset-storage.js'
+import { sendAnalysis } from './platform/analysis-queue.js'
 
 async function unavailable(): Promise<never> {
   throw new Error('Inference is disabled on the hosted dashboard.')
@@ -15,8 +16,13 @@ const unavailableMedia = {
   },
 }
 
-export function createHostedDashboard(db: Pool, options: HostedDashboardAccess) {
+export function createHostedDashboard(
+  db: Pool,
+  options: HostedDashboardAccess,
+  send?: (jobId: string) => Promise<void>,
+) {
   const { telegram, ...access } = options
+  if (telegram && access.hosted === 'production') access.sendAnalysis = send
   const assets = createAssets(unavailableMedia)
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
   const { app } = createRuntime(db, assets, provider, telegram, access)
@@ -37,7 +43,9 @@ export default {
     if (!handle) {
       try {
         const access = hostedDashboardAccess(process.env)
-        handle = createHostedDashboard(createRuntimePool(process.env), access)
+        let send
+        if (process.env.OPENAI_API_KEY?.trim()) send = sendAnalysis
+        handle = createHostedDashboard(createRuntimePool(process.env), access, send)
       } catch {
         return Response.json(
           { error: 'Dashboard configuration is incomplete.' },

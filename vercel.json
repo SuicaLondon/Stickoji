@@ -6,13 +6,25 @@
   "buildCommand": "pnpm build:preview",
   "outputDirectory": "apps/web/dist",
   "functions": {
+    "api/analysis.mjs": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "sticko-sticker-analysis",
+          "maxConcurrency": 1,
+          "maxDeliveries": 8,
+          "retryAfterSeconds": 30
+        }
+      ]
+    },
     "api/index.mjs": {
       "maxDuration": 300,
       "includeFiles": "apps/api/node_modules/swagger-ui-dist/{swagger-ui.css,swagger-ui-bundle.js}"
     }
   },
   "crons": [{ "path": "/api/telegram/cleanup", "schedule": "0 0 * * *" }],
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
+  "rewrites": [{ "source": "/api/((?!analysis$).*)", "destination": "/api/index" }],
   "headers": [
     {
       "source": "/(.*)",

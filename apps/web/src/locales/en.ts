@@ -13,6 +13,8 @@ export const en = {
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
     catalog:
       'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
+    singleAnalysis:
+      'Open a static WebP sticker from Telegram in the library to review the cost and start analysis. Use the local dashboard for batches and animations.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
@@ -64,6 +66,7 @@ export const en = {
     403: 'The API only accepts local requests.',
     404: 'That record no longer exists. Refresh and try again.',
     409: 'That action is not available in the current state.',
+    queueUnavailable: 'Could not confirm delivery. Check the queue before retrying.',
     duplicateName: 'That name is already used.',
     413: 'The batch is larger than 64 MiB. Split it and try again.',
     422: 'This media cannot be decoded. Check FFmpeg and Playwright Chromium.',
@@ -609,6 +612,8 @@ export const en = {
     message: 'Message',
     retry: 'Retry',
     retrying: 'Retrying…',
+    resumeDelivery: 'Resume delivery',
+    checkStalled: 'Check stalled job',
     pausedBanner:
       'Paused jobs: {count}. The monthly AI budget is exhausted. Raising it will resume these jobs.',
     keyBanner:

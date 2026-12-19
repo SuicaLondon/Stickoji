@@ -18,7 +18,7 @@ export function JobRow({
 }) {
   const { messages, locale } = useI18n()
   const stage = messages.status[job.stage]
-  const actions = <JobActions job={job} retry={retry} />
+  const actions = <JobActions job={job} sticker={sticker} retry={retry} />
   return (
     <tr className="align-middle">
       <td className="px-3 py-1.5">

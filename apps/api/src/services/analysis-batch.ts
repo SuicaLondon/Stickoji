@@ -4,6 +4,7 @@ import type { createAnalysisBatchRepository } from '../repositories/analysis-bat
 
 export function createAnalysisBatchService(
   repository: ReturnType<typeof createAnalysisBatchRepository>,
+  deliver?: (jobId: string) => Promise<void>,
 ) {
   return {
     async preview(scope: AnalysisScope) {
@@ -21,6 +22,7 @@ export function createAnalysisBatchService(
     },
     async confirm(input: AnalysisConfirmation) {
       const rows = await repository.confirm(input)
+      if (deliver && rows.length === 1) await deliver(rows[0].jobId)
       return { stickerIds: rows.map(({ stickerId }) => stickerId), queued: rows.length }
     },
   }

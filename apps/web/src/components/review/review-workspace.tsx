@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { hostedDashboard } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisReview } from '../../hooks/review/use-analysis-review'
@@ -30,7 +29,7 @@ export function ReviewWorkspace({ review, sticker }: { review: AnalysisReview; s
     { title: r.same, fields: review.unchanged },
   ]
   if (!proposed) groups = [{ title: r.generated, fields: review.unchanged }]
-  if (hostedDashboard)
+  if (review.readOnly)
     return (
       <>
         <ReviewLegend review={review} />

@@ -62,6 +62,8 @@ it('reads how a request ended', () => {
   expect(outcomeOf('accept', 'queued')).toBe('queued')
   expect(outcomeOf('merge', 'completed')).toBe('published')
   expect(failureOf(new ApiError(409, 'stale'))).toBe('stale')
+  expect(failureOf(new ApiError(502, 'Analysis queue unavailable.'))).toBe('stale')
+  expect(failureOf(new ApiError(502, 'Sticker unavailable.'))).toBe('refused')
   expect(failureOf(new ApiError(400, 'invalid'))).toBe('refused')
   expect(failureOf(new Error('offline'))).toBe('refused')
 })

@@ -1,7 +1,9 @@
+import { hostedStickerAnalysis } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { RetryJob } from '../../hooks/queue/use-jobs'
 import { useStickerMap } from '../../hooks/sticker/use-stickers'
 import type { Job } from '../../types/api'
+import { cn } from '../../utils/shared/cn'
 import { Panel } from '../ui/panel'
 import { TableHead, type Column } from '../ui/table-head'
 import { JobRow } from './job-row'
@@ -20,7 +22,7 @@ export function JobTable({ jobs, retry }: { jobs: Job[]; retry: RetryJob }) {
     {
       key: 'actions',
       label: <span className="sr-only">{m.retry}</span>,
-      className: 'w-28 max-md:hidden',
+      className: cn('w-28 max-md:hidden', hostedStickerAnalysis && 'w-48'),
     },
   ]
   return (

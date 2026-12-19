@@ -12,11 +12,11 @@ import {
   stickers,
 } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
-import { jobFields } from './job-store.js'
+import { hostedSticker, jobFields } from './job-store.js'
 
 type Target = Pick<ManualReview, 'stickerId' | 'baseRevisionId'>
 
-export function createReviewRepository(db: Pool) {
+export function createReviewRepository(db: Pool, { hosted = false } = {}) {
   const store = orm(db)
   function list(id: string) {
     return store
@@ -125,7 +125,11 @@ export function createReviewRepository(db: Pool) {
         .select({ id: stickers.id })
         .from(stickers)
         .where(
-          and(eq(stickers.id, input.stickerId), eq(stickers.active_revision, input.baseRevisionId)),
+          and(
+            eq(stickers.id, input.stickerId),
+            eq(stickers.active_revision, input.baseRevisionId),
+            hosted ? hostedSticker(tx) : undefined,
+          ),
         )
         .for('update')
       if (!current) return null
@@ -167,6 +171,7 @@ export function createReviewRepository(db: Pool) {
         .update(jobs)
         .set({
           decision: input.action,
+          hosted,
           state: 'queued',
           draft: data,
           available_at: sql`now()`,

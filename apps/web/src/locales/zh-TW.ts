@@ -14,6 +14,8 @@ export const zhTW: Messages = {
     preview: '唯讀管理介面。可搜尋圖中文字和描述，匯入、資料變更及 AI 功能均已停用。',
     catalog:
       '可匯入 Telegram 貼圖組，並編輯收藏集、角色與貼圖標籤。AI 工具與管理設定請在本機使用。',
+    singleAnalysis:
+      '在貼圖庫開啟一張來自 Telegram 的靜態 WebP 貼圖，即可查看預估費用並開始分析。批次分析和動態貼圖分析請使用本機管理介面。',
     unavailable: '線上管理介面不支援這項操作。',
     previewNoMedia: '目前無法顯示貼圖。',
     language: '介面語言',
@@ -65,6 +67,7 @@ export const zhTW: Messages = {
     403: 'API 只接受本機請求。',
     404: '這筆資料已不存在。請重新整理後再試。',
     409: '目前狀態無法執行這個動作。',
+    queueUnavailable: '無法確認分析工作是否送達。請先查看佇列，再決定是否重試。',
     duplicateName: '這個名稱已被使用。',
     413: '這批檔案超過 64 MiB。請分批後再試。',
     422: '無法解碼這個媒體。請檢查 FFmpeg 與 Playwright Chromium。',
@@ -583,6 +586,8 @@ export const zhTW: Messages = {
     message: '訊息',
     retry: '重試',
     retrying: '重試中…',
+    resumeDelivery: '重新投遞',
+    checkStalled: '檢查停滯的工作',
     pausedBanner: '{count} 個工作已暫停：本月 AI 預算已用完，提高預算後會自動繼續。',
     keyBanner: '{count} 個工作已暫停，沒有可用的 OpenAI 金鑰。請確認金鑰設定後再重試。',
     keyLocal: '{count} 個工作已暫停，沒有可用的 OpenAI 金鑰。請確認伺服器設定後再重試。',

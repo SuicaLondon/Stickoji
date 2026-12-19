@@ -1,11 +1,15 @@
 import { ClipboardCheck } from 'lucide-react'
+import { hostedStickerAnalysis } from '../../dashboard'
+import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import { useAnalysisState } from '../../hooks/queue/use-analysis-state'
+import { useRetryJob } from '../../hooks/queue/use-jobs'
 import type { Job, Sticker } from '../../types/api'
 import type { AnalysisScope } from '../../utils/queue/analysis-counts'
 import { isOpen } from '../../utils/queue/jobs'
 import { catalogCode } from '../../utils/sticker/catalog-code'
+import { JobActions } from '../queue/job-actions'
 import { StartAnalysis } from '../queue/start-analysis'
 import { ButtonLink } from '../ui/button-link'
 import { Hint } from '../ui/hint'
@@ -19,6 +23,8 @@ import { StatusMark } from '../ui/status-mark'
 export function AnalysisActions({ sticker, job }: { sticker: Sticker; job: Job | undefined }) {
   const { messages, t } = useI18n()
   const m = messages.inspector
+  const retry = useRetryJob()
+  const errorMessage = useErrorMessage()
   const { countsOf, statusOf } = useAnalysisState()
   const scope: AnalysisScope = { type: 'sticker', id: sticker.id }
   const counts = countsOf(scope)
@@ -26,13 +32,19 @@ export function AnalysisActions({ sticker, job }: { sticker: Sticker; job: Job |
   const open = isOpen(job) && !reviewing
   return (
     <div className="flex flex-col gap-3 px-5 py-3">
-      <div className="flex min-h-8 items-center justify-between gap-3">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-small text-muted">
           <StatusMark status={statusOf(sticker)} />
           {open && <span>{t(m.openJob, { stage: messages.status[job.stage] })}</span>}
         </span>
+        {hostedStickerAnalysis && open && <JobActions job={job} sticker={sticker} retry={retry} />}
         {!reviewing && (
-          <StartAnalysis scope={scope} name={catalogCode(sticker.digest)} counts={counts} />
+          <StartAnalysis
+            scope={scope}
+            sticker={sticker}
+            name={catalogCode(sticker.digest)}
+            counts={counts}
+          />
         )}
         {reviewing && (
           <ButtonLink
@@ -47,6 +59,12 @@ export function AnalysisActions({ sticker, job }: { sticker: Sticker; job: Job |
       </div>
       {reviewing && <Hint>{messages.review.waiting}</Hint>}
       {job?.state === 'failed' && job.error && <Notice tone="danger">{job.error}</Notice>}
+      {hostedStickerAnalysis && job?.state === 'paused' && job.error && (
+        <Notice tone="warn">{job.error}</Notice>
+      )}
+      {retry.isError && retry.variables === job?.id && (
+        <Notice tone="danger">{errorMessage(retry.error)}</Notice>
+      )}
     </div>
   )
 }

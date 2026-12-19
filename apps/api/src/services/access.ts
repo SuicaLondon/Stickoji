@@ -8,6 +8,7 @@ import { createAdminInvitations } from './admin-invitations.js'
 export type LoginProof = { state: string; nonce: string; verifier: string }
 export type AccessOptions = {
   hosted?: 'preview' | 'production'
+  sendAnalysis?: (jobId: string) => Promise<void>
   ownerIds: ReadonlySet<string>
   botUsername: () => Promise<string>
   origin: string
@@ -84,6 +85,7 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
     origin,
     cookieKey,
     hosted: options.hosted,
+    hostedAnalysis: options.hosted === 'production' && !!options.sendAnalysis,
     begin,
     finish,
     session,

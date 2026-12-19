@@ -119,14 +119,19 @@ dashboard works but Telegram is silent, check that this process is still running
 
 Production supports Telegram webhooks and owner imports from sticker set links.
 PR previews are read-only. They cannot receive updates, import sets or run cleanup.
-Keep the local analysis worker for manual analysis and publication.
+To analyze one static Telegram WebP, open it in the production library, review
+the estimate and confirm. Importing a set never starts analysis. The first result
+becomes searchable after embedding. A replacement waits for your review.
+Use the local dashboard for animations and batches. Update local workers before
+sharing a database with production so they recognize which jobs belong to Vercel.
 
-1. Apply the [webhook migration](apps/api/migrations/0016_telegram_webhook.sql)
-   with `pnpm db:migrate`, then run `pnpm db:check` against the intended database.
+1. Run `pnpm db:migrate` and `pnpm db:check` against the intended database.
+   The [job migration](apps/api/migrations/0017_hosted_jobs.sql) keeps existing
+   jobs assigned to the local worker.
 2. Set the production origin, pooled database URL, Telegram client ID, login
    secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`
    and a random `CRON_SECRET` as sensitive, production-only variables. On Vercel,
-   only private AI search can use the OpenAI key. Databases that have
+   private AI search and confirmed sticker analysis use the OpenAI key. Databases that have
    used managed keys need a separate key migration before enabling the webhook.
 3. Deploy the [production build](.github/workflows/production.yml). Keep the local
    poller running until the deployment is ready. Stop it before enabling delivery.

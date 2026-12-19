@@ -69,6 +69,14 @@ it('accepts the whole proposal and keeps the whole current version', () => {
   expect(decisionOf(base, candidate, resultOf(base, candidate, kept))).toEqual({ action: 'keep' })
 })
 
+it('omits edits when the owner only chooses fields from the two versions', () => {
+  const draft = choose(emptyDraft, 'text', 'current')
+  expect(decisionOf(base, candidate, resultOf(base, candidate, draft))).toStrictEqual({
+    action: 'merge',
+    fromCandidate: ['description', 'characters'],
+  })
+})
+
 it('keeps accurate lettering, takes a better character and corrects the description', () => {
   let draft = choose(emptyDraft, 'text', 'current')
   draft = startCorrection(draft, 'description', 'proposal', candidate.description)

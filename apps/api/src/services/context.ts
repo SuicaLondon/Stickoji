@@ -4,7 +4,7 @@ import type { ContextRepository } from '../repositories/context-store.js'
 export async function analysisContext(
   repository: ContextRepository,
   stickerId: string,
-  frames: (digest: string) => Promise<Buffer[]>,
+  frames?: (digest: string) => Promise<Buffer[]>,
 ) {
   const { sets, collections, candidates } = await repository.hints(stickerId)
   const context: AnalysisContext = {
@@ -12,6 +12,7 @@ export async function analysisContext(
     collections,
   }
   if (candidates.length) context.candidates = candidates
+  if (!frames) return { context }
   const pending = sets.find((set) => set.source === 'pending')
   if (pending) {
     const samples: Buffer[] = []

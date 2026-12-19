@@ -1,16 +1,24 @@
 import { ClipboardCheck, RotateCw } from 'lucide-react'
-import { hostedDashboard } from '../../dashboard'
+import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { RetryJob } from '../../hooks/queue/use-jobs'
-import type { Job } from '../../types/api'
-import { isRetryable } from '../../utils/queue/jobs'
+import type { Job, Sticker } from '../../types/api'
+import { isPending, isRetryable } from '../../utils/queue/jobs'
 import { Button } from '../ui/button'
 import { ButtonLink } from '../ui/button-link'
 
 // Failed and paused jobs can be retried. A held job waits for its charge to be reconciled, and
 // a reanalysis in review waits for the admin's decision beside its sticker.
-export function JobActions({ job, retry }: { job: Job; retry: RetryJob }) {
+export function JobActions({
+  job,
+  sticker,
+  retry,
+}: {
+  job: Job
+  sticker: Sticker | undefined
+  retry: RetryJob
+}) {
   const { messages } = useI18n()
   if (job.state === 'review')
     return (
@@ -22,8 +30,11 @@ export function JobActions({ job, retry }: { job: Job; retry: RetryJob }) {
         {messages.review.queueAction}
       </ButtonLink>
     )
-  if (hostedDashboard) return null
-  if (isRetryable(job))
+  const stalled = hostedDashboard && job.redeliverable && isPending(job)
+  let label = messages.queue.retry
+  if (stalled && job.state === 'queued') label = messages.queue.resumeDelivery
+  if (stalled && job.state === 'running') label = messages.queue.checkStalled
+  if ((stalled || isRetryable(job)) && canAnalyzeSticker(sticker))
     return (
       <Button
         size="sm"
@@ -32,10 +43,10 @@ export function JobActions({ job, retry }: { job: Job; retry: RetryJob }) {
         onClick={() => retry.mutate(job.id)}
       >
         <RotateCw aria-hidden className="size-3.5" />
-        {messages.queue.retry}
+        {label}
       </Button>
     )
-  if (job.state === 'held')
+  if (!hostedDashboard && job.state === 'held')
     return (
       <a href={routeHref('usage')} className="text-small font-medium text-warn underline">
         {messages.usage.reconcile}

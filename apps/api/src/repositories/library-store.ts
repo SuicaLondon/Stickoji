@@ -11,6 +11,7 @@ import {
   stickerSets,
 } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
+import { hasTelegramFile } from './media-store.js'
 import { eligibleStickers } from './scope-store.js'
 
 export function createLibraryRepository(db: Pool) {
@@ -107,7 +108,11 @@ export function createLibraryRepository(db: Pool) {
   async function listStickers() {
     // Tile lettering and local filters only need the published revision.
     const rows = await store
-      .select({ ...getTableColumns(stickers), analysis: revisions.data })
+      .select({
+        ...getTableColumns(stickers),
+        analysis: revisions.data,
+        telegramBacked: hasTelegramFile(store),
+      })
       .from(stickers)
       .leftJoin(revisions, eq(stickers.active_revision, revisions.id))
       .orderBy(stickers.id)
