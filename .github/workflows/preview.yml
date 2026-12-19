@@ -1,7 +1,8 @@
-name: Verify and preview
+name: Verify Sticko
 
 on:
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,7 @@ jobs:
           package-manager-cache: false
       - run: npm install --global pnpm@10.14.0
       - run: pnpm install --frozen-lockfile
+      - run: node --test .github/scripts/pr-preview.test.mjs
       - run: pnpm check
       - run: pnpm build:preview
       - run: pnpm -C apps/web exec playwright install --with-deps chromium
@@ -38,33 +40,30 @@ jobs:
       - run: pnpm test:docker
       - run: pnpm test:e2e
 
-  preview:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: preview
-    concurrency: sticko-preview
-    env:
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - run: npm install --global pnpm@10.14.0 vercel@44.7.3
-      - name: Pull the isolated preview project
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # Build on the unprivileged PR runner. Only the deployment job knows the real project IDs.
+      - name: Build the PR preview without deployment credentials
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
         run: |
-          : "${VERCEL_TOKEN:?}" "${VERCEL_PROJECT_ID:?}" "${VERCEL_ORG_ID:?}"
-          vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
-      - run: vercel build
-      - name: Deploy the prebuilt preview
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel deploy --prebuilt --token="$VERCEL_TOKEN" --meta githubDeployment=1 --meta githubCommitRef="$GITHUB_REF_NAME"
+          npm install --global vercel@69.5.1
+          mkdir -p .vercel
+          echo '{"projectId":"prj_localtest","orgId":"team_localtest","projectName":"sticko","settings":{"nodeVersion":"22.x","framework":null,"createdAt":1780000000000}}' > .vercel/project.json
+          vercel build --standalone
+          test -f .vercel/output/functions/api/index.func/.vc-config.json
+          test -f .vercel/output/static/index.html
+          # The standalone server bundle contains relative pnpm symlinks.
+          tar -czf preview.tar.gz -C .vercel/output .
+      - uses: actions/upload-artifact@v7
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
+        with:
+          name: vercel-preview
+          path: preview.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
