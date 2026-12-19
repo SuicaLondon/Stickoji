@@ -569,6 +569,29 @@ test('local and hosted claims stay separate until an explicit retry transfers ow
   })
 })
 
+test('a waiting sticker cannot be redelivered while the hosted queue is progressing', async () => {
+  const hosted = createJobRepository(db, { hosted: true })
+  const running = await telegramJob('first')
+  const waiting = await telegramJob('second')
+  const store = orm(db)
+  await store
+    .update(jobs)
+    .set({ available_at: new Date(0) })
+    .where(eq(jobs.id, waiting.id))
+  const cost = { model: 'mock', reserved: analysisEstimate }
+  await hosted.claim({ analysis: cost, embedding: cost }, running.id)
+  const listed = async () => (await hosted.listJobs()).find((row) => row.id === waiting.id)
+  expect(await listed()).toMatchObject({ redeliverable: false })
+  expect(await hosted.retry(waiting.id)).toBeNull()
+  await store.update(jobs).set({ state: 'completed' }).where(eq(jobs.id, running.id))
+  expect(await listed()).toMatchObject({ redeliverable: false })
+  await store
+    .update(jobs)
+    .set({ lease_until: new Date(0) })
+    .where(eq(jobs.id, running.id))
+  expect(await listed()).toMatchObject({ redeliverable: true })
+})
+
 test('manual redelivery only rescues stalled hosted jobs and retains attempts and charges', async () => {
   const hosted = createJobRepository(db, { hosted: true })
   const send = vi.fn(async () => {})

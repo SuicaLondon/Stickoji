@@ -30,9 +30,11 @@ Local development opens without sign-in by default. Protected dashboards require
 account. A bot admin invitation grants access to admin commands in private chat only.
 Hosted previews are read-only. Production owners can import Telegram sticker sets by link
 and manage collections, characters and stickers. When enabled, owners can confirm analysis
-of one static WebP sticker from Telegram, retry failed or paused jobs, resume a stalled
-delivery and decide on proposed versions.
-Keep batch analysis, animation analysis, manual corrections and account or billing changes
+for one sticker, a set or a collection. Online analysis supports static WebP stickers
+from Telegram. Show the eligible count and cost before confirmation, and explain why
+unsupported media cannot be analyzed. Owners can retry failed or paused jobs, resume
+a stalled delivery and decide on proposed versions.
+Keep animation analysis, manual corrections and account or billing changes
 on the local dashboard. Support desktop workspaces and narrow phone screens. The API handles
 Telegram and paid provider requests. Keep credentials on the server.
 

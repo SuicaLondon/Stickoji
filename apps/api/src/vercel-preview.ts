@@ -23,9 +23,10 @@ export function createHostedDashboard(
 ) {
   const { telegram, ...access } = options
   if (telegram && access.hosted === 'production') access.sendAnalysis = send
+  const imports = telegram && { ...telegram, analysisEnabled: Boolean(access.sendAnalysis) }
   const assets = createAssets(unavailableMedia)
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
-  const { app } = createRuntime(db, assets, provider, telegram, access)
+  const { app } = createRuntime(db, assets, provider, imports, access)
 
   return (request: Request) => {
     const url = new URL(request.url)

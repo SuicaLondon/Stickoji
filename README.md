@@ -67,9 +67,10 @@ character has several distinct looks, add them as variants on that profile.
 In **Library**, you can correct character matches and add tags. Both edits
 survive reanalysis.
 
-Importing a set doesn't start analysis. On the local dashboard, choose **Start analysis** on a sticker,
-set or collection and check the estimate. Once you confirm, Sticko sends the
-artwork and relevant notes to OpenAI. Follow progress in **Analysis queue**.
+Importing a set doesn't start analysis. Choose **Start analysis** on a sticker,
+set or collection to see how many stickers are ready and what they may cost.
+This skips stickers with an analysis or an open job. Once you confirm, Sticko sends
+the selected artwork and relevant notes to OpenAI. Follow progress in **Analysis queue**.
 
 When you reanalyze a sticker, the current version stays searchable while you
 compare the two. Keep it, accept the new version or merge individual fields.
@@ -119,10 +120,12 @@ dashboard works but Telegram is silent, check that this process is still running
 
 Production supports Telegram webhooks and owner imports from sticker set links.
 PR previews are read-only. They cannot receive updates, import sets or run cleanup.
-To analyze one static Telegram WebP, open it in the production library, review
-the estimate and confirm. Importing a set never starts analysis. The first result
-becomes searchable after embedding. A replacement waits for your review.
-Use the local dashboard for animations and batches. Update local workers before
+Production can analyze static Telegram WebP stickers individually or in batches.
+A set includes all its eligible stickers. A collection respects its exclusions and
+counts shared stickers once. Animated stickers require the local dashboard.
+The first result becomes searchable after embedding. A replacement waits for your review.
+If delivery fails, check **Analysis queue** and retry only the affected jobs.
+Update local workers before
 sharing a database with production so they recognize which jobs belong to Vercel.
 
 1. Run `pnpm db:migrate` and `pnpm db:check` against the intended database.

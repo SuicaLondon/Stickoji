@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import sharp from 'sharp'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { analysisEstimate } from '../../shared/analysis-cost.js'
 import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
@@ -520,7 +521,7 @@ describe('hosted analysis', () => {
   const confirm = '/analysis/confirm'
   const scope = (id: string) => ({ type: 'sticker', id, stickerIds: [id] })
 
-  it('only accepts one matching Telegram still via an owner confirmation', async () => {
+  it('keeps single-sticker requests restricted to the selected Telegram still', async () => {
     const store = orm(db)
     const [legacy, moving] = await store
       .insert(stickers)
@@ -551,14 +552,17 @@ describe('hosted analysis', () => {
     expect((await post(confirm, cookie, request, preview.DASHBOARD_ORIGIN)).status).toBe(403)
     expect((await post('/stickers/analyze', cookie, { id: legacy.id })).status).toBe(403)
     for (const input of [
-      { ...request, type: 'set' },
-      { ...request, type: 'collection' },
       { ...request, stickerIds: [moving.id] },
       { ...request, stickerIds: [legacy.id, moving.id] },
     ]) {
       expect((await post(confirm, cookie, input)).status).toBe(403)
     }
-    for (const input of [request, scope(moving.id)]) {
+    for (const input of [
+      request,
+      scope(moving.id),
+      { ...request, type: 'set' },
+      { ...request, type: 'collection' },
+    ]) {
       expect(await (await post('/analysis/preview', cookie, input)).json()).toMatchObject({
         stickerIds: [],
       })
@@ -568,6 +572,120 @@ describe('hosted analysis', () => {
       })
     }
     expect(send).not.toHaveBeenCalled()
+  })
+
+  async function mixedSet(name: string) {
+    const store = orm(db)
+    const [set] = await store.insert(stickerSets).values({ name }).returning()
+    const formats = ['webp', 'webp', 'webp', 'webp', 'webp', 'webm', 'tgs', 'webp']
+    const members = await store
+      .insert(stickers)
+      .values(
+        formats.map((format, index) => ({
+          digest: createHash('sha256')
+            .update(name + index)
+            .digest('hex'),
+          format,
+          moving: format !== 'webp',
+        })),
+      )
+      .returning()
+    // The final still is local-only. Even a forged selection cannot queue it.
+    await store
+      .insert(telegramStickerFiles)
+      .values(
+        members.slice(0, -1).map(({ id }) => ({ sticker_id: id, file_id: id, file_unique_id: id })),
+      )
+    const ids = members.map(({ id }) => id)
+    await store.insert(setStickers).values(ids.map((id) => ({ set_id: set.id, sticker_id: id })))
+    return { setId: set.id, ids, eligible: ids.slice(0, 5).sort() }
+  }
+
+  it('queues each eligible still only once across overlapping sets and collections', async () => {
+    const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
+    const { post, login } = dashboard(env, simulatedTelegram(), send)
+    const cookie = await login()
+    const request = async (path: string, input: object) => {
+      const response = await post(path, cookie, input)
+      expect(response.status, path).toBe(200)
+      return response.json()
+    }
+    const { setId, ids, eligible } = await mixedSet('Mixed media')
+    const set = { type: 'set', id: setId }
+    const first = await request('/collections', { name: 'First batch' })
+    const second = await request('/collections', { name: 'Second batch' })
+    for (const { id } of [first, second])
+      await request('/collections/set', { collectionId: id, setId, follow: true })
+    const collection = { type: 'collection', id: first.id }
+    const other = { type: 'collection', id: second.id }
+    const quote = { stickerIds: eligible, estimatedMicros: eligible.length * analysisEstimate }
+    for (const input of [set, collection, other])
+      expect(await request('/analysis/preview', input)).toEqual(quote)
+    const [removed, omitted, ...remaining] = eligible
+    const selection = {
+      ...collection,
+      stickerIds: [...ids.filter((id) => id !== omitted), remaining[0]],
+    }
+    const draft = dashboard(preview, undefined, send)
+    expect((await draft.post(confirm, await draft.login(), selection)).status).toBe(403)
+    expect((await post(confirm, '', selection)).status).toBe(401)
+    expect((await post(confirm, cookie, selection, preview.DASHBOARD_ORIGIN)).status).toBe(403)
+    const store = orm(db)
+    const records = () => store.select().from(jobs).where(inArray(jobs.sticker_id, ids))
+    expect(await records()).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+
+    // A member removed after preview remains eligible in the other collection and full set.
+    await request('/collections/sticker', {
+      collectionId: first.id,
+      stickerId: removed,
+      mode: 'exclude',
+    })
+    expect(await request(confirm, selection)).toEqual({ stickerIds: remaining, queued: 3 })
+    expect(await request(confirm, selection)).toEqual({ stickerIds: [], queued: 0 })
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(await request('/analysis/preview', other)).toEqual({
+      stickerIds: [removed, omitted],
+      estimatedMicros: 2 * analysisEstimate,
+    })
+    expect(await request(confirm, { ...set, stickerIds: ids })).toEqual({
+      stickerIds: [removed, omitted],
+      queued: 2,
+    })
+    const queued = await records()
+    expect(queued.map((row) => row.sticker_id).sort()).toEqual(eligible)
+    expect(queued.every((row) => row.hosted && row.state === 'queued')).toBe(true)
+    expect(send.mock.calls.flat().sort()).toEqual(queued.map((row) => row.id).sort())
+  })
+
+  it('keeps successful set deliveries when one send fails and only retries the failed job', async () => {
+    const { setId, eligible } = await mixedSet('Partial delivery')
+    const send = vi
+      .fn<(jobId: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined)
+    const { post, login } = dashboard(env, simulatedTelegram(), send)
+    const cookie = await login()
+    const selection = { type: 'set', id: setId, stickerIds: eligible }
+    const response = await post(confirm, cookie, selection)
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({
+      error: 'Analysis queue unavailable. Check the queue before retrying.',
+    })
+    // The first group of deliveries fails, but the final sticker must still be sent.
+    const [[failed]] = send.mock.calls
+    const rows = await orm(db).select().from(jobs).where(inArray(jobs.sticker_id, eligible))
+    expect(rows).toHaveLength(eligible.length)
+    expect(send.mock.calls.flat().sort()).toEqual(rows.map(({ id }) => id).sort())
+    expect(rows.filter((row) => row.state === 'failed')).toMatchObject([{ id: failed }])
+    expect(rows.filter((row) => row.state === 'queued')).toHaveLength(eligible.length - 1)
+    expect(await (await post(confirm, cookie, selection)).json()).toEqual({
+      stickerIds: [],
+      queued: 0,
+    })
+    expect((await post('/jobs/retry', cookie, { id: failed })).status).toBe(200)
+    expect(send).toHaveBeenCalledTimes(eligible.length + 1)
+    expect(send).toHaveBeenLastCalledWith(failed)
   })
 
   it('processes just the confirmed job once per stage and waits for review on replacement', async () => {
@@ -583,6 +701,7 @@ describe('hosted analysis', () => {
     const staged = await request('/imports/telegram/preview', {
       link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot',
     })
+    expect(staged.analysisEnabled).toBe(true)
     const receipt = await request('/imports/telegram/confirm', { id: staged.id })
     expect(receipt.queued).toBe(0)
     const [other, id] = receipt.stickerIds
@@ -626,9 +745,19 @@ describe('hosted analysis', () => {
     const history = () => request('/stickers/history', { id })
     const original = await history()
     expect(original).toHaveLength(1)
-    const reanalysis = { ...scope(id), reanalyze: true }
-    const { revisionIds } = await request('/analysis/preview', reanalysis)
-    await request(confirm, { ...reanalysis, revisionIds })
+    const set = { type: 'set', id: receipt.setId }
+    expect(await request('/analysis/preview', set)).toEqual({ stickerIds: [], estimatedMicros: 0 })
+    const repeat = { ...set, reanalyze: true }
+    const quote = await request('/analysis/preview', repeat)
+    expect(quote).toEqual({
+      stickerIds: [id],
+      revisionIds: { [id]: original[0].id },
+      estimatedMicros: analysisEstimate,
+    })
+    expect(await request('/analysis/preview', { ...scope(id), reanalyze: true })).toEqual(quote)
+    expect((await post(confirm, cookie, { ...repeat, stickerIds: [id] })).status).toBe(400)
+    const reanalysis = { ...repeat, stickerIds: quote.stickerIds, revisionIds: quote.revisionIds }
+    expect(await request(confirm, reanalysis)).toEqual({ stickerIds: [id], queued: 1 })
     const [reviewId] = send.mock.calls[1]
     await deliver(reviewId)
     expect(await history()).toEqual(original)
@@ -647,6 +776,8 @@ describe('hosted analysis', () => {
     expect(send).toHaveBeenNthCalledWith(3, reviewId)
     await deliver(reviewId)
     expect(await history()).toMatchObject([{ active: true }, { active: false, id: original[0].id }])
+    expect(await request(confirm, reanalysis)).toEqual({ stickerIds: [], queued: 0 })
+    expect(send).toHaveBeenCalledTimes(3)
     expect(analyze).toHaveBeenCalledTimes(2)
     expect(embed).toHaveBeenCalledTimes(2)
   })

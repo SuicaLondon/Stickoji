@@ -13,8 +13,8 @@ export const en = {
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
     catalog:
       'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
-    singleAnalysis:
-      'Open a static WebP sticker from Telegram in the library to review the cost and start analysis. Use the local dashboard for batches and animations.',
+    hostedAnalysis:
+      'Choose a sticker, set or collection to preview the cost. Online analysis covers static WebP stickers from Telegram.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
@@ -310,9 +310,13 @@ export const en = {
   analysisBatch: {
     repeatTitle: 'Reanalyze “{name}”?',
     repeatHint:
-      'Only previously analyzed stickers without open jobs are included. A successful revision updates every collection. History and manual tags are kept.',
+      'Only analyzed stickers without open jobs are included. Review each new version before publishing it to every collection. History and manual tags are kept.',
+    staticOnly: 'Only static WebP stickers from Telegram can be analyzed here.',
+    animation: 'Use the local dashboard to analyze animated stickers.',
+    partialDelivery:
+      'Some jobs may already be running. Open the analysis queue to retry failed jobs or resume stalled deliveries.',
     wholeSet:
-      'This action covers the full set, including stickers outside this collection or view.',
+      'This action covers eligible stickers in the full set, including those outside this collection or view.',
     start: 'Start analysis',
     title: 'Analyze “{name}”?',
     confirm: 'Queue analysis',
@@ -350,6 +354,8 @@ export const en = {
       saved: 'This set is already in your library. Using it skips import and queues no analysis.',
       analysisOn:
         'Importing saves the set without starting analysis. You can review the cost after import.',
+      hostedAnalysis:
+        'After import, you can review the cost for static WebP stickers. Analysis starts only when you confirm.',
       importOnly:
         'After import, choose a collection and add manual tags so people can find the stickers. This preview expires in 30 minutes.',
       confirm: 'Import {count} sticker|Import {count} stickers',

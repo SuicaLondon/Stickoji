@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
-import { analysisBatchConfirm } from '../../catalog/analysis-batch.js'
+import { analysisBatchConfirm, validHostedSelection } from '../../catalog/analysis-batch.js'
 import { searchRequest } from '../../search/contracts.js'
 import type { AccessOptions } from '../../services/access.js'
 
@@ -47,8 +47,7 @@ export function hostedGuard(
         if (c.req.path === '/analysis/confirm') {
           const input = analysisBatchConfirm.safeParse(await c.req.json().catch(() => null))
           if (!input.success) return c.json({ error: 'Invalid analysis selection.' }, 400)
-          const { type, id, stickerIds } = input.data
-          if (type === 'sticker' && stickerIds.length === 1 && stickerIds[0] === id) return next()
+          if (validHostedSelection(input.data)) return next()
         }
       }
       if (c.req.path === '/search') {

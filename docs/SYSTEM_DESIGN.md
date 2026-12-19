@@ -28,9 +28,9 @@ catalog edits. Owners can create collections, change membership and context, man
 characters and variants, review identities and edit manual tags. They can preview a
 Telegram set and confirm the import within 30 minutes. Preview samples belong to
 the initiating owner. The bot reads published changes from the shared database.
-Production owners can confirm one static Telegram WebP at a time, review a
-replacement and retry a failed or paused job. Batch analysis, animated
-stickers, manual corrections and billing changes stay local.
+Production owners can confirm analysis of static Telegram WebP stickers by
+sticker, set or collection, review replacements and retry failed or paused jobs.
+Animated sticker analysis, manual corrections and billing changes stay local.
 
 ### Telegram delivery
 
@@ -127,7 +127,8 @@ identity. Explicit bindings and manual tags survive reanalysis.
    [server-sent event](../apps/api/src/http/routes/job-events.ts) prompts the dashboard
    to reload jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
    also refreshes every two seconds while jobs are pending. The production dashboard
-   checks pending jobs every four seconds for up to five minutes in a visible tab.
+   checks pending jobs every four seconds in a visible tab and stops after
+   five minutes without progress.
 3. A job uses one still or four ordered frames. [Analysis context](../apps/api/src/services/context.ts)
    adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
    Profile photos are for display only. Only the local worker can generate a pending
@@ -137,15 +138,17 @@ identity. Explicit bindings and manual tags survive reanalysis.
    merges fields. [Keyword-only changes](../apps/api/src/catalog/analysis-review.ts) can
    reuse the existing embedding.
 
-The production dashboard [sends](../apps/api/src/platform/analysis-queue.ts) the
-committed job ID to Vercel Queues. Each owner action has a distinct delivery key.
+The production dashboard [sends](../apps/api/src/platform/analysis-queue.ts) each
+committed job ID to Vercel Queues with its own delivery key. It sends up to four
+messages at a time and finishes the batch even if one send fails. The queue
+processes one sticker at a time.
 The [consumer](../apps/api/src/services/hosted-analysis.ts) claims that ID in
 PostgreSQL and reserves each stage separately. The `hosted` flag keeps local
 workers from claiming cloud jobs. Redelivery can resume embedding
 from a saved draft. An uncertain charge or expired lease puts the attempt on
 hold for reconciliation. A failed send leaves unclaimed work available for
-manual retry. An owner can resume delivery after three minutes if the job is
-still queued. The queue carries no images, prompts or credentials.
+manual retry. An owner can resume a queued job after three minutes without
+a new worker claim. The queue carries no images, prompts or credentials.
 
 ## Search paths
 

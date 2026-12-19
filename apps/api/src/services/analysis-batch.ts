@@ -1,6 +1,20 @@
 import { analysisEstimate } from '../../../shared/analysis-cost.js'
 import type { AnalysisConfirmation, AnalysisScope } from '../catalog/analysis-batch.js'
 import type { createAnalysisBatchRepository } from '../repositories/analysis-batch-store.js'
+import { QueueUnavailable } from './hosted-analysis.js'
+
+// The transaction has committed every job. A failed send must not strand later jobs.
+const deliveryConcurrency = 4
+
+async function deliverBatch(rows: { jobId: string }[], deliver: (jobId: string) => Promise<void>) {
+  let failed = false
+  for (let start = 0; start < rows.length; start += deliveryConcurrency) {
+    const group = rows.slice(start, start + deliveryConcurrency)
+    const results = await Promise.allSettled(group.map(({ jobId }) => deliver(jobId)))
+    if (results.some((result) => result.status === 'rejected')) failed = true
+  }
+  if (failed) throw new QueueUnavailable()
+}
 
 export function createAnalysisBatchService(
   repository: ReturnType<typeof createAnalysisBatchRepository>,
@@ -22,7 +36,7 @@ export function createAnalysisBatchService(
     },
     async confirm(input: AnalysisConfirmation) {
       const rows = await repository.confirm(input)
-      if (deliver && rows.length === 1) await deliver(rows[0].jobId)
+      if (deliver) await deliverBatch(rows, deliver)
       return { stickerIds: rows.map(({ stickerId }) => stickerId), queued: rows.length }
     },
   }

@@ -4,7 +4,7 @@ import { isPending } from './jobs'
 
 const followDuration = 5 * 60_000
 
-// Bound the time spent following each pending job. An old job on page load stays quiet.
+// Bound polling by inactivity. An old queue on page load stays quiet unless work is running.
 // A retry or an accepted proposal can put that same job back into the queue much later.
 export function pendingDeadlines(
   jobs: Job[],
@@ -15,11 +15,27 @@ export function pendingDeadlines(
 ) {
   const pending = new Map<string, number>()
   const eligible = new Set(stickers.filter(canAnalyzeSticker).map((sticker) => sticker.id))
+  const runningOnLoad =
+    !previous &&
+    jobs.some(
+      (job) => job.state === 'running' && !job.redeliverable && eligible.has(job.sticker_id),
+    )
+  let progressed = false
   for (const job of jobs) {
-    if (!isPending(job) || !eligible.has(job.sticker_id)) continue
+    if (!eligible.has(job.sticker_id)) continue
+    if (!isPending(job)) {
+      if (previous?.has(job.id)) progressed = true
+      continue
+    }
     let started = now
-    if (!previous) started = Math.min(now, Date.parse(job.created_at))
+    if (!previous && !runningOnLoad) started = Math.min(now, Date.parse(job.created_at))
     pending.set(job.id, previous?.get(job.id) ?? started + followDuration)
+  }
+  // Large batches can take longer than one window. Renew only on an observed transition.
+  if (progressed) {
+    for (const [id, deadline] of pending) {
+      if (deadline > now) pending.set(id, now + followDuration)
+    }
   }
   // A resumed delivery can stay queued or running until the worker takes it.
   for (const { jobId, submittedAt } of retries) {
