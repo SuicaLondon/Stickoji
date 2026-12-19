@@ -7,6 +7,7 @@ import { provider } from './platform/provider.js'
 import {
   auditLog,
   collections,
+  collectionSets,
   collectionSubscriptions,
   jobs,
   privateSearchTurns,
@@ -15,7 +16,7 @@ import {
   telegramUpdates,
   usageEvents,
 } from './platform/schema.js'
-import { createTelegramClient } from './platform/telegram/client.js'
+import { createTelegramClient, type TelegramButtons } from './platform/telegram/client.js'
 import { cleanupPath, webhookPath, webhookSecret } from './platform/telegram/webhook.js'
 import { createTelegramUpdates } from './repositories/telegram-updates.js'
 import { dockerFixture } from './testing/docker-fixture.js'
@@ -41,6 +42,10 @@ const chat = { id: sender.id, type: 'private' }
 const privateMessage = (id: number, text: string) => ({
   update_id: id,
   message: { from: sender, chat, text },
+})
+const stickerMessage = (id: number, setName: string) => ({
+  update_id: id,
+  message: { from: sender, chat, sticker: { set_name: setName } },
 })
 const request = (body: object, proof = secret) =>
   new Request(origin + webhookPath, {
@@ -141,12 +146,14 @@ it('can switch delivery in either direction without dropping pending messages', 
   ])
 })
 
-it('handles subscriptions, import, keyword, inline and AI retries across cold starts', async () => {
+it('handles subscriptions, batch imports and search retries across cold starts', async () => {
   const store = orm(db)
   const [collection] = await store.insert(collections).values({ name: 'Sample' }).returning()
   const pack = 'e2e_garden_by_sticko_bot'
   const bot = simulatedTelegram()
   const messages: string[] = []
+  let throttleNextReceipt = false
+  let buttons: TelegramButtons[number] = []
   const sent: string[] = []
   const answers: unknown[] = []
   const unexpected: string[] = []
@@ -158,16 +165,24 @@ it('handles subscriptions, import, keyword, inline and AI retries across cold st
     if (url.hostname === 'api.telegram.org') {
       if (method === 'getMe') return ok({ username: 'TestBot' })
       if (method === 'getStickerSet') return ok(await bot.getStickerSet(body.name))
-      if (method === 'getFile') return ok({ file_path: 'files/' + body.file_id.split(':')[1] })
+      if (method === 'getFile') return ok({ file_path: 'files/' + body.file_id.replace(':', '.') })
       if (url.pathname.startsWith('/file/'))
-        return new Response(new Uint8Array(await bot.downloadSticker(pack + ':' + method)))
+        return new Response(new Uint8Array(await bot.downloadSticker(method.replace('.', ':'))))
       if (method === 'answerInlineQuery') {
         answers.push(body)
         return ok(true)
       }
-      if (method === 'sendChatAction') return ok(true)
+      if (method === 'sendChatAction' || method === 'answerCallbackQuery') return ok(true)
       if (method === 'sendMessage') {
+        if (throttleNextReceipt && body.text.startsWith('Added')) {
+          throttleNextReceipt = false
+          return Response.json(
+            { ok: false, error_code: 429, parameters: { retry_after: 1 } },
+            { status: 429 },
+          )
+        }
         messages.push(body.text)
+        buttons = body.reply_markup?.inline_keyboard?.flat() ?? []
         return ok({ message_id: messages.length })
       }
       if (method === 'sendSticker') {
@@ -195,13 +210,26 @@ it('handles subscriptions, import, keyword, inline and AI retries across cold st
     const response = await createHostedBot(db, env)(request(update))
     expect(response.status).toBe(204)
   }
+  function click(id: number, label: string) {
+    const button = buttons.find(({ text }) => text === label)
+    if (!button || !('callback_data' in button)) throw new Error('Missing button: ' + label)
+    return {
+      update_id: id,
+      callback_query: {
+        id: String(id),
+        from: sender,
+        message: { chat, message_id: messages.length },
+        data: button.callback_data,
+      },
+    }
+  }
   const sub = privateMessage(10, '/start sub_' + collection.id)
   await deliver(sub)
   await deliver(sub)
   expect(messages).toHaveLength(1)
   expect(await store.select().from(collectionSubscriptions)).toHaveLength(1)
   await deliver(privateMessage(11, '/import'))
-  const upload = { update_id: 12, message: { from: sender, chat, sticker: { set_name: pack } } }
+  const upload = stickerMessage(12, pack)
   await deliver(upload)
   await deliver(upload)
   expect(messages.at(-1)).toContain('Stickers: 5')
@@ -241,6 +269,44 @@ it('handles subscriptions, import, keyword, inline and AI retries across cold st
   })
   expect(decide).toHaveBeenCalledTimes(2)
   expect(decide.mock.calls[1][0].constraints?.subject).toEqual('garden')
+
+  // The owner subscribes only to Sample. A new import must still offer all current collections.
+  const [summer] = await store
+    .insert(collections)
+    .values([{ name: 'Summer' }, { name: 'Spring' }])
+    .returning()
+  await deliver(privateMessage(40, '/import'))
+  expect(buttons.map(({ text }) => text)).toEqual(
+    expect.arrayContaining(['Sample', 'Summer', 'Spring']),
+  )
+  const select = click(41, 'Summer')
+  expect(select.callback_query.data).toBe('import:' + summer.id)
+  await deliver(select)
+  expect(buttons.map(({ text }) => text)).toContain('Change collection')
+
+  // A delayed sticker can arrive after a newer one in the same batch.
+  const later = stickerMessage(43, 'e2e_cleared_by_sticko_bot')
+  throttleNextReceipt = true
+  await deliver(later)
+  expect(throttleNextReceipt).toBe(false)
+  expect(messages.at(-1)).toMatch(/^Added .*Summer.*Stickers: 2/)
+  const done = click(44, 'Done')
+  await deliver(stickerMessage(42, pack))
+  expect(messages.at(-1)).toMatch(/^Added .*Summer.*Stickers: 5/)
+  const linked = await store
+    .select()
+    .from(collectionSets)
+    .where(eq(collectionSets.collection_id, summer.id))
+  expect(linked).toHaveLength(2)
+  const replies = messages.length
+  await deliver(later)
+  expect(messages).toHaveLength(replies)
+  await deliver(done)
+  await deliver(stickerMessage(45, pack))
+  expect(messages.filter((text) => text.startsWith('Added'))).toHaveLength(3)
+  const imports = await store.select().from(auditLog).where(eq(auditLog.action, 'set.import'))
+  expect(imports).toHaveLength(3)
+  expect(await store.select().from(jobs)).toEqual([])
   expect(unexpected).toEqual([])
 }, 15_000)
 

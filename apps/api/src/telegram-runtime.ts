@@ -2,8 +2,7 @@ import type { Pool } from 'pg'
 import type { createTelegramClient } from './platform/telegram/client.js'
 import type { createTelegramBotState } from './repositories/telegram-bot-state.js'
 import { createAccessRepository } from './repositories/access-store.js'
-import { createImportRepository } from './repositories/import-store.js'
-import { createLibraryRepository } from './repositories/library-store.js'
+import { createImportRepository, listImportCollections } from './repositories/import-store.js'
 import { createSubscriptionRepository } from './repositories/subscription-store.js'
 import { createTelegramSearchRepository } from './repositories/telegram-search-store.js'
 import { createAdminInvitations } from './services/admin-invitations.js'
@@ -61,7 +60,6 @@ export function createBotHandlers(
     privateSearch,
     invitations.redeem,
   )
-  const { listCollections } = createLibraryRepository(db)
   const { importIntoCollection } = createTelegramImportService(createImportRepository(db), {
     client,
   })
@@ -72,7 +70,7 @@ export function createBotHandlers(
       adminGrant: access.adminGrant,
       imports: state?.imports,
       username,
-      listCollections,
+      listCollections: () => listImportCollections(db),
       importIntoCollection,
     },
     signal,

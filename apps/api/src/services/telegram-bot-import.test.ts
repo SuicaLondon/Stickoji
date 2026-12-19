@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import type { createTelegramClient } from '../platform/telegram/client.js'
 import { createTelegramBotImport } from './telegram-bot-import.js'
 
 const collection = { id: 'f6e8d0a3-980d-4ebf-9417-12cde6b343ea', name: 'Cats' }
@@ -12,7 +13,7 @@ it('keeps a hosted import prompt waiting when Telegram retries an older sticker'
   const imports = {
     save: vi.fn(),
     find: vi.fn().mockResolvedValue({
-      state: { sender: { chatId: 1, updateId: 10 }, stage: 'waiting', messageId: 3, collection },
+      state: { sender: { chatId: 1, updateId: 10 }, stage: 'batch', messageId: 3, collection },
       claim,
     }),
   }
@@ -43,7 +44,7 @@ it('keeps a hosted import prompt waiting when Telegram retries an older sticker'
   expect(importIntoCollection).toHaveBeenCalledOnce()
 })
 
-it('imports only the authorized next sticker after collection selection', async () => {
+it('keeps a collection open for consecutive sets until cancelled or restarted', async () => {
   const signal = new AbortController().signal
   let messageId = 0
   const client = {
@@ -83,11 +84,13 @@ it('imports only the authorized next sticker after collection selection', async 
   await handle({ update_id: 4, message: { chat: privateChat, from: admin, text: '/import' } })
   expect(client.sendMessage).toHaveBeenLastCalledWith(
     privateChat.id,
-    'Choose a collection, then send one sticker to import its entire set.',
+    'Choose a collection (2)\nCats · Penguins',
     signal,
     [
-      [{ text: 'Cats', callback_data: `import:${collection.id}` }],
-      [{ text: 'Penguins', callback_data: `import:${other.id}` }],
+      [
+        { text: 'Cats', callback_data: `import:${collection.id}` },
+        { text: 'Penguins', callback_data: `import:${other.id}` },
+      ],
     ],
   )
   const button = {
@@ -102,30 +105,46 @@ it('imports only the authorized next sticker after collection selection', async 
   await handle({ update_id: 7, callback_query: { ...button, from: admin } })
   await handle({ update_id: 8, message: { chat: privateChat, from: { id: 2 }, sticker } })
   await handle({ update_id: 9, message: { chat: privateChat, from: admin, sticker } })
-  await handle({ update_id: 10, message: { chat: privateChat, from: admin, sticker } })
-  expect(importIntoCollection).toHaveBeenCalledExactlyOnceWith(
+  await handle({
+    update_id: 10,
+    message: { chat: privateChat, from: admin, sticker: { set_name: 'SecondSet' } },
+  })
+  expect(importIntoCollection).toHaveBeenNthCalledWith(
+    1,
     'CatsSet',
+    collection.id,
+    signal,
+    undefined,
+  )
+  expect(importIntoCollection).toHaveBeenNthCalledWith(
+    2,
+    'SecondSet',
     collection.id,
     signal,
     undefined,
   )
   expect(client.sendMessage).toHaveBeenLastCalledWith(
     privateChat.id,
-    'Added Cats Set to Cats. Stickers: 2. Analysis jobs queued: 0. Open the dashboard to analyze this set.',
+    expect.stringContaining('Added Cats Set to Cats. Stickers: 2.'),
     signal,
+    [
+      [
+        { text: 'Change collection', callback_data: 'import:choose' },
+        { text: 'Done', callback_data: 'import:done' },
+      ],
+    ],
   )
 
   await handle({ update_id: 11, message: { chat: privateChat, from: admin, text: '/import' } })
   expect(client.sendMessage).toHaveBeenLastCalledWith(
     privateChat.id,
-    'Send one sticker now to import its entire set into Cats. Use /cancel to stop.',
+    expect.stringContaining('Cats · Penguins'),
     signal,
-    [[{ text: 'Choose another collection', callback_data: 'import:choose' }]],
+    expect.any(Array),
   )
   await handle({ update_id: 12, message: { chat: privateChat, from: admin, text: '/cancel' } })
   await handle({ update_id: 13, message: { chat: privateChat, from: admin, sticker } })
-  expect(listCollections).toHaveBeenCalledTimes(2)
-  expect(importIntoCollection).toHaveBeenCalledTimes(1)
+  expect(importIntoCollection).toHaveBeenCalledTimes(2)
   expect(adminGrant).toHaveBeenCalledExactlyOnceWith('2')
 })
 
@@ -162,14 +181,14 @@ it('isolates owners with overlapping private import prompts and matching message
       update_id: ++update,
       message: { chat: chat(id), from: { id: sender }, ...content },
     })
-  const press = (id: number, data: string, sender = id) =>
+  const press = (id: number, data: string, sender = id, messageId = 1) =>
     handle({
       update_id: ++update,
       callback_query: {
         id: 'callback',
         data: 'import:' + data,
         from: { id: sender },
-        message: { chat: chat(id), message_id: 1 },
+        message: { chat: chat(id), message_id: messageId },
       },
     })
 
@@ -192,6 +211,7 @@ it('isolates owners with overlapping private import prompts and matching message
     undefined,
   )
   await send(1, { text: '/import' })
+  await press(1, collection.id, 1, prompts.get(1))
   await send(1, { sticker })
   expect(importIntoCollection).toHaveBeenNthCalledWith(
     2,
@@ -227,9 +247,9 @@ it('uses the only collection immediately when an administrator sends /import', a
   await handle({ update_id: 1, message: { chat: privateChat, from: admin, text: '/import' } })
   expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
     privateChat.id,
-    'Send one sticker now to import its entire set into Cats. Use /cancel to stop.',
+    expect.stringContaining('Importing into Cats.'),
     signal,
-    undefined,
+    expect.any(Array),
   )
   await handle({ update_id: 2, message: { chat: privateChat, from: admin, sticker } })
   expect(importIntoCollection).toHaveBeenCalledExactlyOnceWith('CatsSet', collection.id, signal, {
@@ -238,8 +258,9 @@ it('uses the only collection immediately when an administrator sends /import', a
   })
   expect(client.sendMessage).toHaveBeenLastCalledWith(
     privateChat.id,
-    'Added Cats Set to Cats. Stickers: 1.',
+    expect.stringContaining('Added Cats Set to Cats. Stickers: 1.'),
     signal,
+    expect.any(Array),
   )
 })
 
@@ -322,4 +343,116 @@ it('rejects pending prompts after revocation, re-invitation or an access check f
   )
   await send({ sticker })
   expect(importIntoCollection).not.toHaveBeenCalled()
+})
+
+function batchFixture() {
+  const signal = new AbortController().signal
+  let messageId = 0
+  let update = 0
+  const client = {
+    sendMessage: vi.fn<ReturnType<typeof createTelegramClient>['sendMessage']>(async () => ({
+      message_id: ++messageId,
+    })),
+    answerCallbackQuery: vi.fn(async () => true as const),
+  }
+  const listCollections = vi.fn().mockResolvedValue([collection, other])
+  const adminGrant = vi.fn().mockResolvedValue('grant-a')
+  const importIntoCollection = vi.fn().mockResolvedValue({
+    ok: true,
+    value: { name: 'Set', stickerIds: ['one'], queued: 0 },
+  })
+  const handle = createTelegramBotImport(
+    client,
+    {
+      ownerIds: new Set(),
+      adminGrant,
+      username: 'SampleBot',
+      listCollections,
+      importIntoCollection,
+    },
+    signal,
+  )
+  const send = (content: { text: string } | { sticker: { set_name?: string } }) =>
+    handle({ update_id: ++update, message: { chat: privateChat, from: admin, ...content } })
+  const press = (action: string, id = messageId) =>
+    handle({
+      update_id: ++update,
+      callback_query: {
+        id: 'callback',
+        data: 'import:' + action,
+        from: admin,
+        message: { chat: privateChat, message_id: id },
+      },
+    })
+  return { client, send, press, listCollections, adminGrant, importIntoCollection }
+}
+
+it('refreshes deleted choices and never redirects stickers to a remaining collection', async () => {
+  const { client, send, press, listCollections, importIntoCollection } = batchFixture()
+  await send({ text: '/import' })
+  listCollections.mockResolvedValue([other])
+  await press(collection.id)
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('no longer available')
+  await send({ sticker })
+  expect(importIntoCollection).not.toHaveBeenCalled()
+  await press(other.id)
+  listCollections.mockResolvedValue([collection])
+  await send({ sticker })
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('no longer available')
+  expect(importIntoCollection).not.toHaveBeenCalled()
+  await press(collection.id)
+  await send({ sticker })
+  expect(importIntoCollection.mock.calls.map((call) => call[1])).toEqual([collection.id])
+})
+
+it('switches collections and ignores controls from earlier batches', async () => {
+  const { client, send, press, importIntoCollection } = batchFixture()
+  await send({ text: '/import' })
+  await press(collection.id)
+  await send({ sticker })
+  await press('choose')
+  await send({ sticker })
+  await press(other.id)
+  await press('done', 3)
+  await send({ sticker })
+  client.answerCallbackQuery.mockRejectedValueOnce(new Error('Callback expired'))
+  await press('done')
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('Import finished')
+  await send({ sticker })
+  expect(importIntoCollection.mock.calls.map((call) => call[1])).toEqual([collection.id, other.id])
+})
+
+it('keeps failed sets retryable and rechecks the admin grant after a success', async () => {
+  const { send, press, client, importIntoCollection, adminGrant } = batchFixture()
+  await send({ text: '/import' })
+  await press(collection.id)
+  await send({ sticker: {} })
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('does not belong')
+  importIntoCollection.mockResolvedValueOnce({ ok: false, reason: 'upstream' })
+  await send({ sticker })
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('could not provide')
+  await send({ sticker })
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('Added')
+  adminGrant.mockResolvedValue(undefined)
+  await send({ sticker })
+  expect(client.sendMessage.mock.lastCall?.[1]).toContain('Only an administrator')
+  expect(importIntoCollection).toHaveBeenCalledTimes(2)
+})
+
+it('closes after ten idle minutes measured from the last sticker', async () => {
+  vi.useFakeTimers()
+  try {
+    const { send, press, importIntoCollection } = batchFixture()
+    await send({ text: '/import' })
+    await press(collection.id)
+    vi.advanceTimersByTime(9 * 60_000)
+    await send({ sticker })
+    vi.advanceTimersByTime(9 * 60_000)
+    await send({ sticker })
+    vi.advanceTimersByTime(10 * 60_000)
+    await send({ sticker })
+    expect(importIntoCollection).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

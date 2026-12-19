@@ -74,7 +74,11 @@ const allowedUpdates = ['message', 'callback_query', 'inline_query']
 
 const envelope = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), result: z.unknown() }),
-  z.object({ ok: z.literal(false), error_code: z.int().optional() }),
+  z.object({
+    ok: z.literal(false),
+    error_code: z.int().optional(),
+    parameters: z.object({ retry_after: z.int().positive().optional() }).optional(),
+  }),
 ])
 
 export type TelegramStickerSet = z.infer<typeof stickerSet>
@@ -108,6 +112,7 @@ export class TelegramApiError extends Error {
   constructor(
     readonly operation: ApiOperation | 'downloadSticker',
     readonly statusCode?: number,
+    readonly retryAfterSeconds?: number,
   ) {
     super(`Telegram ${operation} request failed.`)
     this.name = 'TelegramApiError'
@@ -183,7 +188,11 @@ export function createTelegramClient(token: string, fetcher: typeof fetch = fetc
     const payload = envelope.safeParse(body)
     if (!payload.success) throw new TelegramApiError(operation, statusCode)
     if (!payload.data.ok) {
-      throw new TelegramApiError(operation, payload.data.error_code ?? statusCode)
+      throw new TelegramApiError(
+        operation,
+        payload.data.error_code ?? statusCode,
+        payload.data.parameters?.retry_after,
+      )
     }
     if (statusCode !== undefined) throw new TelegramApiError(operation, statusCode)
     const result = schema.safeParse(payload.data.result)
