@@ -16,11 +16,9 @@ const sizes = {
 export function CollectionCover({
   page,
   size,
-  animate,
 }: {
   page: CollectionPage | undefined
   size: keyof typeof sizes
-  animate?: boolean
 }) {
   const art = page?.cover
   const empty = page !== undefined && art === undefined
@@ -35,7 +33,7 @@ export function CollectionCover({
       {empty && <Layers aria-hidden className="size-6 text-faint" />}
       {art && (
         <span className="flex size-full min-h-0 sticker-float items-center justify-center">
-          <StickerArt art={art} animate={animate} label="" />
+          <StickerArt art={art} label="" />
         </span>
       )}
     </span>

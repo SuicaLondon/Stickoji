@@ -1,4 +1,3 @@
-import { useHoverFocus } from '../../hooks/app/use-hover-focus'
 import { routeHref } from '../../hooks/app/use-route'
 import type { Collection } from '../../types/api'
 import type { CollectionPage } from '../../utils/collections/collection-pages'
@@ -17,14 +16,12 @@ export function CollectionCard({
   page: CollectionPage | undefined
   counts: AnalysisCounts | undefined
 }) {
-  const { active, bind } = useHoverFocus()
   return (
     <a
       href={routeHref('collections', { collection: collection.id })}
       className="group flex h-full flex-col rounded-panel bg-paper p-2 shadow-page transition-shadow duration-150 hover:shadow-float"
-      {...bind}
     >
-      <CollectionCover page={page} size="card" animate={active} />
+      <CollectionCover page={page} size="card" />
       <span className="flex flex-col gap-1 px-2 pt-3 pb-2">
         <h2 className="line-clamp-2 font-display text-heading break-words">{collection.name}</h2>
         {page && <CollectionFacts page={page} counts={counts} />}

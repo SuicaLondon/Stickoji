@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { ImageOff } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 import { artworkQuery } from '../../api/artwork'
 import { assetUrl, framePreviewUrl } from '../../api/client'
 import { hostedDashboard, stickerMediaEnabled } from '../../dashboard'
 import type { Artwork } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
+
+// Outside Library and Collections, each preview controls its own playback.
+export const StickerAutoplay = createContext<boolean | undefined>(undefined)
 
 type Props = {
   art: Artwork
@@ -63,31 +66,40 @@ function HostedImage({ art, label, fallbackText }: Props) {
   )
 }
 
-function DeferredArt({ art, animate = false, label, fallbackText, className }: Props) {
+function DeferredArt(props: Props) {
+  const { art, className } = props
+  const autoplay = useContext(StickerAutoplay)
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
-  const [failed, setFailed] = useState(false)
-  const onError = useCallback(() => setFailed(true), [])
   // Wait for the slot to enter the scroll area before starting any media request.
   const observe = useCallback((slot: HTMLSpanElement | null) => {
-    if (!slot) return
+    if (!slot || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(entry.isIntersecting)
     })
     observer.observe(slot)
     return () => observer.disconnect()
   }, [])
-  // Keep observing hosted stills so scrolling away drops queued downloads.
-  if (hostedDashboard && !art.moving && art.format === 'webp')
+  // Keep the slot mounted while scrolling. Leaving the viewport drops queued hosted
+  // downloads and removes active players, including images with no pause control.
+  const hostedStill = hostedDashboard && !art.moving && art.format === 'webp'
+  if (hostedStill || (art.moving && autoplay !== undefined))
     return (
       <span ref={observe} className={cn('flex size-full items-center justify-center', className)}>
-        {visible && <HostedImage art={art} label={label} fallbackText={fallbackText} />}
+        {visible && hostedStill && <HostedImage {...props} />}
+        {visible && !hostedStill && <Media {...props} animate={autoplay} />}
       </span>
     )
-  const box = cn('size-full object-contain', className)
-  if (!visible) return <span ref={observe} className={box} aria-hidden />
+  if (!visible) return <span ref={observe} className={cn('size-full', className)} aria-hidden />
+  return <Media {...props} />
+}
+
+function Media({ art, animate = false, label, fallbackText, className }: Props) {
+  const [failed, setFailed] = useState(false)
+  const onError = useCallback(() => setFailed(true), [])
   if (failed) return <MissingArt label={label} fallbackText={fallbackText} />
   if (art.format === 'tgs')
     return <TgsPlayer digest={art.digest} animate={animate} label={label} onError={onError} />
+  const box = cn('size-full object-contain', className)
   if (art.format === 'webm')
     return (
       <video

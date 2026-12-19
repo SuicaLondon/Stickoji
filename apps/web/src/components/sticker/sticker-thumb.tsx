@@ -12,7 +12,7 @@ const sizes = {
 }
 
 // An album slot for list rows, table cells, set photos and import previews. Without artwork it
-// stays empty. Animated artwork plays only while `animate` is set.
+// stays empty. Outside the library and collections, `animate` controls playback.
 export function StickerThumb({
   art,
   size = 'sm',

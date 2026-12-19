@@ -9,6 +9,7 @@ import { useAccess } from './hooks/app/use-access'
 import { useI18n } from './hooks/app/use-i18n'
 import { SessionGate } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
+import { StickerAutoplay } from './components/sticker/sticker-art'
 import { drawerQuery, useMediaQuery } from './hooks/app/use-media-query'
 import { useRoute, type Page } from './hooks/app/use-route'
 import { useJobs, useQueueSync } from './hooks/queue/use-jobs'
@@ -48,6 +49,9 @@ function Dashboard() {
   const { page: requested, params } = useRoute()
   let page = requested
   if (!canOpen(page)) page = 'library'
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  let autoplay
+  if (page === 'library' || page === 'collections') autoplay = !reduceMotion
   const jobs = useJobs()
   const stickers = useStickers()
   // Only a mounted sticker drawer can take over keyboard navigation.
@@ -82,7 +86,9 @@ function Dashboard() {
             {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}
           </p>
         )}
-        <View />
+        <StickerAutoplay.Provider value={autoplay}>
+          <View />
+        </StickerAutoplay.Provider>
       </main>
     </div>
   )

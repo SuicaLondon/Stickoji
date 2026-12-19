@@ -8,8 +8,8 @@ type Animation = {
 }
 
 // TGS is gzip-compressed Lottie JSON. Decompress it in the browser for the light player.
-async function loadAnimationData(digest: string) {
-  const response = await fetch(assetUrl(digest))
+async function loadAnimationData(digest: string, signal: AbortSignal) {
+  const response = await fetch(assetUrl(digest), { signal })
   if (!response.ok || !response.body) return null
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
 }
@@ -18,12 +18,14 @@ function useLottie(digest: string, animate: boolean, onError: () => void) {
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let animation: Animation | undefined
-    let cancelled = false
+    const controller = new AbortController()
+    const { signal } = controller
     async function load() {
-      const animationData = await loadAnimationData(digest)
+      const animationData = await loadAnimationData(digest, signal)
+      if (signal.aborted) return
       if (animationData === null) throw new Error('Missing animation data.')
       const { default: lottie } = await import('lottie-web/build/player/lottie_light')
-      if (cancelled || !container.current) return
+      if (signal.aborted || !container.current) return
       animation = lottie.loadAnimation({
         container: container.current,
         renderer: 'svg',
@@ -34,10 +36,10 @@ function useLottie(digest: string, animate: boolean, onError: () => void) {
       if (!animate) animation.goToAndStop(0, true)
     }
     load().catch(() => {
-      if (!cancelled) onError()
+      if (!signal.aborted) onError()
     })
     return () => {
-      cancelled = true
+      controller.abort()
       animation?.destroy()
     }
   }, [digest, animate, onError])

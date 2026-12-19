@@ -464,7 +464,7 @@ List followed sets first, then sets with selected stickers, then independent sti
 
 ### Collection Shelf
 
-Collections open on a shelf (`grid-cols-shelf`) of cards: a paper panel with 0.5rem padding and the page shadow, the cover in a square slot, the heading-size name on up to two lines, and one line with the number of sticker sets, the number of stickers and the analysis marks. The whole card is one link; hovering or focusing it raises the float shadow and plays an animated cover. The shelf ends with the New collection card, a dashed line-strong panel of the same size holding the name field and Create, the shelf's one cover-red action. Creating a collection opens its page.
+Collections open on a shelf (`grid-cols-shelf`) of cards: a paper panel with 0.5rem padding and the page shadow, the cover in a square slot, the heading-size name on up to two lines, and one line with the number of sticker sets, the number of stickers and the analysis marks. The whole card is one link. Hover or focus raises the float shadow. Animated covers and sticker tiles play when visible, stop offscreen and restart when they return. Show a still preview when the system requests reduced motion. The shelf ends with the New collection card, a dashed line-strong panel of the same size holding the name field and Create, the shelf's one cover-red action. Creating a collection opens its page.
 
 ### Collection Page
 

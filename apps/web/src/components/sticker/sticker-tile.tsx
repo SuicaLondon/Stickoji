@@ -1,5 +1,4 @@
 import { hostedDashboard } from '../../dashboard'
-import { useHoverFocus } from '../../hooks/app/use-hover-focus'
 import type { Artwork } from '../../types/api'
 import { catalogCode } from '../../utils/sticker/catalog-code'
 import { StatusMark, type Status } from '../ui/status-mark'
@@ -19,7 +18,6 @@ type Props = {
 // An album slot: the artwork floats above a sunken slot, with its catalog number and status
 // beneath it. Hover lifts it; selection lifts it higher and rings the slot in cover red.
 export function StickerTile({ art, id, status, lettering, label, selected, onSelect }: Props) {
-  const { active, bind } = useHoverFocus()
   let fallbackText
   if (hostedDashboard) fallbackText = lettering
   return (
@@ -30,11 +28,10 @@ export function StickerTile({ art, id, status, lettering, label, selected, onSel
       aria-pressed={selected}
       aria-label={label}
       className="group relative flex aspect-square w-full flex-col rounded-slot p-1 text-left transition-colors duration-150 not-aria-pressed:hover:bg-canvas focus-visible:outline-offset-4 focus-visible:outline-ink aria-pressed:bg-cover-soft aria-pressed:ring-2 aria-pressed:ring-cover"
-      {...bind}
     >
       <span className="relative flex min-h-0 flex-1 items-center justify-center rounded-control slot p-3">
         <span className="flex size-full sticker-float items-center justify-center">
-          <StickerArt art={art} animate={active} label="" fallbackText={fallbackText} />
+          <StickerArt art={art} label="" fallbackText={fallbackText} />
         </span>
       </span>
       <span className="flex h-7 items-center gap-1.5 px-1.5">
