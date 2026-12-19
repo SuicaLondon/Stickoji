@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import { useJobs } from '../../hooks/queue/use-jobs'
@@ -94,7 +95,7 @@ function ChargeCard({
             </p>
           </div>
         </div>
-        {row.recorded === undefined && (
+        {!hostedDashboard && row.recorded === undefined && (
           <ReconcileSteps charge={charge} onRecorded={(cost) => onRecorded(charge, cost)} />
         )}
         {row.recorded !== undefined && (

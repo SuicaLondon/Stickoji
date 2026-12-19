@@ -7,7 +7,7 @@ import type { AuditService } from '../../services/audit.js'
 import { registerAuditRoutes } from './audit-routes.js'
 import { sessionSeconds, type AccessService } from '../../services/access.js'
 import { byId, failure, none, ok } from '../schemas.js'
-import { previewGuard } from './preview-guard.js'
+import { hostedGuard } from './hosted-guard.js'
 import { createJsonRoutes, json } from './json-routes.js'
 
 declare module 'hono' {
@@ -112,13 +112,13 @@ export function registerAccessRoutes(
       state !== parsed.data.state ||
       Date.now() >= parsed.data.expiresAt
     ) {
-      if (access.preview) console.warn('Dashboard login failed: challenge')
+      if (access.hosted) console.warn('Dashboard login failed: challenge')
       return loginFailure(400, 'Sign-in expired or invalid. Start again.')
     }
     // An older tab must not clear the proof for a newer sign-in attempt.
     deleteCookie(c, loginCookie, cookie)
     const token = await access.finish(code, parsed.data).catch((error) => {
-      if (!access.preview) return
+      if (!access.hosted) return
       let stage = 'session'
       if (error instanceof TelegramLoginError) stage = error.stage
       console.warn('Dashboard login failed: ' + stage)
@@ -163,7 +163,7 @@ export function registerAccessRoutes(
     )
   })
 
-  if (access?.preview) app.use('*', previewGuard)
+  if (access?.hosted) app.use('*', hostedGuard(access.hosted))
   registerAuditRoutes(app, audit)
   routes.get(
     '/admins',

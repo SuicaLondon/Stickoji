@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { readOnlyPreview, stickerMediaEnabled } from './api/client'
+import { canEditCatalog, hostedDashboard, stickerMediaEnabled } from './dashboard'
 import { useI18n } from './hooks/app/use-i18n'
 import { SessionGate, type Owner } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
@@ -64,9 +64,10 @@ function Dashboard({ owner }: { owner?: Owner }) {
         key={`${page}/${params.get('tab') ?? ''}/${params.get('collection') ?? ''}/${params.get('character') ?? ''}`}
         className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        {readOnlyPreview && (
+        {hostedDashboard && (
           <p className="bg-warn-soft px-5 py-2 text-small text-warn lg:px-8">
-            {messages.app.preview}
+            {canEditCatalog && messages.app.catalog}
+            {!canEditCatalog && messages.app.preview}
             {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}
           </p>
         )}

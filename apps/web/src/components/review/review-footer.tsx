@@ -1,3 +1,4 @@
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisReview } from '../../hooks/review/use-analysis-review'
 import { Button } from '../ui/button'
@@ -14,6 +15,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
   let tone: 'muted' | 'warn' = 'muted'
   if (invalid) tone = 'warn'
 
+  if (hostedDashboard) return <Button onClick={close}>{messages.common.close}</Button>
   if (review.phase === 'correct') {
     let note = r.nothingCorrected
     if (review.corrections > 0) note = r.correctSummary

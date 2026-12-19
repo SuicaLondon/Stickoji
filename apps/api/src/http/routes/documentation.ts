@@ -12,7 +12,7 @@ const swaggerAssets = {
   'swagger-ui-bundle.js': 'text/javascript',
 }
 
-export function registerDocumentation(app: OpenAPIHono, preview: boolean) {
+export function registerDocumentation(app: OpenAPIHono, hosted: boolean) {
   app.get('/docs', (c) => c.html(page))
   for (const [file, contentType] of Object.entries(swaggerAssets)) {
     app.get('/' + file, async (c) => {
@@ -22,7 +22,7 @@ export function registerDocumentation(app: OpenAPIHono, preview: boolean) {
   }
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
-    ...(preview && { servers: [{ url: '/api' }] }),
+    ...(hosted && { servers: [{ url: '/api' }] }),
     info: { title: 'Sticko local API', version: '1.0.0' },
   })
 }

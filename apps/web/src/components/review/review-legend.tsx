@@ -1,3 +1,4 @@
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisReview } from '../../hooks/review/use-analysis-review'
 import { isManual, modelOf } from '../../utils/review/version-source'
@@ -11,7 +12,7 @@ export function ReviewLegend({ review }: { review: AnalysisReview }) {
   const r = messages.review
   const { base, review: proposal } = review
   if (base === undefined) return null
-  const whole = proposal !== undefined && review.changed.length > 0
+  const whole = !hostedDashboard && proposal !== undefined && review.changed.length > 0
   const current = (
     <VersionHeading
       label={r.current}

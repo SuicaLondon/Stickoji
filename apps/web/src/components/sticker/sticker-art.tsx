@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ImageOff } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { artworkQuery } from '../../api/artwork'
-import { assetUrl, framePreviewUrl, readOnlyPreview, stickerMediaEnabled } from '../../api/client'
+import { assetUrl, framePreviewUrl } from '../../api/client'
+import { hostedDashboard, stickerMediaEnabled } from '../../dashboard'
 import type { Artwork } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
@@ -76,7 +77,7 @@ function DeferredArt({ art, animate = false, label, fallbackText, className }: P
     return () => observer.disconnect()
   }, [])
   // Keep observing hosted stills so scrolling away drops queued downloads.
-  if (readOnlyPreview && !art.moving && art.format === 'webp')
+  if (hostedDashboard && !art.moving && art.format === 'webp')
     return (
       <span ref={observe} className={cn('flex size-full items-center justify-center', className)}>
         {visible && <HostedImage art={art} label={label} fallbackText={fallbackText} />}

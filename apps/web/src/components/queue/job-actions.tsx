@@ -1,4 +1,5 @@
 import { ClipboardCheck, RotateCw } from 'lucide-react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { RetryJob } from '../../hooks/queue/use-jobs'
@@ -21,6 +22,7 @@ export function JobActions({ job, retry }: { job: Job; retry: RetryJob }) {
         {messages.review.queueAction}
       </ButtonLink>
     )
+  if (hostedDashboard) return null
   if (isRetryable(job))
     return (
       <Button

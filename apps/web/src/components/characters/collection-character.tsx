@@ -1,4 +1,5 @@
 import { Unlink } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { CharacterEntry } from '../../utils/characters/character-entries'
@@ -36,6 +37,7 @@ export function CollectionCharacter({
       </div>
       <Button
         size="icon"
+        disabled={!canEditCatalog}
         variant="ghost"
         aria-label={label}
         title={label}

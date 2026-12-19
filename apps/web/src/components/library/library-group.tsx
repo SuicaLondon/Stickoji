@@ -1,4 +1,5 @@
 import { PencilLine } from 'lucide-react'
+import { canEditCatalog, hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { CharacterEntry } from '../../utils/characters/character-entries'
@@ -36,9 +37,11 @@ export function LibraryGroup({
   const sets = group.sets.map((set) => (
     <SetSection key={set.key} group={set} tiles={tiles} characters={characters} />
   ))
+  let unassigned = m.unassignedHint
+  if (hostedDashboard) unassigned = m.unassignedSearch
   if (loose)
     return (
-      <CollectionSection title={m.unassigned} facts={facts} hint={m.unassignedHint} loose>
+      <CollectionSection title={m.unassigned} facts={facts} hint={unassigned} loose>
         {sets}
       </CollectionSection>
     )
@@ -51,8 +54,9 @@ export function LibraryGroup({
       actions={
         <>
           <ButtonLink href={routeHref('collections', { collection: collection.id })} size="sm">
-            <PencilLine aria-hidden className="size-4" />
-            {m.edit}
+            {canEditCatalog && <PencilLine aria-hidden className="size-4" />}
+            {canEditCatalog && m.edit}
+            {!canEditCatalog && m.view}
             <span className="sr-only"> {collection.name}</span>
           </ButtonLink>
           <StartAnalysis

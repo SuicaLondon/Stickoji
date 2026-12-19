@@ -1,3 +1,4 @@
+import { hostedDashboard } from '../dashboard'
 import { JobFilters } from '../components/queue/job-filters'
 import { JobResults } from '../components/queue/job-results'
 import { LiveIndicator } from '../components/queue/live-indicator'
@@ -20,10 +21,10 @@ export function QueuePage({ userId }: { userId?: string }) {
   return (
     <div className="flex flex-col">
       <PageHeader title={messages.queue.title}>
-        {hasPendingJobs(list) && <LiveIndicator />}
+        {!hostedDashboard && hasPendingJobs(list) && <LiveIndicator />}
       </PageHeader>
       <div className="flex flex-col gap-4 px-5 pb-5 lg:px-8 lg:pb-8">
-        <QueueBanners jobs={list} owner={Boolean(userId)} />
+        {!hostedDashboard && <QueueBanners jobs={list} owner={Boolean(userId)} />}
         {retry.isError && <Notice tone="danger">{errorMessage(retry.error)}</Notice>}
         {jobs.isError && <Notice tone="danger">{errorMessage(jobs.error)}</Notice>}
         <JobFilters counts={filter.counts} value={filter.filter} onChange={filter.setFilter} />

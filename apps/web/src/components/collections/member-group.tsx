@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { FollowSet, SetMembership } from '../../hooks/collections/use-collections'
 import type { AnalysisState } from '../../hooks/queue/use-analysis-state'
@@ -87,7 +88,7 @@ export function MemberGroup({
         }
       >
         {scope && <StartAnalysis scope={scope} name={name} counts={analysis.countsOf(scope)} />}
-        {set && (
+        {canEditCatalog && set && (
           <FollowToggle
             set={set}
             followed={group.followed}

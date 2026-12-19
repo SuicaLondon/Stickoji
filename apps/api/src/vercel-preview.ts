@@ -17,7 +17,7 @@ const unavailableMedia = {
   },
 }
 
-export function createReadOnlyDashboard(db: Pool, options: HostedDashboardAccess) {
+export function createHostedDashboard(db: Pool, options: HostedDashboardAccess) {
   const { downloadSticker, ...access } = options
   let storage: AssetStorage = unavailableMedia
   if (downloadSticker) {
@@ -29,7 +29,7 @@ export function createReadOnlyDashboard(db: Pool, options: HostedDashboardAccess
   }
   const assets = createAssets(storage)
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
-  const { app } = createRuntime(db, assets, provider, undefined, { ...access, preview: true })
+  const { app } = createRuntime(db, assets, provider, undefined, access)
 
   return (request: Request) => {
     const url = new URL(request.url)
@@ -39,7 +39,7 @@ export function createReadOnlyDashboard(db: Pool, options: HostedDashboardAccess
   }
 }
 
-let handle: ReturnType<typeof createReadOnlyDashboard> | undefined
+let handle: ReturnType<typeof createHostedDashboard> | undefined
 
 // Reuse the pool across warm requests. Do not start the local listener, worker or bot.
 export default {
@@ -47,7 +47,7 @@ export default {
     if (!handle) {
       try {
         const access = hostedDashboardAccess(process.env)
-        handle = createReadOnlyDashboard(createRuntimePool(process.env), access)
+        handle = createHostedDashboard(createRuntimePool(process.env), access)
       } catch {
         return Response.json(
           { error: 'Dashboard configuration is incomplete.' },

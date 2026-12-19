@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useBindStickers } from '../../hooks/characters/use-characters'
@@ -25,7 +26,7 @@ export function ProfileStickers({ entry }: { entry: CharacterEntry }) {
         <h2 id={headingId} className="mr-auto font-display text-title">
           {m.stickersTitle}
         </h2>
-        {linked.length > 0 && (
+        {canEditCatalog && linked.length > 0 && (
           <RemoveStickers character={character} appearances={linked} onDone={setRemoved} />
         )}
       </div>

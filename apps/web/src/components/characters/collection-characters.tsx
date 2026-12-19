@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useId, useState } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
@@ -38,24 +39,26 @@ export function CollectionCharacters({ collection }: { collection: Collection })
           </h2>
           <p className="text-small text-muted">{m.collection.hint}</p>
         </div>
-        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:grow">
-          <Button
-            size="sm"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setOpen(!open)}
-          >
-            {m.collection.link}
-          </Button>
-          <ButtonLink
-            size="sm"
-            variant="ghost"
-            href={routeHref('characters', { character: 'new', collection: collection.id })}
-          >
-            <Plus aria-hidden className="size-3.5" />
-            {m.create}
-          </ButtonLink>
-        </div>
+        {canEditCatalog && (
+          <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:grow">
+            <Button
+              size="sm"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+            >
+              {m.collection.link}
+            </Button>
+            <ButtonLink
+              size="sm"
+              variant="ghost"
+              href={routeHref('characters', { character: 'new', collection: collection.id })}
+            >
+              <Plus aria-hidden className="size-3.5" />
+              {m.create}
+            </ButtonLink>
+          </div>
+        )}
       </div>
       {state.failed && <RetryNotice query={state.failed} />}
       {open && (

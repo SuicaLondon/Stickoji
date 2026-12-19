@@ -1,5 +1,6 @@
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, type RefObject } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { Collection } from '../../types/api'
@@ -60,7 +61,7 @@ export function AlbumHeader({
             counts={counts}
           />
           <ContextEditor collectionId={collection.id} />
-          <AddStickers collection={collection} />
+          {canEditCatalog && <AddStickers collection={collection} />}
         </div>
       </div>
     </header>

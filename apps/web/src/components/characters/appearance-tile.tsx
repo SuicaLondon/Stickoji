@@ -1,4 +1,5 @@
 import { Undo2, X } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { BindStickers } from '../../hooks/characters/use-characters'
@@ -51,6 +52,7 @@ export function AppearanceTile({
       </a>
       <Button
         size="corner"
+        disabled={!canEditCatalog}
         aria-label={label}
         title={label}
         busy={bind.isPending && bind.variables.stickerIds.includes(sticker.id)}

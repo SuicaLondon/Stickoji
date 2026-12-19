@@ -1,3 +1,4 @@
+import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useContextForm } from '../../hooks/collections/use-context-form'
@@ -24,7 +25,7 @@ export function ContextForm({ collectionId }: { collectionId?: string }) {
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        form.submit()
+        if (canEditCatalog) form.submit()
       }}
     >
       <Field label={m.target}>
@@ -50,6 +51,7 @@ export function ContextForm({ collectionId }: { collectionId?: string }) {
             aria-describedby={describedBy}
             rows={4}
             maxLength={500}
+            readOnly={!canEditCatalog}
             disabled={save.isPending}
             placeholder={m.placeholder}
             value={form.text}
@@ -74,7 +76,7 @@ export function ContextForm({ collectionId }: { collectionId?: string }) {
         <Button
           type="submit"
           variant="primary"
-          disabled={!form.dirty}
+          disabled={!canEditCatalog || !form.dirty}
           busy={save.isPending}
           busyLabel={messages.common.saving}
         >

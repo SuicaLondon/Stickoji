@@ -7,16 +7,19 @@ import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
 import { orm } from './platform/db.js'
 import {
+  auditLog,
   collections,
   jobs,
   previews,
+  setStickers,
   stickers,
+  stickerSets,
   telegramStickerFiles,
   usageEvents,
 } from './platform/schema.js'
 import { dockerFixture } from './testing/docker-fixture.js'
 import { testDatabase } from './testing/test-db.js'
-import handler, { createReadOnlyDashboard } from './vercel-preview.js'
+import handler, { createHostedDashboard } from './vercel-preview.js'
 
 const preview = {
   VERCEL_ENV: 'preview',
@@ -54,7 +57,7 @@ function dashboard(env: typeof preview & { TELEGRAM_BOT_TOKEN?: string }) {
   const access = hostedDashboardAccess(env)
   // Keep the real login challenge and session store, simulating only the identity exchange.
   access.login.exchange = async (code) => ({ userId: code, displayName: 'Test account' })
-  const handle = createReadOnlyDashboard(db, access)
+  const handle = createHostedDashboard(db, access)
   const get = (path: string, cookie = '') =>
     handle(new Request(origin + '/api' + path, { headers: { cookie } }))
   const post = (path: string, cookie: string, data = {}, from = origin) =>
@@ -272,7 +275,9 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
     )
     const read = await get('/collections', cookie)
     expect(read.headers.get('cache-control')).toBe('no-store')
-    expect(await read.json()).toMatchObject([{ id: collectionId, name: 'Synthetic' }])
+    expect(await read.json()).toContainEqual(
+      expect.objectContaining({ id: collectionId, name: 'Synthetic' }),
+    )
     expect((await get('/jobs/events', cookie)).status).toBe(204)
     expect((await post('/auth/logout', cookie)).status).toBe(200)
     expect((await get('/collections', cookie)).status).toBe(401)
@@ -309,8 +314,30 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/stickers/reviews',
       '/analysis/preview',
     ])
+    const productionEdits = new Set([
+      '/collections',
+      '/collections/context',
+      '/collections/set',
+      '/collections/sticker',
+      '/sets/context',
+      '/stickers/tags',
+      '/characters',
+      '/characters/update',
+      '/characters/delete',
+      '/characters/variants',
+      '/characters/variants/delete',
+      '/characters/collection',
+      '/characters/stickers',
+      '/characters/review',
+    ])
     for (const path of Object.keys(schema.paths)) {
       if (!schema.paths[path].post || exceptions.has(path)) continue
+      if (env.VERCEL_ENV === 'production' && productionEdits.has(path)) {
+        expect((await post(path, '')).status, path).toBe(401)
+        expect((await post(path, cookie, {}, preview.DASHBOARD_ORIGIN)).status, path).toBe(403)
+        expect((await post(path, cookie)).status, path).toBe(400)
+        continue
+      }
       expect((await post(path, cookie)).status, path).toBe(403)
     }
     expect(await orm(db).select().from(jobs)).toEqual([])
@@ -343,4 +370,63 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       await store.delete(usageEvents).where(event)
     }
   })
+})
+
+it('lets production owners curate shared stickers without starting any worker jobs', async () => {
+  const store = orm(db)
+  const [set] = await store.insert(stickerSets).values({ name: 'Sample set' }).returning()
+  const [sticker] = await store
+    .insert(stickers)
+    .values({ digest: 'b'.repeat(64), format: 'webp', moving: false })
+    .returning()
+  const stickerId = sticker.id
+  await store.insert(setStickers).values({ set_id: set.id, sticker_id: stickerId })
+
+  const { post, login } = dashboard(production)
+  const cookie = await login()
+  const request = async (path: string, data: object) => {
+    const response = await post(path, cookie, data)
+    expect(response.status, path).toBe(200)
+    return response.json()
+  }
+  const draft = dashboard(preview)
+  const tags = { id: stickerId, tags: ['waving'] }
+  expect((await draft.post('/stickers/tags', await draft.login(), tags)).status).toBe(403)
+  const { id: other } = await request('/collections', { name: 'Other' })
+  await request('/collections/context', { id: other, context: 'Guests' })
+  await request('/sets/context', { id: set.id, context: 'Greetings' })
+  for (const id of [collectionId, other])
+    await request('/collections/set', { collectionId: id, setId: set.id, follow: true })
+  const both = { collections: [collectionId, other] }
+  expect((await request('/scope', both)).stickerIds).toEqual([stickerId])
+  await request('/collections/sticker', { collectionId, stickerId, mode: 'exclude' })
+  expect((await request('/scope', { collections: [collectionId] })).stickerIds).toEqual([])
+  expect((await request('/scope', both)).stickerIds).toEqual([stickerId])
+
+  await request('/stickers/tags', tags)
+  const { id: characterId } = await request('/characters', { name: 'Guest' })
+  await request('/characters/update', { id: characterId, aliases: ['Visitor'] })
+  await request('/characters/collection', { characterId, collectionId: other, linked: true })
+  const { id: variantId } = await request('/characters/variants', {
+    characterId,
+    name: 'Raincoat',
+    aliases: [],
+    costume: true,
+    visualFeatures: 'Yellow hood',
+    avatarStickerId: stickerId,
+  })
+  await request('/characters/stickers', {
+    characterId,
+    variantId,
+    stickerIds: [stickerId],
+    mode: 'include',
+  })
+  await request('/characters/variants/delete', { id: variantId })
+  await request('/characters/delete', { id: characterId })
+  const audit = await store.select().from(auditLog).where(eq(auditLog.action, 'sticker.tags'))
+  expect(audit).toMatchObject([
+    { source: 'dashboard', actorId: BigInt(production.TELEGRAM_OWNER_IDS), targetId: stickerId },
+  ])
+  expect(await store.select().from(jobs)).toEqual([])
+  expect(await store.select().from(usageEvents)).toEqual([])
 })

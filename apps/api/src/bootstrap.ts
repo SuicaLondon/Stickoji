@@ -52,9 +52,9 @@ export function createRuntime(
   }
   const { keys, dispatch } = createOpenAIAccounts(
     createOpenAIKeyRepository(db),
-    access?.preview ? {} : process.env,
+    access?.hosted ? {} : process.env,
   )
-  const ledger = createUsageRepository(db, { recoverPendingOnRead: !access?.preview })
+  const ledger = createUsageRepository(db, { recoverPendingOnRead: !access?.hosted })
   const usage = createUsageService(ledger, dispatch)
   const repository = createJobRepository(db)
   const jobs = createJobService(

@@ -1,4 +1,5 @@
 import { ApiError } from '../../api/client'
+import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useStickerCharacters } from '../../hooks/characters/use-sticker-characters'
@@ -46,7 +47,7 @@ export function StickerCharacters({ sticker }: { sticker: Sticker }) {
         </ul>
       )}
       {actionError && <Notice tone="danger">{errorMessage(actionError)}</Notice>}
-      {state.loaded && <AddIdentity sticker={sticker} state={state} />}
+      {canEditCatalog && state.loaded && <AddIdentity sticker={sticker} state={state} />}
     </div>
   )
 }

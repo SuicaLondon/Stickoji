@@ -1,4 +1,5 @@
 import { Plus } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import type { CharacterCatalogState } from '../../hooks/characters/use-character-catalog'
 import { useCharacterDirectory } from '../../hooks/characters/use-character-directory'
 import { useI18n } from '../../hooks/app/use-i18n'
@@ -32,10 +33,12 @@ export function CharacterDirectory({ catalog }: { catalog: CharacterCatalogState
             className="w-full sm:w-72"
           />
         )}
-        <ButtonLink variant="primary" href={routeHref('characters', { character: 'new' })}>
-          <Plus aria-hidden className="size-4" />
-          {m.create}
-        </ButtonLink>
+        {canEditCatalog && (
+          <ButtonLink variant="primary" href={routeHref('characters', { character: 'new' })}>
+            <Plus aria-hidden className="size-4" />
+            {m.create}
+          </ButtonLink>
+        )}
       </PageHeader>
       <div className="flex flex-col gap-4 px-5 pb-5 lg:px-8 lg:pb-8">
         {known && <Hint>{m.hint}</Hint>}

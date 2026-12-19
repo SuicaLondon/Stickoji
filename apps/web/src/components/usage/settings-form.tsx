@@ -1,3 +1,4 @@
+import { hostedDashboard } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { maxDollars } from '../../hooks/usage/amount'
@@ -66,11 +67,14 @@ export function SettingsForm({ current }: { current: Settings }) {
       className="flex flex-col gap-4 p-5"
       onSubmit={(event) => {
         event.preventDefault()
-        form.submit()
+        if (!hostedDashboard) form.submit()
       }}
     >
       <h2 className="font-display text-heading">{m.settings}</h2>
-      <fieldset disabled={save.isPending} className="grid min-w-0 gap-4 md:grid-cols-3">
+      <fieldset
+        disabled={hostedDashboard || save.isPending}
+        className="grid min-w-0 gap-4 md:grid-cols-3"
+      >
         <Setting
           label={m.budget}
           hint={m.budgetHint}
@@ -97,27 +101,29 @@ export function SettingsForm({ current }: { current: Settings }) {
           max={50}
         />
       </fieldset>
-      <div className="flex items-center gap-3">
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!form.valid}
-          busy={save.isPending}
-          busyLabel={messages.common.saving}
-        >
-          {messages.common.save}
-        </Button>
-        {save.isSuccess && (
-          <span role="status" className="text-small text-ok">
-            {m.saved}
-          </span>
-        )}
-        {save.isError && (
-          <span role="alert" className="text-small text-danger">
-            {errorMessage(save.error)}
-          </span>
-        )}
-      </div>
+      {!hostedDashboard && (
+        <div className="flex items-center gap-3">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!form.valid}
+            busy={save.isPending}
+            busyLabel={messages.common.saving}
+          >
+            {messages.common.save}
+          </Button>
+          {save.isSuccess && (
+            <span role="status" className="text-small text-ok">
+              {m.saved}
+            </span>
+          )}
+          {save.isError && (
+            <span role="alert" className="text-small text-danger">
+              {errorMessage(save.error)}
+            </span>
+          )}
+        </div>
+      )}
     </Panel>
   )
 }

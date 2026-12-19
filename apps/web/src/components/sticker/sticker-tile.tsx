@@ -1,4 +1,4 @@
-import { readOnlyPreview } from '../../api/client'
+import { hostedDashboard } from '../../dashboard'
 import { useHoverFocus } from '../../hooks/app/use-hover-focus'
 import type { Artwork } from '../../types/api'
 import { catalogCode } from '../../utils/sticker/catalog-code'
@@ -21,7 +21,7 @@ type Props = {
 export function StickerTile({ art, id, status, lettering, label, selected, onSelect }: Props) {
   const { active, bind } = useHoverFocus()
   let fallbackText
-  if (readOnlyPreview) fallbackText = lettering
+  if (hostedDashboard) fallbackText = lettering
   return (
     <button
       type="button"
@@ -44,7 +44,7 @@ export function StickerTile({ art, id, status, lettering, label, selected, onSel
         )}
         {status && <StatusMark status={status} iconOnly className="ml-auto" />}
       </span>
-      {lettering && !readOnlyPreview && (
+      {lettering && !hostedDashboard && (
         <span className="pointer-events-none absolute inset-x-2.5 top-2.5 truncate rounded-full bg-ink/85 px-2.5 py-0.5 text-small font-semibold text-paper opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
           {lettering}
         </span>

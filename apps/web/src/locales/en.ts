@@ -11,7 +11,10 @@ export const en = {
     name: 'Sticko',
     preview:
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
-    previewNoMedia: 'Sticker images are unavailable in previews.',
+    catalog:
+      'You can edit collections, characters and sticker tags. Imports, AI tools and administration are available locally.',
+    unavailable: 'This action is unavailable on the hosted dashboard.',
+    previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
@@ -86,6 +89,7 @@ export const en = {
     filterBy: 'Sticker filters',
     all: 'All',
     unassigned: 'Not in a collection',
+    unassignedSearch: 'Only stickers in collections appear in search.',
     unassignedHint:
       'You can analyze these stickers now. Add them to a collection to include them in search.',
     needsAnalysis: 'Needs analysis',
@@ -93,6 +97,7 @@ export const en = {
     unidentifiedHint:
       'Analysis saw characters it could not match on these stickers. Open one to link a character, create one or mark it reviewed. Nothing is created for you.',
     edit: 'Edit',
+    view: 'View',
     emptyCollection: 'No stickers in this collection yet.',
     emptyTitle: 'The library is empty',
     emptyBody: 'Import PNG, JPEG, WebP, GIF, WebM or TGS stickers to start.',
