@@ -277,12 +277,22 @@ it('separates delivery recovery from ordinary retries and leaves held jobs alone
   const { I18nProvider } = await import('../../components/shell/i18n-provider')
   const { JobActions } = await import('../../components/queue/job-actions')
   const { useRetryJob } = await import('../../hooks/queue/use-jobs')
+  const { AccountContext } = await import('../../hooks/app/use-access')
+  const admin = {
+    userId: '42',
+    role: 'admin' as const,
+    signOut: vi.fn(),
+    signingOut: false,
+    failed: false,
+  }
   const client = new QueryClient()
   function controls(item: ReturnType<typeof job>, sticker = still) {
     function Actions() {
       return createElement(JobActions, { job: item, sticker, retry: useRetryJob() })
     }
-    const content = createElement(I18nProvider, { children: createElement(Actions) })
+    const content = createElement(I18nProvider, {
+      children: createElement(AccountContext.Provider, { value: admin }, createElement(Actions)),
+    })
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, content))
   }
   const stalled = job('stalled', { redeliverable: true })

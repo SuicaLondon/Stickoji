@@ -1,3 +1,4 @@
+import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { Panel, SearchMode } from '../../types/api'
 import { formatMicros, formatMs, formatNumber } from '../../utils/i18n/format'
@@ -8,6 +9,7 @@ type Stat = { term: string; value: string; className?: string }
 // What the lane's request took: time, provider calls, tokens, cost and, for the agent, tools.
 // Each lane lists them in the same order, so the figures line up across the comparison.
 export function PanelStats({ mode, panel }: { mode: SearchMode; panel: Panel }) {
+  const { canViewUsage } = useAccess()
   const { messages, t, locale } = useI18n()
   const m = messages.search
   const unknown = messages.common.unknown
@@ -23,12 +25,13 @@ export function PanelStats({ mode, panel }: { mode: SearchMode; panel: Panel }) 
     })
   }
 
-  const stats: Stat[] = [
-    { term: m.elapsed, value: formatMs(panel.elapsedMs, locale, unknown) },
-    { term: m.calls, value: String(panel.providerCalls) },
-    { term: m.tokens, value: tokens(), className: 'whitespace-nowrap' },
-    { term: m.cost, value: formatMicros(panel.costMicros, locale, unknown) },
-  ]
+  const stats: Stat[] = [{ term: m.elapsed, value: formatMs(panel.elapsedMs, locale, unknown) }]
+  if (canViewUsage)
+    stats.push(
+      { term: m.calls, value: String(panel.providerCalls) },
+      { term: m.tokens, value: tokens(), className: 'whitespace-nowrap' },
+      { term: m.cost, value: formatMicros(panel.costMicros, locale, unknown) },
+    )
   if (mode === 'agent')
     stats.push({
       term: m.tools,

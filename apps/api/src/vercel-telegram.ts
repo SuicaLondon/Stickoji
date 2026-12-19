@@ -97,6 +97,7 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
         client,
         username: username ?? '',
         ownerIds,
+        dashboardOrigin: origin,
         signal,
         state,
         env: { OPENAI_API_KEY: env.OPENAI_API_KEY },

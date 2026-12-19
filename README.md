@@ -118,7 +118,7 @@ dashboard works but Telegram is silent, check that this process is still running
 
 ### Run the bot on Vercel
 
-Production supports Telegram webhooks and owner imports from sticker set links.
+Production supports Telegram webhooks and sticker set imports by owners and admins.
 PR previews are read-only. They cannot receive updates, import sets or run cleanup.
 Production can analyze Telegram's static WebP, WebM and TGS stickers individually or in batches.
 A set includes all its eligible stickers. A collection respects its exclusions and
@@ -162,11 +162,25 @@ Set `TELEGRAM_OWNER_IDS` to a comma-separated list of numeric Telegram user IDs.
 For owner sign-in, register `http://127.0.0.1:5173/api/auth/callback` for the bot
 and set `TELEGRAM_LOGIN_SECRET`. Restart the API and bot after changing owners.
 
-In **Management**, signed-in owners can manage OpenAI keys, review the audit log
-and invite or remove bot admins. An invitation works once, expires after 24 hours
-and grants no dashboard access.
+In production, only owners can open **Management** and **Usage**. This keeps
+invitations, audit history, key details, spending and settings private.
+Local sign-in and read-only PR previews remain owner-only.
 
-Owners and bot admins can send `/import` in private chat. Choose a collection
+### Invite an admin
+
+1. As an owner, open **Management → Admins → Invite admin**. Copy the link before
+   closing the dialog and send it privately. The first eligible Telegram account
+   to claim the link gets access. The link works once and expires after 24 hours.
+2. The recipient opens the link, taps **Start**, then **Open dashboard** and
+   signs in with the same Telegram account.
+3. Admins can manage the whole catalog, including collections, sticker sets,
+   characters and tags. They can confirm paid analysis against the shared budget
+   and review replacement results. They see the estimate before confirming.
+
+Cancel an unused invitation or remove an admin from the same page. Removal blocks
+further dashboard requests and bot imports. It preserves collection subscriptions.
+
+Owners and admins can send `/import` in private chat. Choose a collection
 if prompted, then send one sticker from each set you want to add. Each sticker
 imports its entire set into the same collection. Tap **Change collection** to
 switch, or **Done** to finish. Sending `/cancel` or leaving the import idle for

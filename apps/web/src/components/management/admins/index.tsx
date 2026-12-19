@@ -3,7 +3,7 @@ import { Mail, RefreshCw, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError, get, post } from '../../../api/client'
 import { keys } from '../../../api/query-keys'
-import { hostedDashboard } from '../../../dashboard'
+import { hostedAdminAccess, hostedDashboard } from '../../../dashboard'
 import { useAction } from '../../../hooks/app/use-action'
 import { useErrorMessage } from '../../../hooks/app/use-error-message'
 import { useI18n } from '../../../hooks/app/use-i18n'
@@ -17,6 +17,7 @@ import { Skeleton } from '../../ui/skeleton'
 import { Expires, InvitationDialog, type Invitation } from './invitation'
 
 type Removal = { kind: 'admin' | 'invitation'; id: string }
+const readOnly = hostedDashboard && !hostedAdminAccess
 const resources = [keys.admins, keys.invitations, keys.audit]
 function revoke({ kind, id }: Removal) {
   if (kind === 'admin') return post('/admins/revoke', { userId: id })
@@ -101,7 +102,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
               )}
               <span className="max-sm:hidden">{m.refresh}</span>
             </Button>
-            <Button variant="primary" disabled={hostedDashboard} onClick={invite} busy={creating}>
+            <Button variant="primary" disabled={readOnly} onClick={invite} busy={creating}>
               {!creating && <UserPlus aria-hidden className="size-4" />}
               {m.invite}
             </Button>
@@ -133,7 +134,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
                 </span>
                 <Button
                   variant="danger"
-                  disabled={hostedDashboard}
+                  disabled={readOnly}
                   size="sm"
                   onClick={() => setTarget({ kind: 'admin', id })}
                 >
@@ -168,7 +169,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
                 </div>
                 <Button
                   variant="danger"
-                  disabled={hostedDashboard}
+                  disabled={readOnly}
                   size="sm"
                   onClick={() => setTarget({ kind: 'invitation', id })}
                 >

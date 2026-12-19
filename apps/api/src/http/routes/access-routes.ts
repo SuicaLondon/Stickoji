@@ -19,7 +19,7 @@ declare module 'hono' {
 const sessionCookie = 'dashboard_session'
 const loginCookie = 'dashboard_login'
 const loginSeconds = 600
-const account = z.object({ userId, role: z.literal('owner') })
+const account = z.object({ userId, role: z.enum(['owner', 'admin']) })
 const invitation = byId.extend({ expiresAt: z.iso.datetime() })
 const session = z.object({ mode: z.enum(['local', 'telegram']), account: account.nullable() })
 const proof = z.object({
@@ -70,7 +70,7 @@ export function registerAccessRoutes(
   app.openAPIRegistry.registerPath({
     method: 'get',
     path: '/auth/login',
-    summary: 'Start Telegram sign-in for an owner',
+    summary: 'Start Telegram dashboard sign-in',
     responses: redirect,
   })
   app.get('/auth/login', async (c) => {
@@ -124,7 +124,7 @@ export function registerAccessRoutes(
       console.warn('Dashboard login failed: ' + stage)
     })
     if (token === undefined) return loginFailure(502, 'Sign-in failed. Try again.')
-    if (!token) return loginFailure(403, 'Only owners can sign in to the dashboard.')
+    if (!token) return loginFailure(403, 'This account does not have dashboard access.')
     setCookie(c, sessionCookie, token, { ...cookie, maxAge: sessionSeconds })
     return c.redirect(access.origin + '/')
   })
@@ -156,6 +156,7 @@ export function registerAccessRoutes(
     await auditActor.run(
       {
         source: 'dashboard',
+        role: current.account.role,
         userId: current.account.userId,
         displayName: current.displayName,
       },
@@ -167,33 +168,33 @@ export function registerAccessRoutes(
   registerAuditRoutes(app, audit)
   routes.get(
     '/admins',
-    'List owners and Telegram bot administrators',
+    'List owners and administrators',
     z.object({ ownerIds: z.array(userId), adminIds: z.array(userId) }),
     () => access!.list(),
   )
   routes.action(
     '/admins/revoke',
-    'Revoke Telegram bot administrator access',
+    'Revoke dashboard and Telegram administrator access',
     z.object({ userId }).strict(),
     ok,
     (input) => access!.revoke(input.userId),
   )
   routes.get(
     '/admins/invitations',
-    'List pending bot admin invitations without usable links',
+    'List pending admin invitations without usable links',
     z.array(invitation),
     () => access!.pendingInvitations(),
   )
   routes.action(
     '/admins/invitations/create',
-    'Create a single-use bot admin link valid for 24 hours',
+    'Create a single-use admin invitation valid for 24 hours',
     none.strict(),
     invitation.extend({ link: z.url() }),
     () => access!.createInvitation(),
   )
   routes.action(
     '/admins/invitations/revoke',
-    'Cancel a pending bot admin invitation',
+    'Cancel a pending admin invitation',
     byId.strict(),
     ok,
     ({ id }) => access!.revokeInvitation(id),

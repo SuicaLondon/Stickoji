@@ -6,6 +6,8 @@ export const canEditCatalog = !hostedDashboard || import.meta.env.VITE_CATALOG_E
 export const stickerMediaEnabled =
   !hostedDashboard || import.meta.env.VITE_DASHBOARD_MEDIA === 'true'
 export const canImportTelegram = canEditCatalog && stickerMediaEnabled
+// Production uses the same bot for invitations and Telegram imports. Previews have neither.
+export const hostedAdminAccess = hostedDashboard && canImportTelegram
 export const hostedStickerAnalysis =
   hostedDashboard && canImportTelegram && import.meta.env.VITE_STICKER_ANALYSIS === 'true'
 

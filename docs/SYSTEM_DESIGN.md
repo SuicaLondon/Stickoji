@@ -12,7 +12,7 @@ bot is receiving Telegram updates.
 | [Dashboard](../apps/web/src)                        | React and Vite on loopback port 5173. The browser sends requests to the same origin through the [Vite proxy](../apps/web/vite.config.ts).     |
 | [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
 | [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
-| [Vercel handler](../apps/api/src/vercel.ts) | The owner dashboard, production Telegram webhook and daily cleanup task. |
+| [Vercel handler](../apps/api/src/vercel.ts) | The dashboard, production Telegram webhook and daily cleanup task. |
 | [Vercel queue consumer](../apps/api/src/vercel-analysis.ts) | Runs a confirmed WebP, WebM or TGS sticker job in production. It never scans for other jobs. |
 
 The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
@@ -21,14 +21,14 @@ to the same endpoint and database. Docker PostgreSQL hosts the isolated integrat
 and walkthrough. Starting the local API can resume queued work and incur charges.
 
 The [hosted guard](../apps/api/src/http/routes/hosted-guard.ts) checks the deployment
-environment after owner authentication. Both environments support catalog reads and
+environment and account role after authentication. Both environments support catalog reads and
 Lettering and Description search. PR previews keep the catalog read-only and have no
 bot credentials. Production can fetch imported artwork and allows a fixed set of
-catalog edits. Owners can create collections, change membership and context, manage
+catalog edits. Owners and admins can create collections, change membership and context, manage
 characters and variants, review identities and edit manual tags. They can preview a
 Telegram set and confirm the import within 30 minutes. Preview samples belong to
-the initiating owner. The bot reads published changes from the shared database.
-Production owners can confirm analysis of static WebP, WebM and TGS stickers from Telegram by
+the initiating account. The bot reads published changes from the shared database.
+Both roles can confirm analysis of static WebP, WebM and TGS stickers from Telegram by
 sticker, set or collection, review replacements and retry failed or paused jobs.
 Manual corrections and billing changes stay local.
 
@@ -67,18 +67,21 @@ invalidates outstanding entries and requires webhook registration again.
 ## Access and audit history
 
 The local dashboard opens without sign-in by default. In this mode, admin invitations,
-managed keys and audit history are unavailable. When [owner sign-in](../README.md#owner-access)
-is enabled, the API checks the Telegram identity against configured owner IDs before
-issuing a session. The [access routes](../apps/api/src/http/routes/access-routes.ts)
+managed keys and audit history are unavailable. With [sign-in](../README.md#owner-access)
+enabled, local and preview deployments accept configured owner IDs. Production also
+accepts current admin grants. The [access routes](../apps/api/src/http/routes/access-routes.ts)
 protect the catalog, media, job stream, health check and API documentation.
 
 [Invitations](../apps/api/src/services/admin-invitations.ts) grant private bot import
-rights only. The database stores a digest of the single-use token. The
+and production catalog access. The database stores a digest of the single-use token. The
 [access repository](../apps/api/src/repositories/access-store.ts) creates a fresh grant
-and consumes the invitation in one transaction. Import checks the grant again before
-saving a set, so a revocation during a download invalidates the pending action.
+and consumes the invitation in one transaction. Every admin request checks the
+grant that issued the session. Revocation deletes the sessions. A new grant
+cannot revive an old session. Bot imports check the grant again before saving.
+Only owners can manage invitations and grants, inspect keys, read audit history
+and see usage or budget settings. Admins see estimates before confirming analysis.
 
-The [audit actor](../apps/api/src/platform/audit-actor.ts) identifies the signed-in owner,
+The [audit actor](../apps/api/src/platform/audit-actor.ts) identifies the signed-in account,
 Telegram sender or anonymous local source. The [audit repository](../apps/api/src/repositories/audit-store.ts)
 records successful changes in the same transaction as the write. Retained actor and
 target IDs let owners trace deleted records. The [audit API](../apps/api/src/http/routes/audit-routes.ts)
@@ -151,7 +154,7 @@ PostgreSQL and reserves each stage separately. The `hosted` flag keeps local
 workers from claiming cloud jobs. Redelivery can resume embedding
 from a saved draft. An uncertain charge or expired lease puts the attempt on
 hold for reconciliation. A failed send leaves unclaimed work available for
-manual retry. An owner can resume a queued job after three minutes without
+manual retry. Owners and admins can resume a queued job after three minutes without
 a new worker claim. The queue carries no images, prompts or credentials.
 
 ## Search paths

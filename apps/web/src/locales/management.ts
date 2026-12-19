@@ -1,9 +1,10 @@
 export const managementEn = {
   signIn: 'Sign in to Sticko',
-  ownersOnly:
-    'Only owners can sign in. Bot admins can send /import in a private chat to add a sticker set to an existing collection.',
+  ownersOnly: 'Only owners can sign in to this dashboard.',
+  adminSignIn:
+    'Owners and invited admins can sign in. If you received an invitation, open it in Telegram and tap Start first.',
   telegram: 'Sign in with Telegram',
-  denied: 'This Telegram account does not have owner access.',
+  denied: 'This Telegram account does not have access to this dashboard.',
   invalid: 'Sign-in failed or expired. Try signing in again.',
   expired: 'Your session ended. Sign in again to continue.',
   signOut: 'Sign out',
@@ -14,15 +15,15 @@ export const managementEn = {
   owners: 'Owners',
   ownerHint: 'Owners have full dashboard access. Change owner IDs in the server settings.',
   you: 'You',
-  roster: 'Bot admins',
+  roster: 'Admins',
   permissions:
-    'Bot admins can privately send /import to add sticker sets to existing collections. Only owners can access this dashboard.',
-  noAdmins: 'Only owners can manage the bot right now.',
+    'Admins can import sets with /import in Telegram, manage stickers, characters and collections on the live dashboard, and approve paid analysis. Only owners can see usage, settings and account management.',
+  noAdmins: 'No admins yet.',
   refresh: 'Refresh',
   invite: 'Invite admin',
   invitation: 'Invitation link',
   share:
-    'Send this link privately. Even if forwarded, the first eligible person to use it becomes a bot admin.',
+    'Send this link privately. The first eligible person to tap Start in Telegram can edit the shared catalog and spend the owner’s AI budget on analysis.',
   once: 'Copy the link before closing. You won’t be able to view it again.',
   copy: 'Copy link',
   copied: 'Copied',
@@ -34,7 +35,8 @@ export const managementEn = {
   expires: 'Expires {time}',
   remove: 'Remove admin',
   removeTitle: 'Remove admin {id}?',
-  removeHint: 'They’ll lose bot admin access immediately. Their subscriptions will stay active.',
+  removeHint:
+    'They’ll immediately lose dashboard access and the /import command in Telegram. Their subscriptions will stay active.',
   cancel: 'Cancel invitation',
   cancelTitle: 'Cancel invitation {id}?',
   cancelHint: 'The link will stop working. You can create a new invitation later.',
@@ -45,10 +47,11 @@ export const managementEn = {
 }
 export const managementZh = {
   signIn: '登入 Sticko',
-  ownersOnly:
-    '只有擁有者可以登入。機器人管理員可在 Telegram 私聊中傳送 /import，將貼圖包加入現有收藏集。',
+  ownersOnly: '只有擁有者可以登入此後台。',
+  adminSignIn:
+    '擁有者與受邀管理員可以登入。若你收到邀請，請先在 Telegram 開啟邀請連結並按下「開始」。',
   telegram: '使用 Telegram 登入',
-  denied: '這個 Telegram 帳號沒有擁有者權限。',
+  denied: '這個 Telegram 帳號沒有權限登入此後台。',
   invalid: '登入失敗或連結已過期，請重新登入。',
   expired: '登入已過期，請重新登入。',
   signOut: '登出',
@@ -59,14 +62,15 @@ export const managementZh = {
   owners: '擁有者',
   ownerHint: '擁有者可以使用所有後台功能。若要變更擁有者 ID，請修改伺服器設定。',
   you: '你',
-  roster: '機器人管理員',
+  roster: '管理員',
   permissions:
-    '管理員可在 Telegram 私聊中傳送 /import，將貼圖包加入現有收藏集。只有擁有者可以登入後台。',
-  noAdmins: '目前只有擁有者可以管理機器人。',
+    '管理員可在 Telegram 私聊中使用 /import 匯入貼圖包，並在正式後台管理貼圖、角色與收藏集，以及確認付費分析。只有擁有者可以查看用量、設定與帳號管理。',
+  noAdmins: '目前沒有管理員。',
   refresh: '重新整理',
   invite: '邀請管理員',
   invitation: '邀請連結',
-  share: '請私下傳送此連結。即使連結被轉傳，第一位符合資格並使用連結的人就會成為管理員。',
+  share:
+    '請私下傳送此連結。第一位符合資格並在 Telegram 按下「開始」的人就能編輯共用貼圖庫，並使用擁有者的 AI 預算進行付費分析。',
   once: '請在關閉前複製連結，關閉後就無法再次查看。',
   copy: '複製連結',
   copied: '已複製',
@@ -78,7 +82,7 @@ export const managementZh = {
   expires: '有效期限至 {time}',
   remove: '移除管理員',
   removeTitle: '移除管理員 {id}？',
-  removeHint: '對方將立即失去管理權限，原有的訂閱會保留。',
+  removeHint: '對方將立即失去後台存取權及 Telegram 的 /import 權限，原有的訂閱會保留。',
   cancel: '撤銷邀請',
   cancelTitle: '撤銷邀請 {id}？',
   cancelHint: '連結將立即失效，之後可以再建立新邀請。',

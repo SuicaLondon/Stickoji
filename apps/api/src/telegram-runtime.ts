@@ -23,6 +23,7 @@ type BotOptions = {
   client: ReturnType<typeof createTelegramClient>
   username: string
   ownerIds: ReadonlySet<string>
+  dashboardOrigin?: string
   signal: AbortSignal
   env: NodeJS.ProcessEnv
   state?: ReturnType<typeof createTelegramBotState>
@@ -30,7 +31,7 @@ type BotOptions = {
 
 export function createBotHandlers(
   db: Pool,
-  { client, username, ownerIds, signal, env, state }: BotOptions,
+  { client, username, ownerIds, dashboardOrigin, signal, env, state }: BotOptions,
 ) {
   const access = createAccessRepository(db, ownerIds)
   const invitations = createAdminInvitations(access, ownerIds)
@@ -59,6 +60,7 @@ export function createBotHandlers(
     signal,
     privateSearch,
     invitations.redeem,
+    dashboardOrigin,
   )
   const { importIntoCollection } = createTelegramImportService(createImportRepository(db), {
     client,

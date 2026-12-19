@@ -2,8 +2,8 @@
 
 ## Access
 
-- **Owner** — A Telegram account listed in server configuration. All owners share the same permissions. Only owners can sign in to the dashboard when sign-in is enabled.
-- **Bot admin** — An invited Telegram user who can import sticker sets into collections in private chat. This role grants no dashboard access.
+- **Owner** — A Telegram account listed in server configuration. Only owners can open Management and Usage on the protected dashboard.
+- **Admin** — An invited Telegram user who can import sets in private chat, manage the entire production catalog and confirm paid analysis against the shared budget.
 - **Audit history** — A shared, read-only record of administrative actions visible only to signed-in owners. A target ID remains useful after the target is removed.
 - **Admin invitation** — A one-time private bot link issued by an owner. It expires in 24 hours. It does not subscribe the recipient to any collection.
 - **Managed key** — An operator-funded OpenAI credential encrypted in PostgreSQL. Owners identify it by its masked suffix and stable ID.

@@ -122,6 +122,7 @@ export function createTelegramCollections(
     'clear' | 'resume' | 'inlineKeyword'
   >,
   redeemInvitation?: ReturnType<typeof createAdminInvitations>['redeem'],
+  dashboardOrigin?: string,
 ) {
   const botName = username.toLowerCase()
 
@@ -235,7 +236,13 @@ export function createTelegramCollections(
         return true
       const token = argument.slice(invitationPrefix.length)
       const result = await redeemInvitation(String(userId), token).catch(() => 'failed' as const)
-      await client.sendMessage(chatId, invitationReplies[result], signal)
+      if (dashboardOrigin && (result === 'granted' || result === 'already')) {
+        await client.sendMessage(chatId, invitationReplies[result], signal, [
+          [{ text: 'Open dashboard', url: dashboardOrigin }],
+        ])
+      } else {
+        await client.sendMessage(chatId, invitationReplies[result], signal)
+      }
       return true
     }
     if (userId === undefined) {

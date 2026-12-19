@@ -5,8 +5,9 @@ import {
   hostedStickerAnalysis,
   stickerMediaEnabled,
 } from './dashboard'
+import { useAccess } from './hooks/app/use-access'
 import { useI18n } from './hooks/app/use-i18n'
-import { SessionGate, type Owner } from './components/shell/session-gate'
+import { SessionGate } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
 import { drawerQuery, useMediaQuery } from './hooks/app/use-media-query'
 import { useRoute, type Page } from './hooks/app/use-route'
@@ -22,7 +23,7 @@ import { SearchPage } from './pages/search-page'
 import { UsagePage } from './pages/usage-page'
 import { isOpen } from './utils/queue/jobs'
 
-const views: Record<Page, ComponentType<{ userId?: string }>> = {
+const views: Record<Page, ComponentType> = {
   library: LibraryPage,
   import: ImportPage,
   collections: CollectionsPage,
@@ -34,14 +35,19 @@ const views: Record<Page, ComponentType<{ userId?: string }>> = {
 }
 
 export function App() {
-  return <SessionGate>{(owner) => <Dashboard key={owner?.userId} owner={owner} />}</SessionGate>
+  return (
+    <SessionGate>
+      <Dashboard />
+    </SessionGate>
+  )
 }
 
-function Dashboard({ owner }: { owner?: Owner }) {
+function Dashboard() {
+  const { canOpen } = useAccess()
   const { messages } = useI18n()
   const { page: requested, params } = useRoute()
   let page = requested
-  if (!owner && page === 'management') page = 'library'
+  if (!canOpen(page)) page = 'library'
   const jobs = useJobs()
   const stickers = useStickers()
   // Only a mounted sticker drawer can take over keyboard navigation.
@@ -57,7 +63,6 @@ function Dashboard({ owner }: { owner?: Owner }) {
     <div className="flex h-screen flex-col lg:grid lg:grid-cols-shell">
       <div inert={drawerOpen} className="lg:min-h-0">
         <SideNav
-          owner={owner}
           current={page}
           badges={{ library: stickers.data?.length, queue: jobs.data?.filter(isOpen).length }}
         />
@@ -77,7 +82,7 @@ function Dashboard({ owner }: { owner?: Owner }) {
             {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}
           </p>
         )}
-        <View userId={owner?.userId} />
+        <View />
       </main>
     </div>
   )
