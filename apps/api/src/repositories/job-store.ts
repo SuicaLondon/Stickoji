@@ -153,7 +153,13 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
       action: 'analysis.retry',
       targetType: 'sticker',
       targetId: job.sticker_id,
-      changes: { jobId: job.id, stage: job.stage, previousAttemptId: job.attempt_id },
+      changes: {
+        jobId: job.id,
+        stage: job.stage,
+        previousAttemptId: current.attempt_id,
+        // Keep the job's sanitized failure reason before retry clears it.
+        ...(current.error && { reason: current.error }),
+      },
     })
     return job
   })

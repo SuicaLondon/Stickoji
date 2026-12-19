@@ -1,10 +1,33 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import { AssetUnavailable, type AssetStorage } from '../contracts/asset-storage.js'
-import type { createTelegramClient } from '../platform/telegram/client.js'
+import { TelegramApiError, type createTelegramClient } from '../platform/telegram/client.js'
 import type { createFileLookup } from '../repositories/media-store.js'
+
+type Downloader = Pick<ReturnType<typeof createTelegramClient>, 'downloadSticker'>
+
+// Retry only the read, before the worker can dispatch a paid request.
+export function analysisDownloads(client: Downloader): Downloader {
+  return {
+    async downloadSticker(fileId, signal) {
+      try {
+        return await client.downloadSticker(fileId, signal)
+      } catch (error) {
+        if (!(error instanceof TelegramApiError) || signal?.aborted) throw error
+        const { statusCode, retryAfterSeconds } = error
+        const temporary =
+          statusCode === undefined || statusCode === 408 || statusCode === 429 || statusCode >= 500
+        const seconds = retryAfterSeconds ?? 1
+        if (!temporary || seconds > 2) throw error
+        await wait(seconds * 1000, undefined, { signal })
+        return client.downloadSticker(fileId, signal)
+      }
+    },
+  }
+}
 
 export function createTelegramAssetStorage(
   findFileId: ReturnType<typeof createFileLookup>,
-  client: Pick<ReturnType<typeof createTelegramClient>, 'downloadSticker'>,
+  client: Downloader,
   legacy: Pick<AssetStorage, 'read'>,
   previewScope?: () => string,
 ): AssetStorage {
