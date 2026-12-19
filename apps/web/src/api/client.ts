@@ -67,3 +67,11 @@ export function post<P extends PostPath>(path: P, body: PostBody<P>) {
 export const assetUrl = (digest: string) => `${base}/assets/${digest}`
 export const framePreviewUrl = (digest: string) => `${base}/assets/${digest}/preview`
 export const jobEventsUrl = `${base}/jobs/events`
+
+export async function downloadArtwork(digest: string, signal: AbortSignal) {
+  const response = await fetch(assetUrl(digest), { signal })
+  signal.throwIfAborted()
+  if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
+  if (!response.ok) throw new ApiError(response.status, response.statusText)
+  return response.blob()
+}
