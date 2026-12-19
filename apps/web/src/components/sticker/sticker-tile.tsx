@@ -20,7 +20,8 @@ type Props = {
 // beneath it. Hover lifts it; selection lifts it higher and rings the slot in cover red.
 export function StickerTile({ art, id, status, lettering, label, selected, onSelect }: Props) {
   const { active, bind } = useHoverFocus()
-  const showText = readOnlyPreview && lettering
+  let fallbackText
+  if (readOnlyPreview) fallbackText = lettering
   return (
     <button
       type="button"
@@ -32,16 +33,9 @@ export function StickerTile({ art, id, status, lettering, label, selected, onSel
       {...bind}
     >
       <span className="relative flex min-h-0 flex-1 items-center justify-center rounded-control slot p-3">
-        {showText && (
-          <span className="line-clamp-3 text-center text-small font-semibold wrap-anywhere">
-            {lettering}
-          </span>
-        )}
-        {!showText && (
-          <span className="flex size-full sticker-float items-center justify-center">
-            <StickerArt art={art} animate={active} label="" />
-          </span>
-        )}
+        <span className="flex size-full sticker-float items-center justify-center">
+          <StickerArt art={art} animate={active} label="" fallbackText={fallbackText} />
+        </span>
       </span>
       <span className="flex h-7 items-center gap-1.5 px-1.5">
         <span className="font-mono text-data text-muted">{catalogCode(art.digest)}</span>

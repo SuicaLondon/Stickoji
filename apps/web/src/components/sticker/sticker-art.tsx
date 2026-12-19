@@ -1,6 +1,6 @@
 import { ImageOff } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { assetUrl, framePreviewUrl, readOnlyPreview } from '../../api/client'
+import { assetUrl, framePreviewUrl, stickerMediaEnabled } from '../../api/client'
 import type { Artwork } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
@@ -9,6 +9,7 @@ type Props = {
   art: Artwork
   animate?: boolean
   label: string
+  fallbackText?: string
   className?: string
 }
 
@@ -19,15 +20,22 @@ function imageSource({ digest, moving }: Artwork, animate: boolean) {
 }
 
 export function StickerArt(props: Props) {
-  if (readOnlyPreview) return <MissingArt label={props.label} />
+  if (!stickerMediaEnabled)
+    return <MissingArt label={props.label} fallbackText={props.fallbackText} />
   return <DeferredArt key={props.art.digest} {...props} />
 }
 
-function MissingArt({ label }: { label: string }) {
+function MissingArt({ label, fallbackText }: Pick<Props, 'label' | 'fallbackText'>) {
+  if (fallbackText)
+    return (
+      <span className="line-clamp-3 text-center text-small font-semibold wrap-anywhere">
+        {fallbackText}
+      </span>
+    )
   return <ImageOff className="size-1/3 text-faint" aria-label={label || undefined} />
 }
 
-function DeferredArt({ art, animate = false, label, className }: Props) {
+function DeferredArt({ art, animate = false, label, fallbackText, className }: Props) {
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   const [failed, setFailed] = useState(false)
   const onError = useCallback(() => setFailed(true), [])
@@ -42,7 +50,7 @@ function DeferredArt({ art, animate = false, label, className }: Props) {
   }, [])
   const box = cn('size-full object-contain', className)
   if (!visible) return <span ref={observe} className={box} aria-hidden />
-  if (failed) return <MissingArt label={label} />
+  if (failed) return <MissingArt label={label} fallbackText={fallbackText} />
   if (art.format === 'tgs')
     return <TgsPlayer digest={art.digest} animate={animate} label={label} onError={onError} />
   if (art.format === 'webm')
