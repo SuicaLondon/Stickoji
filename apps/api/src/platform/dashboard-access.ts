@@ -41,8 +41,21 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
   }
 }
 
-// Both hosted environments use owner sign-in without a bot token.
-export function hostedDashboardAccess(env: NodeJS.ProcessEnv): AccessOptions {
+export type HostedDashboardAccess = AccessOptions & {
+  downloadSticker?: (fileId: string) => Promise<Buffer>
+}
+
+function stickerDownloader(env: NodeJS.ProcessEnv, clientId: string | undefined) {
+  const token = env.TELEGRAM_BOT_TOKEN?.trim()
+  if (!token) return
+  if (env.VERCEL_ENV !== 'production' || !token.startsWith(`${clientId}:`))
+    throw new Error('Sticker downloads require the production login bot.')
+  const client = createTelegramClient(token)
+  // Share one deadline across getFile and the subsequent download.
+  return (fileId: string) => client.downloadSticker(fileId, AbortSignal.timeout(20_000))
+}
+
+export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAccess {
   if (env.VERCEL_ENV !== 'preview' && env.VERCEL_ENV !== 'production')
     throw new Error('Expected a Vercel preview or production deployment.')
   const origin = env.DASHBOARD_ORIGIN?.trim()
@@ -51,16 +64,13 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): AccessOptions {
     throw new Error('Set a fixed HTTPS origin for the hosted dashboard.')
   if (!env.TELEGRAM_OWNER_IDS?.trim())
     throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the hosted dashboard.')
-  if (
-    env.OPENAI_API_KEY ||
-    env.OPENAI_KEY_ENCRYPTION_KEY ||
-    env.TELEGRAM_BOT_TOKEN ||
-    env.DATABASE_URL_UNPOOLED
-  )
+  if (env.OPENAI_API_KEY || env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
     throw new Error('Remove private worker and migration credentials from the hosted dashboard.')
   const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
+  const clientId = env.TELEGRAM_CLIENT_ID?.trim()
   return {
-    ...loginOptions(env, url.origin, env.TELEGRAM_CLIENT_ID?.trim(), cookieScope),
+    ...loginOptions(env, url.origin, clientId, cookieScope),
+    downloadSticker: stickerDownloader(env, clientId),
     async botUsername() {
       throw new Error('Bot administration is disabled on the hosted dashboard.')
     },

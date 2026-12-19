@@ -4,9 +4,9 @@ import type { StagedTelegramSticker } from '../catalog/telegram-source.js'
 import { orm } from '../platform/db.js'
 import { previews, stickers, telegramStickerFiles } from '../platform/schema.js'
 
-export function createFileLookup(db: Pool) {
+export function createPublishedFileLookup(db: Pool) {
   const store = orm(db)
-  async function publishedFile(digest: string) {
+  return async function publishedFile(digest: string) {
     const [file] = await store
       .select({ id: telegramStickerFiles.file_id })
       .from(stickers)
@@ -16,6 +16,11 @@ export function createFileLookup(db: Pool) {
       .limit(1)
     return file?.id
   }
+}
+
+export function createFileLookup(db: Pool) {
+  const store = orm(db)
+  const publishedFile = createPublishedFileLookup(db)
 
   return async function findFileId(digest: string) {
     const published = await publishedFile(digest)

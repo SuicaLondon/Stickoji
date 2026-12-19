@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { readOnlyPreview } from './api/client'
+import { readOnlyPreview, stickerMediaEnabled } from './api/client'
 import { useI18n } from './hooks/app/use-i18n'
 import { SessionGate, type Owner } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
@@ -67,6 +67,7 @@ function Dashboard({ owner }: { owner?: Owner }) {
         {readOnlyPreview && (
           <p className="bg-warn-soft px-5 py-2 text-small text-warn lg:px-8">
             {messages.app.preview}
+            {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}
           </p>
         )}
         <View userId={owner?.userId} />

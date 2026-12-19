@@ -45,6 +45,10 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Build the read-only dashboard without deployment credentials
+        env:
+          VITE_DASHBOARD_MEDIA: 'true'
+          # Telegram includes credentials in outbound request paths.
+          VERCEL_TRACING_DISABLE_AUTOMATIC_FETCH_INSTRUMENTATION: '1'
         run: |
           npm install --global pnpm@10.14.0 vercel@69.5.1
           test -n "$VERCEL_ORG_ID" && test -n "$VERCEL_PROJECT_ID"
@@ -52,7 +56,7 @@ jobs:
           jq -n '{projectId: env.VERCEL_PROJECT_ID, orgId: env.VERCEL_ORG_ID, projectName: "sticko",
             settings: {nodeVersion: "22.x", framework: null, createdAt: 1780000000000}}' > .vercel/project.json
           vercel build --prod --standalone
-          test -f .vercel/output/functions/api/index.func/.vc-config.json
+          jq -e '.shouldDisableAutomaticFetchInstrumentation == true' .vercel/output/functions/api/index.func/.vc-config.json >/dev/null
           test -f .vercel/output/static/index.html
           jq -e '.target == "production"' .vercel/output/builds.json >/dev/null
       - name: Check that this commit is still current
@@ -71,5 +75,7 @@ jobs:
           vercel api "/v10/projects/$VERCEL_PROJECT_ID/env" -q teamId="$VERCEL_ORG_ID" --raw |
             jq -e '[.envs[] | select(.target | index("production")) | .key] as $keys |
               (["DATABASE_URL", "DASHBOARD_ORIGIN", "TELEGRAM_CLIENT_ID", "TELEGRAM_OWNER_IDS", "TELEGRAM_LOGIN_SECRET"] - $keys == []) and
-              (["TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "OPENAI_KEY_ENCRYPTION_KEY", "DATABASE_URL_UNPOOLED"] | all(. as $key | $keys | index($key) == null))' >/dev/null
+              ([.envs[] | select(.key == "TELEGRAM_BOT_TOKEN")] |
+                length == 1 and .[0].type == "sensitive" and .[0].target == ["production"]) and
+              (["OPENAI_API_KEY", "OPENAI_KEY_ENCRYPTION_KEY", "DATABASE_URL_UNPOOLED"] | all(. as $key | $keys | index($key) == null))' >/dev/null
           vercel deploy --prod --prebuilt --yes

@@ -1,10 +1,19 @@
+import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
+import sharp from 'sharp'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
 import { orm } from './platform/db.js'
-import { collections, jobs, usageEvents } from './platform/schema.js'
+import {
+  collections,
+  jobs,
+  previews,
+  stickers,
+  telegramStickerFiles,
+  usageEvents,
+} from './platform/schema.js'
 import { dockerFixture } from './testing/docker-fixture.js'
 import { testDatabase } from './testing/test-db.js'
 import handler, { createReadOnlyDashboard } from './vercel-preview.js'
@@ -40,7 +49,7 @@ beforeAll(async () => {
 }, 20_000)
 afterAll(async () => dispose?.())
 
-function dashboard(env: typeof preview) {
+function dashboard(env: typeof preview & { TELEGRAM_BOT_TOKEN?: string }) {
   const origin = env.DASHBOARD_ORIGIN
   const access = hostedDashboardAccess(env)
   // Keep the real login challenge and session store, simulating only the identity exchange.
@@ -109,6 +118,83 @@ it('keeps login errors private and logs only the failed stage', async () => {
 it('rejects unrecognized deployment environments', () => {
   for (const VERCEL_ENV of [undefined, 'development', 'custom'])
     expect(() => hostedDashboardAccess({ ...preview, VERCEL_ENV })).toThrow()
+})
+
+it('only accepts the login bot for production downloads', () => {
+  expect(() => hostedDashboardAccess({ ...preview, TELEGRAM_BOT_TOKEN: '1234:fixture' })).toThrow()
+  expect(() =>
+    hostedDashboardAccess({ ...production, TELEGRAM_BOT_TOKEN: '12345:fixture' }),
+  ).toThrow()
+})
+
+it('streams verified Telegram originals only for signed-in owners and imported stickers', async () => {
+  const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } })
+    .webp()
+    .toBuffer()
+  const digest = createHash('sha256').update(image).digest('hex')
+  const path = '/assets/' + digest
+  const store = orm(db)
+  const media = { digest, format: 'webp', moving: false }
+  const file = { uniqueId: 'unique', fileId: 'fixture' }
+  await store.insert(previews).values({
+    items: [],
+    telegram_set: {
+      shortName: 'Test',
+      name: 'Test',
+      files: [file],
+      samples: [{ ...media, ...file }],
+    },
+  })
+  const telegram = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', telegram)
+  try {
+    const { get, handle, post, login, callback } = dashboard({
+      ...production,
+      TELEGRAM_BOT_TOKEN: '1234:fixture',
+    })
+    const cookie = await login()
+    expect((await get(path, cookie)).status).toBe(404)
+    const [sticker] = await store.insert(stickers).values(media).returning()
+    await store.insert(telegramStickerFiles).values({
+      sticker_id: sticker.id,
+      file_unique_id: file.uniqueId,
+      file_id: file.fileId,
+    })
+    expect((await get(path)).status).toBe(401)
+    expect((await callback('9999')).status).toBe(403)
+    const foreign = new Request(production.DASHBOARD_ORIGIN + '/api' + path, {
+      headers: { cookie, origin: preview.DASHBOARD_ORIGIN },
+    })
+    expect((await handle(foreign)).status).toBe(403)
+    expect((await post('/imports/telegram/preview', cookie)).status).toBe(403)
+    expect(telegram).not.toHaveBeenCalled()
+
+    const metadata = () => Response.json({ ok: true, result: { file_path: 'stickers/test.webp' } })
+    telegram
+      .mockResolvedValueOnce(metadata())
+      .mockResolvedValueOnce(new Response(new Uint8Array(image)))
+    const response = await get(path, cookie)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('image/webp')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(image)
+    expect(telegram.mock.calls[0][1]?.body).toBe(JSON.stringify({ file_id: file.fileId }))
+    expect(telegram).toHaveBeenCalledTimes(2)
+
+    telegram
+      .mockResolvedValueOnce(metadata())
+      .mockResolvedValueOnce(new Response('different image'))
+    expect((await get(path, cookie)).status).toBe(502)
+    telegram.mockRejectedValueOnce(new Error('private download URL'))
+    const failure = await get(path, cookie)
+    expect(failure.status).toBe(502)
+    expect(await failure.json()).toEqual({ error: 'Sticker unavailable. Try again later.' })
+    expect((await post('/auth/logout', cookie)).status).toBe(200)
+    expect((await get(path, cookie)).status).toBe(401)
+    expect(telegram).toHaveBeenCalledTimes(5)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('keeps owner sessions bound to one environment and login origin', async () => {

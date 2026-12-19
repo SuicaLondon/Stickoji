@@ -1,21 +1,33 @@
-import { hostedDashboardAccess } from './platform/dashboard-access.js'
+import { hostedDashboardAccess, type HostedDashboardAccess } from './platform/dashboard-access.js'
 import { createRuntimePool } from './platform/db.js'
 import type { Pool } from 'pg'
 import { createRuntime } from './bootstrap.js'
 import { createAssets } from './catalog/sticker-assets.js'
-import { AssetUnavailable } from './contracts/asset-storage.js'
-import type { AccessOptions } from './services/access.js'
+import { AssetUnavailable, type AssetStorage } from './contracts/asset-storage.js'
+import { createPublishedFileLookup } from './repositories/media-store.js'
+import { createTelegramAssetStorage } from './services/telegram-assets.js'
 
 async function unavailable(): Promise<never> {
   throw new Error('Inference is disabled on the hosted dashboard.')
 }
 
-export function createReadOnlyDashboard(db: Pool, access: AccessOptions) {
-  const assets = createAssets({
-    async read() {
-      throw new AssetUnavailable('Private media is unavailable on the hosted dashboard.')
-    },
-  })
+const unavailableMedia = {
+  async read(): Promise<never> {
+    throw new AssetUnavailable('Sticker media is unavailable.')
+  },
+}
+
+export function createReadOnlyDashboard(db: Pool, options: HostedDashboardAccess) {
+  const { downloadSticker, ...access } = options
+  let storage: AssetStorage = unavailableMedia
+  if (downloadSticker) {
+    storage = createTelegramAssetStorage(
+      createPublishedFileLookup(db),
+      { downloadSticker },
+      unavailableMedia,
+    )
+  }
+  const assets = createAssets(storage)
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
   const { app } = createRuntime(db, assets, provider, undefined, { ...access, preview: true })
 
