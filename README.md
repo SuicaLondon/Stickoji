@@ -120,9 +120,10 @@ dashboard works but Telegram is silent, check that this process is still running
 
 Production supports Telegram webhooks and owner imports from sticker set links.
 PR previews are read-only. They cannot receive updates, import sets or run cleanup.
-Production can analyze static Telegram WebP stickers individually or in batches.
+Production can analyze static WebP and WebM stickers from Telegram individually or in batches.
 A set includes all its eligible stickers. A collection respects its exclusions and
-counts shared stickers once. Animated stickers require the local dashboard.
+counts shared stickers once. For each confirmed WebM sticker, the worker extracts
+four frames in playback order and sends them to OpenAI. TGS needs the local dashboard.
 The first result becomes searchable after embedding. A replacement waits for your review.
 If delivery fails, check **Analysis queue** and retry only the affected jobs.
 Update local workers before
@@ -149,6 +150,10 @@ The enable command checks the deployed endpoint and database first. Test `/start
 and an inline keyword from a subscribed account. To return to polling, run
 `pnpm telegram:webhook disable https://example.com`, then start `pnpm telegram:bot`.
 Both switches preserve pending updates. Deployment alone never registers a webhook.
+
+The GitHub workflows [build a small FFmpeg executable](.github/scripts/build-webm.sh)
+for the queue function on Linux. They [decode a synthetic WebM](.github/scripts/verify-webm.mjs)
+from the built function before deployment. Local development uses FFmpeg on your PATH.
 
 ### Owner access
 

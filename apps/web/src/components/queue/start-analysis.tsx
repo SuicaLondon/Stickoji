@@ -30,8 +30,8 @@ export function StartAnalysis({
   const reasonId = useId()
   if (!counts || (hostedDashboard && !counts.hosted)) return null
   if (counts.hosted?.supported === 0 && counts.total > 0 && !selection) {
-    let reason = m.staticOnly
-    if (sticker?.moving) reason = m.animation
+    let reason = m.supportedFormats
+    if (sticker?.format === 'tgs') reason = m.localTgs
     return (
       <>
         <Button size={size} unavailable aria-describedby={reasonId}>
@@ -97,6 +97,7 @@ export function StartAnalysis({
         <AnalysisDialog
           scope={selection}
           name={name}
+          webm={sticker?.format === 'webm'}
           onQueued={setQueued}
           onClose={() => setSelection(undefined)}
         />
