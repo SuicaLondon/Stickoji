@@ -20,7 +20,7 @@ export function JobActions({
   sticker: Sticker | undefined
   retry: RetryJob
 }) {
-  const { canViewUsage } = useAccess()
+  const { canReconcile } = useAccess()
   const { messages } = useI18n()
   if (job.state === 'review')
     return (
@@ -48,7 +48,7 @@ export function JobActions({
         {label}
       </Button>
     )
-  if (!hostedDashboard && canViewUsage && job.state === 'held')
+  if (canReconcile && job.state === 'held')
     return (
       <a href={routeHref('usage')} className="text-small font-medium text-warn underline">
         {messages.usage.reconcile}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
-import { abortRequests, get, logout, sessionExpired } from '../../api/client'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { abortRequests, accessDenied, get, logout, sessionExpired } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { AccountContext } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
@@ -12,6 +12,7 @@ const signedOut: Session = { mode: 'telegram', account: null }
 
 export function SessionGate({ children }: { children: ReactNode }) {
   const client = useQueryClient()
+  const tabs = useRef<BroadcastChannel | null>(null)
   const { messages } = useI18n()
   const [status, setStatus] = useState<'idle' | 'busy' | 'failed' | 'expired'>('idle')
 
@@ -26,6 +27,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
     queryFn: async () => {
       const current = await get('/auth/session')
       const previous = client.getQueryData<Session>(keys.session)
+      // A tab returning from Telegram may have replaced the shared cookie.
+      // Announce only the initial load, so rechecks never echo across tabs.
+      if (!previous && current.mode === 'telegram') tabs.current?.postMessage('check')
       if (
         previous &&
         (previous.account?.userId !== current.account?.userId ||
@@ -46,16 +50,37 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   const expire = useEffectEvent(() => endSession(true))
+  const recheck = useEffectEvent(() => void session.refetch())
   useEffect(() => {
     const onExpired = () => expire()
+    const onDenied = () => recheck()
+    const onRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) recheck()
+    }
+    if ('BroadcastChannel' in window) {
+      tabs.current = new BroadcastChannel('sticko:session')
+      tabs.current.onmessage = ({ data }) => {
+        if (data === 'logout') expire()
+        if (data === 'check') recheck()
+      }
+    }
     window.addEventListener(sessionExpired, onExpired)
-    return () => window.removeEventListener(sessionExpired, onExpired)
+    window.addEventListener(accessDenied, onDenied)
+    window.addEventListener('pageshow', onRestore)
+    return () => {
+      tabs.current?.close()
+      tabs.current = null
+      window.removeEventListener(sessionExpired, onExpired)
+      window.removeEventListener(accessDenied, onDenied)
+      window.removeEventListener('pageshow', onRestore)
+    }
   }, [])
 
   async function signOut() {
     setStatus('busy')
     try {
       await logout()
+      tabs.current?.postMessage('logout')
       endSession(false)
     } catch {
       setStatus('failed')
@@ -68,7 +93,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         {messages.common.loading}
       </main>
     )
-  if (!session.data) return <SignIn retry={() => void session.refetch()} />
+  if (session.isError || !session.data) return <SignIn retry={() => void session.refetch()} />
   const { account, mode } = session.data
   if (mode === 'local')
     return <AccountContext.Provider value={null}>{children}</AccountContext.Provider>

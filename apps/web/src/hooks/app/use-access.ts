@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import type { GetResponse } from '../../types/api'
 import type { Page } from './use-route'
 
@@ -16,6 +17,7 @@ export function useAccess() {
   if (account === undefined) throw new Error('useAccess must be used inside SessionGate.')
   const owner = account?.role === 'owner'
   const canViewUsage = account === null || owner
+  const canReconcile = !hostedDashboard && canViewUsage
 
   function canOpen(page: Page) {
     if (page === 'management') return owner
@@ -23,5 +25,5 @@ export function useAccess() {
     return true
   }
 
-  return { account, owner, canViewUsage, canOpen }
+  return { account, owner, canViewUsage, canReconcile, canOpen }
 }

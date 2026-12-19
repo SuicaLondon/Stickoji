@@ -14,6 +14,7 @@ type Collection = { id: string; name: string }
 type Options = {
   ownerIds: ReadonlySet<string>
   adminGrant: (userId: string) => Promise<string | undefined>
+  dashboardOrigin?: string
   username: string
   listCollections: () => Promise<Collection[]>
   importIntoCollection: ReturnType<typeof createTelegramImportService>['importIntoCollection']
@@ -92,9 +93,19 @@ export function createTelegramBotImport(client: Client, options: Options, signal
       return
     }
     if (!collections.length) {
-      let prompt = 'Create a collection in the dashboard first.'
-      if (sender.grant) prompt = 'Ask an owner to create a collection first.'
-      await client.sendMessage(chatId, prompt, signal)
+      if (options.dashboardOrigin) {
+        const url = new URL('/#/collections', options.dashboardOrigin).href
+        await client.sendMessage(
+          chatId,
+          'Create a collection in the dashboard, then send /import again.',
+          signal,
+          [[{ text: 'Open Collections', url }]],
+        )
+      } else {
+        let prompt = 'Create a collection in the dashboard first.'
+        if (sender.grant) prompt = 'Ask an owner to create a collection first.'
+        await client.sendMessage(chatId, prompt, signal)
+      }
       return
     }
     return collections

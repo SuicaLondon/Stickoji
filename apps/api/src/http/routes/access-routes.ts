@@ -153,15 +153,7 @@ export function registerAccessRoutes(
     const current = await access.session(getCookie(c, sessionCookie))
     if (!current) return c.json({ error: 'Sign in with Telegram.' }, 401)
     c.set('onSessionEnd', current.onEnd)
-    await auditActor.run(
-      {
-        source: 'dashboard',
-        role: current.account.role,
-        userId: current.account.userId,
-        displayName: current.displayName,
-      },
-      next,
-    )
+    await auditActor.run(current.actor, next)
   })
 
   if (access?.hosted) app.use('*', hostedGuard(access.hosted, access.hostedAnalysis))

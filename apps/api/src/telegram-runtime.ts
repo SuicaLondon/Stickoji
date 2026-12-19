@@ -70,6 +70,7 @@ export function createBotHandlers(
     {
       ownerIds,
       adminGrant: access.adminGrant,
+      dashboardOrigin,
       imports: state?.imports,
       username,
       listCollections: () => listImportCollections(db),

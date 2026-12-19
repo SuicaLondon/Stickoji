@@ -13,6 +13,7 @@ import { TelegramLoginError } from './platform/telegram/login.js'
 import { webhookPath, webhookSecret } from './platform/telegram/webhook.js'
 import { createHostedBot } from './vercel-telegram.js'
 import { orm } from './platform/db.js'
+import { createUsageRepository } from './repositories/usage-store.js'
 import {
   administrators,
   auditLog,
@@ -217,6 +218,61 @@ it('streams verified Telegram originals to owners and excludes unrelated preview
     vi.unstubAllGlobals()
   }
 })
+
+it.each([false, true])(
+  'rejects an admin import revoked during download (reinvited: %s)',
+  async (reinvited) => {
+    const bot = simulatedTelegram()
+    const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture' }
+    const { post, login, get } = dashboard(env, bot)
+    const store = orm(db)
+    const grant = () => store.insert(administrators).values({ telegram_user_id: 7020n })
+    const owner = await login()
+    const revoke = () => post('/admins/revoke', owner, { userId: '7020' })
+    await grant()
+    const admin = await login('7020')
+    const name = 'e2e_garden_by_sticko_bot'
+    const staged = await post('/imports/telegram/preview', admin, {
+      link: 'https://t.me/addstickers/' + name,
+    })
+    expect(staged.status).toBe(200)
+    const { id, samples } = await staged.json()
+    const sample = '/assets/' + samples[0].digest
+    expect((await get(sample, admin)).status).toBe(200)
+
+    let start!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    const paused = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const download = bot.downloadSticker
+    bot.downloadSticker = async (fileId, signal) => {
+      if (fileId === name + ':3') {
+        start()
+        await paused
+      }
+      return download(fileId, signal)
+    }
+    const confirm = (cookie: string) => post('/imports/telegram/confirm', cookie, { id })
+    const importing = confirm(admin)
+    await started
+    expect((await revoke()).status).toBe(200)
+    if (reinvited) await grant()
+    release()
+    expect((await importing).status).toBe(409)
+    const imported = eq(stickerSets.telegram_short_name, name)
+    expect(await store.select().from(stickerSets).where(imported)).toEqual([])
+    if (reinvited) {
+      const fresh = await login('7020')
+      expect((await get(sample, fresh)).status).toBe(404)
+      expect((await confirm(fresh)).status).toBe(404)
+      await revoke()
+    }
+  },
+)
 
 it('scopes hosted samples to one owner and imports only after confirmation without analysis', async () => {
   const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture', TELEGRAM_OWNER_IDS: '5678,8765' }
@@ -748,6 +804,32 @@ describe('hosted analysis', () => {
     expect(await queue(owner)).toContainEqual(expect.objectContaining({ id: jobId, ...charge }))
     expect(await queue(admin)).toContainEqual(
       expect.objectContaining({ id: jobId, state: 'held', attempt_id: null, error: null }),
+    )
+    await store.insert(usageEvents).values({
+      id: charge.attempt_id,
+      job_id: jobId,
+      operation: 'analysis',
+      model: 'test',
+      held: true,
+      outcome: 'uncertain',
+      reserved: 1,
+    })
+    expect(await createUsageRepository(db).reconcileHeldCharge(charge.attempt_id, 1)).toBe(true)
+    expect(await queue(owner)).toContainEqual(
+      expect.objectContaining({
+        id: jobId,
+        state: 'failed',
+        error: 'Charge reconciled. Retry manually.',
+      }),
+    )
+    expect(await queue(admin)).toContainEqual(
+      expect.objectContaining({ id: jobId, state: 'failed', attempt_id: null, error: null }),
+    )
+    await store.delete(usageEvents).where(eq(usageEvents.id, charge.attempt_id))
+    const deliveryError = 'Queue delivery failed. Retry this job.'
+    await store.update(jobs).set({ error: deliveryError }).where(eq(jobs.id, jobId))
+    expect(await queue(admin)).toContainEqual(
+      expect.objectContaining({ id: jobId, attempt_id: null, error: deliveryError }),
     )
     const log = await app.get('/audit?actorId=7010', owner)
     expect((await log.json()).items).toContainEqual(

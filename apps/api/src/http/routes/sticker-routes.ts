@@ -10,14 +10,16 @@ import type { createAnalysisBatchService } from '../../services/analysis-batch.j
 import type { createJobService } from '../../services/jobs.js'
 import type { createLibraryService } from '../../services/library.js'
 import type { JsonRoutes } from './json-routes.js'
+import { operationalErrors } from '../../contracts/job-errors.js'
 import { dashboardRole } from '../../platform/audit-actor.js'
 import * as schema from '../schemas.js'
 
 // Only owners need the billing reference and account-specific failure details.
+const adminErrors = new Set(Object.values(operationalErrors))
 const visibleJob = schema.jobSchema.overwrite((job) => {
   if (dashboardRole() !== 'admin') return job
-  let error = job.error
-  if (job.state === 'paused' || job.state === 'held') error = null
+  let error = null
+  if (job.error && adminErrors.has(job.error)) error = job.error
   return { ...job, attempt_id: null, error }
 })
 

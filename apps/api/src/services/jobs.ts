@@ -2,6 +2,7 @@ import { embeddingInput } from '../catalog/analysis-review.js'
 import { reservation } from '../../../shared/analysis-cost.js'
 import { failure, success } from '../contracts/result.js'
 import { AssetUnavailable } from '../contracts/asset-storage.js'
+import { operationalErrors } from '../contracts/job-errors.js'
 import type { ContextRepository } from '../repositories/context-store.js'
 import type { Completion, JobFailure, JobRepository } from '../repositories/job-store.js'
 import {
@@ -34,7 +35,7 @@ function classify(
   if (error instanceof Error && error.name === 'NoUsableKey')
     return { state: 'paused', error: 'No usable OpenAI key.' }
   if (error instanceof Error && error.name === 'RateLimited')
-    return { state: 'failed', error: 'Rate limit persisted. Retry later.' }
+    return { state: 'failed', error: operationalErrors.rateLimit }
   let status: unknown
   if (error && typeof error === 'object' && 'statusCode' in error) status = error.statusCode
   const uncertain =
@@ -43,13 +44,12 @@ function classify(
       (typeof status === 'number' && (status >= 500 || status === 408)))
   if (dispatched && !answered && uncertain)
     return { state: 'held', error: 'Verify the provider charge before retrying.' }
-  if (status === 429 && attempts < 2)
-    return { state: 'queued', error: 'Rate limited. Retry scheduled.' }
+  if (status === 429 && attempts < 2) return { state: 'queued', error: operationalErrors.scheduled }
 
   if (!dispatched && error instanceof AssetUnavailable)
-    return { state: 'failed', error: 'Sticker download or verification failed.' }
-  if (!dispatched) return { state: 'failed', error: 'Unable to prepare analysis input.' }
-  return { state: 'failed', error: 'Provider request or validation failed.' }
+    return { state: 'failed', error: operationalErrors.download }
+  if (!dispatched) return { state: 'failed', error: operationalErrors.input }
+  return { state: 'failed', error: operationalErrors.provider }
 }
 
 function outcomeOf(completion: Completion) {

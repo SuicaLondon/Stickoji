@@ -63,10 +63,12 @@ function dashboardImports(
   return {
     analysisEnabled: false,
     previewScope() {
-      // Keep temporary previews private to the account that requested them.
+      // A new invitation must not restore access to a previous grant's previews.
       const actor = auditActor.getStore()
       if (actor?.source !== 'dashboard') throw new Error('A dashboard session is required.')
-      return createHmac('sha256', cookieKey).update(`import:${actor.userId}`).digest('hex')
+      const scope = createHmac('sha256', cookieKey).update(`import:${actor.userId}`)
+      if (actor.role === 'admin') scope.update(`:${actor.grantId}`)
+      return scope.digest('hex')
     },
     client: {
       getStickerSet: bot.getStickerSet,

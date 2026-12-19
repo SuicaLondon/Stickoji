@@ -168,6 +168,10 @@ Local sign-in and read-only PR previews remain owner-only.
 
 ### Invite an admin
 
+Before upgrading, review existing admins and pending invitations. Active admins
+and anyone who claims an unexpired invitation will be able to edit the catalog
+and confirm paid analysis. Revoke any access you don't want to carry forward.
+
 1. As an owner, open **Management → Admins → Invite admin**. Copy the link before
    closing the dialog and send it privately. The first eligible Telegram account
    to claim the link gets access. The link works once and expires after 24 hours.

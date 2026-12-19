@@ -2,6 +2,7 @@ import type { GetPath, GetResponse, PostBody, PostPath, PostResponse } from '../
 import type { paths } from '../types/openapi'
 
 export const sessionExpired = 'sticko:session-expired'
+export const accessDenied = 'sticko:access-denied'
 let pending = new AbortController()
 
 export function abortRequests() {
@@ -38,6 +39,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const body = await response.json().catch(() => null)
   if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
+  if (response.status === 403 && path !== '/auth/session')
+    window.dispatchEvent(new Event(accessDenied))
   if (!response.ok) {
     throw new ApiError(response.status, body?.error ?? response.statusText)
   }

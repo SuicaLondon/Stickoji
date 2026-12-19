@@ -8,6 +8,7 @@ import {
   type TelegramImportFailure,
 } from '../../catalog/telegram-contract.js'
 import type { Result } from '../../contracts/result.js'
+import { dashboardGrant } from '../../platform/audit-actor.js'
 import type { createTelegramImportService } from '../../services/telegram-imports.js'
 import { failure } from '../schemas.js'
 import { errorResponses, json } from './json-routes.js'
@@ -79,6 +80,6 @@ export function registerTelegramRoutes(app: OpenAPIHono, imports?: TelegramImpor
     'Import the previewed Telegram sticker set',
     telegramConfirmRequest,
     telegramConfirmSchema,
-    (service, { id }, signal) => service.confirm(id, signal),
+    (service, { id }, signal) => service.confirm(id, signal, undefined, dashboardGrant()),
   )
 }

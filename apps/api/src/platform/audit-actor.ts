@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 export type Identity = { userId: string; displayName: string | null }
-type Actor = Identity & ({ source: 'dashboard'; role: 'owner' | 'admin' } | { source: 'telegram' })
+export type DashboardActor = Identity &
+  ({ source: 'dashboard'; role: 'owner' } | { source: 'dashboard'; role: 'admin'; grantId: string })
+type Actor = DashboardActor | (Identity & { source: 'telegram' })
 
 // One verified identity per request or update, including concurrent writes on the same pool.
 export const auditActor = new AsyncLocalStorage<Actor>()
@@ -9,6 +11,12 @@ export const auditActor = new AsyncLocalStorage<Actor>()
 export function dashboardRole() {
   const actor = auditActor.getStore()
   if (actor?.source === 'dashboard') return actor.role
+}
+
+export function dashboardGrant() {
+  const actor = auditActor.getStore()
+  if (actor?.source === 'dashboard' && actor.role === 'admin')
+    return { userId: actor.userId, grantId: actor.grantId }
 }
 
 export function displayName(name?: string | null) {
