@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
-import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
+import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import { z } from 'zod'
 import { displayName } from '../audit-actor.js'
+import { telegramUserId } from './owners.js'
 
 const issuer = 'https://oauth.telegram.org'
 const tokenResponse = z.object({ id_token: z.string().min(1) })
 const profile = z.object({
-  id: z.int().positive(),
+  id: z.union([z.int().positive().transform(String), telegramUserId]),
   sub: z.string().min(1),
   name: z.string().optional(),
   preferred_username: z.string().optional(),
@@ -14,6 +15,46 @@ const profile = z.object({
 
 type Config = { clientId: string; clientSecret: string; redirectUri: string }
 type Proof = { nonce: string; verifier: string }
+
+// Only fixed categories may reach the logs. Provider errors can include entire tokens.
+export class TelegramLoginError extends Error {
+  constructor(
+    readonly stage:
+      | 'client-credentials'
+      | 'authorization-code'
+      | 'token-request'
+      | 'token-response'
+      | 'signing-algorithm'
+      | 'signing-key'
+      | 'signature'
+      | 'issuer'
+      | 'audience'
+      | 'nonce'
+      | 'token-time'
+      | 'claims'
+      | 'profile-id'
+      | 'profile',
+  ) {
+    super('Telegram token exchange failed.')
+  }
+}
+
+function verificationFailure(error: unknown): TelegramLoginError {
+  if (error instanceof errors.JOSEAlgNotAllowed) return new TelegramLoginError('signing-algorithm')
+  if (error instanceof errors.JWSSignatureVerificationFailed)
+    return new TelegramLoginError('signature')
+  if (error instanceof errors.JWTExpired) return new TelegramLoginError('token-time')
+  if (error instanceof errors.JWTClaimValidationFailed) {
+    if (error.claim === 'nonce') return new TelegramLoginError('nonce')
+    if (error.claim === 'aud') return new TelegramLoginError('audience')
+    if (error.claim === 'iss') return new TelegramLoginError('issuer')
+    if (['iat', 'nbf', 'exp'].includes(error.claim)) return new TelegramLoginError('token-time')
+    return new TelegramLoginError('claims')
+  }
+  if (error instanceof errors.JWTInvalid || error instanceof errors.JWSInvalid)
+    return new TelegramLoginError('token-response')
+  return new TelegramLoginError('signing-key')
+}
 
 export function createTelegramLogin(
   { clientId, clientSecret, redirectUri }: Config,
@@ -52,28 +93,41 @@ export function createTelegramLogin(
       }),
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
+    }).catch(() => {
+      throw new TelegramLoginError('token-request')
     })
-    if (!response.ok) throw new Error('Telegram token exchange failed.')
-    const { id_token } = tokenResponse.parse(await response.json())
+    const body = await response.json().catch(() => null)
+    if (!response.ok) {
+      if (response.status === 401 || body?.error === 'invalid_client')
+        throw new TelegramLoginError('client-credentials')
+      if (body?.error === 'invalid_grant') throw new TelegramLoginError('authorization-code')
+      throw new TelegramLoginError('token-request')
+    }
+    const result = tokenResponse.safeParse(body)
+    if (!result.success) throw new TelegramLoginError('token-response')
+    const { id_token } = result.data
     const { payload } = await jwtVerify(id_token, keys, {
       issuer,
       audience: clientId,
-      algorithms: ['RS256'],
+      algorithms: ['RS256', 'ES256'],
       requiredClaims: ['exp', 'nonce'],
       maxTokenAge: '5 minutes',
+    }).catch((error) => {
+      throw verificationFailure(error)
     })
-    if (
-      payload.nonce !== nonce ||
-      payload.aud !== clientId ||
-      (payload.azp !== undefined && payload.azp !== clientId)
-    ) {
-      throw new Error('Invalid Telegram login proof.')
-    }
+    if (payload.nonce !== nonce) throw new TelegramLoginError('nonce')
+    if (payload.aud !== clientId || (payload.azp !== undefined && payload.azp !== clientId))
+      throw new TelegramLoginError('audience')
     // The Bot API uses the numeric profile ID. The OIDC subject is a separate identifier.
-    const user = profile.parse(payload)
+    const user = profile.safeParse(payload)
+    if (!user.success) {
+      if (user.error.issues.some((issue) => issue.path[0] === 'id'))
+        throw new TelegramLoginError('profile-id')
+      throw new TelegramLoginError('profile')
+    }
     return {
-      userId: String(user.id),
-      displayName: displayName(user.name || user.preferred_username),
+      userId: user.data.id,
+      displayName: displayName(user.data.name || user.data.preferred_username),
     }
   }
 

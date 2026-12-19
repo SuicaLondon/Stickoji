@@ -1,0 +1,16 @@
+name: PR closed
+# A merged PR may no longer appear in workflow_run.pull_requests.
+run-name: ${{ github.event.number }}
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'The preview workflow on main will check the current PR state.'
