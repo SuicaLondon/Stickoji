@@ -15,7 +15,7 @@ export const zhTW: Messages = {
     catalog:
       '可匯入 Telegram 貼圖組，並編輯收藏集、角色與貼圖標籤。AI 工具與管理設定請在本機使用。',
     hostedAnalysis:
-      '選擇單張貼圖、貼圖組或收藏集即可查看預估費用。線上分析僅支援來自 Telegram 的靜態 WebP 貼圖。',
+      '線上分析支援來自 Telegram 的靜態 WebP 和 WebM 影片貼圖。TGS 貼圖請在本機管理介面分析。',
     unavailable: '線上管理介面不支援這項操作。',
     previewNoMedia: '目前無法顯示貼圖。',
     language: '介面語言',
@@ -303,8 +303,9 @@ export const zhTW: Messages = {
     repeatTitle: '要重新分析「{name}」嗎？',
     repeatHint:
       '只會重新分析已有結果且沒有待處理工作的貼圖。請逐張審核，新版本發佈後才會套用到所有收藏集。歷史版本與手動標籤會保留。',
-    staticOnly: '線上分析僅支援來自 Telegram 的靜態 WebP 貼圖。',
-    animation: '請使用本機管理介面分析動態貼圖。',
+    supportedFormats: '線上分析僅支援來自 Telegram 的靜態 WebP 和 WebM 影片貼圖。',
+    localTgs: '請使用本機管理介面分析 TGS 貼圖。',
+    webmFrames: '每張 WebM 貼圖會擷取 4 個畫格，傳送給 OpenAI 分析。',
     partialDelivery: '部分工作可能已開始。請前往分析佇列，重試失敗的工作或恢復傳送停滯的工作。',
     wholeSet: '會納入整個貼圖組中符合條件的貼圖，包含目前收藏集或畫面以外的貼圖。',
     start: '開始分析',
@@ -341,7 +342,7 @@ export const zhTW: Messages = {
       more: '還有 {count} 張',
       saved: '這個貼圖組已在貼圖庫中。沿用時會略過匯入，也不會加入分析工作。',
       analysisOn: '匯入只會儲存貼圖組。匯入後可先查看預估費用，再決定是否分析。',
-      hostedAnalysis: '匯入後可查看靜態 WebP 貼圖的預估費用。確認後才會開始分析。',
+      hostedAnalysis: '匯入後可查看靜態 WebP 和 WebM 影片貼圖的預估費用。確認後才會開始分析。',
       importOnly:
         '匯入後，選擇收藏集並為貼圖加上標籤，讓使用者可以搜尋。此預覽會在 30 分鐘後失效。',
       confirm: '匯入 {count} 張貼圖',

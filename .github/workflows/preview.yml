@@ -33,7 +33,7 @@ jobs:
       - run: pnpm check
       - run: pnpm build:preview
       - run: pnpm -C apps/web exec playwright install --with-deps chromium
-      - run: sudo apt-get install -y ffmpeg
+      - run: bash .github/scripts/build-webm.sh
       - run: docker compose up --detach --wait db
       - run: pnpm test
       - run: LIVE_MEDIA=1 PORTABLE_MEDIA=1 pnpm exec vitest run apps/api/src/catalog/assets.live.test.ts
@@ -51,6 +51,7 @@ jobs:
           mkdir -p .vercel
           echo '{"projectId":"prj_localtest","orgId":"team_localtest","projectName":"sticko","settings":{"nodeVersion":"22.x","framework":null,"createdAt":1780000000000}}' > .vercel/project.json
           vercel build --standalone
+          node .github/scripts/verify-webm.mjs
           test -f .vercel/output/functions/api/index.func/.vc-config.json
           test -f .vercel/output/static/index.html
           # The standalone server bundle contains relative pnpm symlinks.

@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import { eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { analysisEstimate } from '../../shared/analysis-cost.js'
+import * as ffmpeg from './catalog/ffmpeg.js'
 import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
@@ -521,20 +522,22 @@ describe('hosted analysis', () => {
   const confirm = '/analysis/confirm'
   const scope = (id: string) => ({ type: 'sticker', id, stickerIds: [id] })
 
-  it('keeps single-sticker requests restricted to the selected Telegram still', async () => {
+  it('restricts single-sticker requests to supported formats with a Telegram file', async () => {
     const store = orm(db)
-    const [legacy, moving] = await store
+    const [legacy, moving, localVideo, mislabeled] = await store
       .insert(stickers)
       .values([
         { digest: 'd'.repeat(64), format: 'webp', moving: false },
         { digest: 'e'.repeat(64), format: 'webp', moving: true },
+        { digest: 'a1'.repeat(32), format: 'webm', moving: true },
+        { digest: 'a2'.repeat(32), format: 'webm', moving: false },
       ])
       .returning()
-    await store.insert(telegramStickerFiles).values({
-      sticker_id: moving.id,
-      file_unique_id: 'moving',
-      file_id: 'moving',
-    })
+    await store
+      .insert(telegramStickerFiles)
+      .values(
+        [moving, mislabeled].map(({ id }) => ({ sticker_id: id, file_unique_id: id, file_id: id })),
+      )
     const send = vi.fn()
     const { post, get, login } = dashboard(env, simulatedTelegram(), send)
     const cookie = await login()
@@ -560,6 +563,8 @@ describe('hosted analysis', () => {
     for (const input of [
       request,
       scope(moving.id),
+      scope(localVideo.id),
+      scope(mislabeled.id),
       { ...request, type: 'set' },
       { ...request, type: 'collection' },
     ]) {
@@ -577,7 +582,7 @@ describe('hosted analysis', () => {
   async function mixedSet(name: string) {
     const store = orm(db)
     const [set] = await store.insert(stickerSets).values({ name }).returning()
-    const formats = ['webp', 'webp', 'webp', 'webp', 'webp', 'webm', 'tgs', 'webp']
+    const formats = ['webp', 'webp', 'webp', 'webp', 'webm', 'tgs', 'webp']
     const members = await store
       .insert(stickers)
       .values(
@@ -601,15 +606,20 @@ describe('hosted analysis', () => {
     return { setId: set.id, ids, eligible: ids.slice(0, 5).sort() }
   }
 
-  it('queues each eligible still only once across overlapping sets and collections', async () => {
+  async function ownerDashboard(bot = simulatedTelegram()) {
     const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { post, login } = dashboard(env, simulatedTelegram(), send)
+    const { post, login } = dashboard(env, bot, send)
     const cookie = await login()
     const request = async (path: string, input: object) => {
       const response = await post(path, cookie, input)
       expect(response.status, path).toBe(200)
       return response.json()
     }
+    return { send, post, cookie, request }
+  }
+
+  it('queues stills and videos only once across overlapping sets and collections', async () => {
+    const { send, post, cookie, request } = await ownerDashboard()
     const { setId, ids, eligible } = await mixedSet('Mixed media')
     const set = { type: 'set', id: setId }
     const first = await request('/collections', { name: 'First batch' })
@@ -689,15 +699,8 @@ describe('hosted analysis', () => {
   })
 
   it('processes just the confirmed job once per stage and waits for review on replacement', async () => {
-    const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
     const bot = simulatedTelegram()
-    const { post, login } = dashboard(env, bot, send)
-    const cookie = await login()
-    const request = async (path: string, input: object) => {
-      const response = await post(path, cookie, input)
-      expect(response.status, path).toBe(200)
-      return response.json()
-    }
+    const { send, post, cookie, request } = await ownerDashboard(bot)
     const staged = await request('/imports/telegram/preview', {
       link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot',
     })
@@ -780,6 +783,93 @@ describe('hosted analysis', () => {
     expect(send).toHaveBeenCalledTimes(3)
     expect(analyze).toHaveBeenCalledTimes(2)
     expect(embed).toHaveBeenCalledTimes(2)
+  })
+
+  it('requires four WebM frames before billing and reviews motion changes before publication', async () => {
+    // The simulated decoder accepts a minimal WebM header and returns ordered colors.
+    const video = Buffer.from('1a45dfa39f428681014282847765626d185380671f43b675', 'hex')
+    const frames = ['red', 'green', 'blue', 'yellow'].map((color) => Buffer.from(color))
+    const bot = simulatedTelegram()
+    bot.getStickerSet = async (name) => ({
+      name,
+      title: 'Color cycle',
+      sticker_type: 'regular',
+      stickers: [{ file_id: 'clip', file_unique_id: 'clip', is_video: true, is_animated: false }],
+    })
+    bot.downloadSticker = async () => video
+    const { send, request } = await ownerDashboard(bot)
+    const preview = await request('/imports/telegram/preview', {
+      link: 'https://t.me/addstickers/color_cycle',
+    })
+    const receipt = await request('/imports/telegram/confirm', { id: preview.id })
+    expect(receipt.queued).toBe(0)
+    const [id] = receipt.stickerIds
+    expect(await request('/analysis/preview', scope(id))).toEqual({
+      stickerIds: [id],
+      estimatedMicros: analysisEstimate,
+    })
+    expect(send).not.toHaveBeenCalled()
+    await request(confirm, scope(id))
+    const [[jobId]] = send.mock.calls
+    const analyze = vi.fn(async (images: Buffer[]) => ({
+      inputTokens: 100,
+      outputTokens: 10,
+      value: {
+        text: '',
+        description: 'A square',
+        characters: [],
+        actions: [],
+        emotions: [],
+        intent: [],
+        tags: [],
+        motion: images.map(String).join(' to '),
+      },
+    }))
+    const embed = vi.fn(async () => ({
+      value: Array<number>(dimensions).fill(0.1),
+      inputTokens: 20,
+    }))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+    const decode = vi
+      .spyOn(ffmpeg, 'ffmpegFrames')
+      .mockResolvedValueOnce(frames.slice(0, 3))
+      .mockResolvedValue(frames)
+    try {
+      await deliver(jobId)
+      expect(decode).toHaveBeenCalledOnce()
+      expect(analyze).not.toHaveBeenCalled()
+      const charges = await orm(db).select().from(usageEvents).where(eq(usageEvents.job_id, jobId))
+      expect(charges).toEqual([])
+      await request('/jobs/retry', { id: jobId })
+      expect(send).toHaveBeenNthCalledWith(2, jobId)
+      await deliver(jobId)
+      await deliver(jobId)
+      expect(decode).toHaveBeenCalledTimes(2)
+      expect(decode.mock.calls[1].slice(0, 3)).toEqual([video, 'webm', [0, 1 / 3, 2 / 3, 1]])
+      expect(analyze).toHaveBeenCalledOnce()
+      expect(embed).toHaveBeenCalledOnce()
+      const history = () => request('/stickers/history', { id })
+      const [original] = await history()
+      expect(original.data.motion).toBe('red to green to blue to yellow')
+
+      const repeat = { ...scope(id), reanalyze: true, revisionIds: { [id]: original.id } }
+      await request(confirm, repeat)
+      const [reviewId] = send.mock.calls[2]
+      decode.mockResolvedValueOnce(frames.toReversed())
+      await deliver(reviewId)
+      expect(await history()).toEqual([original])
+      await acceptCandidate(request, id)
+      expect(send).toHaveBeenNthCalledWith(4, reviewId)
+      await deliver(reviewId)
+      expect(await history()).toMatchObject([
+        { active: true, data: { motion: 'yellow to blue to green to red' } },
+        { active: false, id: original.id },
+      ])
+      expect(analyze).toHaveBeenCalledTimes(2)
+      expect(embed).toHaveBeenCalledTimes(2)
+    } finally {
+      decode.mockRestore()
+    }
   })
 
   it('permits explicit retry after a send failure but holds uncertain provider charges', async () => {

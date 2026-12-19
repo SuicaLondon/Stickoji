@@ -14,7 +14,7 @@ export const en = {
     catalog:
       'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
     hostedAnalysis:
-      'Choose a sticker, set or collection to preview the cost. Online analysis covers static WebP stickers from Telegram.',
+      'Online analysis supports static WebP and WebM stickers from Telegram. Use the local dashboard for TGS.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
@@ -311,8 +311,9 @@ export const en = {
     repeatTitle: 'Reanalyze “{name}”?',
     repeatHint:
       'Only analyzed stickers without open jobs are included. Review each new version before publishing it to every collection. History and manual tags are kept.',
-    staticOnly: 'Only static WebP stickers from Telegram can be analyzed here.',
-    animation: 'Use the local dashboard to analyze animated stickers.',
+    supportedFormats: 'Only static WebP and WebM stickers from Telegram can be analyzed here.',
+    localTgs: 'Use the local dashboard to analyze TGS stickers.',
+    webmFrames: 'Sticko sends four frames per WebM sticker to OpenAI.',
     partialDelivery:
       'Some jobs may already be running. Open the analysis queue to retry failed jobs or resume stalled deliveries.',
     wholeSet:
@@ -355,7 +356,7 @@ export const en = {
       analysisOn:
         'Importing saves the set without starting analysis. You can review the cost after import.',
       hostedAnalysis:
-        'After import, you can review the cost for static WebP stickers. Analysis starts only when you confirm.',
+        'After import, you can review the cost for static WebP and WebM stickers. Analysis starts only when you confirm.',
       importOnly:
         'After import, choose a collection and add manual tags so people can find the stickers. This preview expires in 30 minutes.',
       confirm: 'Import {count} sticker|Import {count} stickers',

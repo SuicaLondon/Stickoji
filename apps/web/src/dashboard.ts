@@ -11,10 +11,7 @@ export const hostedStickerAnalysis =
 
 export function canAnalyzeSticker(sticker: Sticker | undefined) {
   if (!hostedDashboard) return true
-  return (
-    hostedStickerAnalysis &&
-    sticker?.telegramBacked === true &&
-    sticker.format === 'webp' &&
-    !sticker.moving
-  )
+  if (!hostedStickerAnalysis || !sticker?.telegramBacked) return false
+  if (sticker.format === 'webm') return sticker.moving
+  return sticker.format === 'webp' && !sticker.moving
 }

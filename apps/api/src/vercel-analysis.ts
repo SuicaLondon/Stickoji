@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 import { createAssets } from './catalog/sticker-assets.js'
+import { hostedFrames } from './catalog/hosted-frames.js'
 import { AssetUnavailable } from './contracts/asset-storage.js'
 import { createContextRepository } from './repositories/context-store.js'
 import { createJobRepository } from './repositories/job-store.js'
@@ -35,7 +36,7 @@ export function createHostedAnalysisWorker(
     repository,
     createContextRepository(db),
     provider,
-    createAssets(source).frames,
+    createAssets(source, hostedFrames).frames,
     dispatch,
   )
 

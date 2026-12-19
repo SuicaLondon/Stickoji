@@ -15,19 +15,25 @@ function hostedBuild(analysis: boolean) {
 }
 
 const still = sticker('s1', { format: 'webp', telegramBacked: true })
-const moving = sticker('s2', { format: 'webp', moving: true, telegramBacked: true })
+const tgs = sticker('s2', { format: 'tgs', moving: true, telegramBacked: true })
+const video = sticker('video', { format: 'webm', moving: true, telegramBacked: true })
 
 it('keeps hosted analysis off unless the production build opts in', async () => {
   hostedBuild(false)
   const { canAnalyzeSticker } = await import('../../dashboard')
   expect(canAnalyzeSticker(still)).toBe(false)
+  expect(canAnalyzeSticker(video)).toBe(false)
 })
 
-it('permits only static WebP stickers in the enabled hosted dashboard', async () => {
+it('permits only static WebP and moving WebM from Telegram in the enabled hosted dashboard', async () => {
   hostedBuild(true)
   const { canAnalyzeSticker } = await import('../../dashboard')
   expect(canAnalyzeSticker(still)).toBe(true)
-  expect(canAnalyzeSticker(moving)).toBe(false)
+  expect(canAnalyzeSticker(video)).toBe(true)
+  expect(canAnalyzeSticker({ ...video, telegramBacked: false })).toBe(false)
+  expect(canAnalyzeSticker({ ...video, moving: false })).toBe(false)
+  expect(canAnalyzeSticker({ ...still, moving: true })).toBe(false)
+  expect(canAnalyzeSticker(tgs)).toBe(false)
   expect(canAnalyzeSticker(sticker('png', { telegramBacked: true }))).toBe(false)
   expect(canAnalyzeSticker(sticker('legacy', { format: 'webp' }))).toBe(false)
   expect(canAnalyzeSticker({ ...still, telegramBacked: false })).toBe(false)
@@ -39,7 +45,8 @@ it('follows only active eligible jobs and never extends the deadline on refresh'
   const { pendingDeadlines } = await import('./hosted-progress')
   const jobs = [
     job('active'),
-    job('moving', { sticker_id: 's2' }),
+    job('tgs', { sticker_id: tgs.id }),
+    job('video', { sticker_id: video.id }),
     job('completed', { state: 'completed' }),
     job('review', { state: 'review' }),
     job('paused', { state: 'paused' }),
@@ -47,12 +54,13 @@ it('follows only active eligible jobs and never extends the deadline on refresh'
     job('held', { state: 'held' }),
   ]
   const now = Date.parse(jobs[0].created_at)
-  const first = pendingDeadlines(jobs, [still, moving], undefined, now)
-  expect([...first.keys()]).toEqual(['active'])
+  const items = [still, tgs, video]
+  const first = pendingDeadlines(jobs, items, undefined, now)
+  expect([...first.keys()]).toEqual(['active', 'video'])
   const deadline = first.get('active')!
   expect(deadline).toBeGreaterThan(now)
-  expect(pendingDeadlines(jobs, [still], first, deadline + 1)).toEqual(first)
-  expect(pendingDeadlines([], [still], first, deadline + 1).size).toBe(0)
+  expect(pendingDeadlines(jobs, items, first, deadline + 1)).toEqual(first)
+  expect(pendingDeadlines([], items, first, deadline + 1).size).toBe(0)
 })
 
 it('leaves stale jobs quiet but follows a later explicit retry or review decision', async () => {
@@ -141,6 +149,16 @@ it('keeps all analysis actions out of preview builds', async () => {
   expect(controls('sticker')).toBe('')
   expect(controls('set')).toBe('')
   expect(controls('collection')).toBe('')
+  expect(controls('set', [still, video])).toBe('')
+})
+
+it('offers separate confirmation for new and previously analyzed WebM stickers at every scope', async () => {
+  const controls = await hostedActions(true)
+  for (const scope of ['sticker', 'set', 'collection'] as const) {
+    expect(controls(scope, [video])).toContain('Start analysis')
+    expect(controls(scope, [video])).toContain('aria-haspopup="dialog"')
+    expect(controls(scope, [{ ...video, active_revision: 'v' }])).toContain('Reanalyze')
+  }
 })
 
 it('offers separate confirmation for new and previously analyzed stills in mixed batches', async () => {
@@ -149,31 +167,32 @@ it('offers separate confirmation for new and previously analyzed stills in mixed
   expect(controls('sticker')).toContain('aria-haspopup="dialog"')
   expect(controls('sticker', [done])).toContain('Reanalyze')
   for (const scope of ['set', 'collection'] as const) {
-    const both = controls(scope, [still, moving, done])
+    const both = controls(scope, [still, tgs, done])
     expect(both).toContain('Start analysis')
     expect(both).toContain('Reanalyze')
-    expect(controls(scope, [done, moving])).not.toContain('Start analysis')
-    expect(controls(scope, [still, { ...moving, active_revision: 'v' }])).not.toContain('Reanalyze')
-    expect(controls(scope, [moving])).toContain('Only static WebP stickers')
-    expect(controls(scope, [moving])).toContain('aria-disabled="true"')
-    expect(controls(scope, [moving])).not.toContain('aria-haspopup')
+    expect(controls(scope, [done, tgs])).not.toContain('Start analysis')
+    expect(controls(scope, [still, { ...tgs, active_revision: 'v' }])).not.toContain('Reanalyze')
+    expect(controls(scope, [tgs])).toContain('Only static WebP and WebM stickers')
+    expect(controls(scope, [tgs])).toContain('aria-disabled="true"')
+    expect(controls(scope, [tgs])).not.toContain('aria-haspopup')
   }
-  expect(controls('sticker', [moving])).toContain('animated stickers')
+  expect(controls('sticker', [tgs])).toContain('local dashboard to analyze TGS stickers')
 })
 
 it('explains why unsupported stickers cannot be analyzed in Traditional Chinese', async () => {
   const controls = await hostedActions(true, 'zh-TW')
   const { zhTW } = await import('../../locales/zh-TW')
-  expect(controls('sticker', [moving])).toContain(zhTW.analysisBatch.animation)
-  expect(controls('set', [sticker('legacy')])).toContain(zhTW.analysisBatch.staticOnly)
+  expect(controls('sticker', [tgs])).toContain(zhTW.analysisBatch.localTgs)
+  expect(controls('set', [sticker('legacy')])).toContain(zhTW.analysisBatch.supportedFormats)
 })
 
-it('counts the whole catalog but skips animations, legacy files and open jobs for online actions', async () => {
+it('counts the whole catalog but skips TGS, legacy files and open jobs for online actions', async () => {
   hostedBuild(true)
   const { countAnalysis } = await import('./analysis-counts')
   const items = [
     still,
-    moving,
+    video,
+    tgs,
     sticker('legacy'),
     { ...still, id: 'done', active_revision: 'v' },
     { ...still, id: 'pending', active_revision: 'v' },
@@ -187,11 +206,11 @@ it('counts the whole catalog but skips animations, legacy files and open jobs fo
     ]),
   )
   expect(counts).toMatchObject({
-    total: 6,
+    total: 7,
     analyzed: 2,
-    ready: 3,
+    ready: 4,
     failed: 1,
-    hosted: { supported: 4, ready: 1, analyzed: 1 },
+    hosted: { supported: 5, ready: 2, analyzed: 1 },
   })
 })
 
@@ -216,7 +235,9 @@ it('separates delivery recovery from ordinary retries and leaves held jobs alone
   expect(controls(stalled)).toContain('Resume delivery')
   expect(controls({ ...stalled, state: 'running' })).toContain('Check stalled job')
   expect(controls({ ...stalled, state: 'held' })).toBe('')
-  expect(controls(stalled, moving)).toBe('')
+  expect(controls(stalled, tgs)).toBe('')
+  expect(controls(stalled, video)).toContain('Resume delivery')
+  expect(controls(job('failed', { state: 'failed' }), video)).toContain('Retry')
   expect(controls(stalled, { ...still, telegramBacked: false })).toBe('')
   expect(controls(job('active'))).toBe('')
   expect(controls(job('failed', { state: 'failed' }))).toContain('Retry')

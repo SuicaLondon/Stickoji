@@ -54,7 +54,9 @@ export async function enqueue(client: PoolClient, stickerId: string, reanalyze =
 
 // Hosted workers can fetch the confirmed sticker from Telegram without local storage.
 export function hostedSticker(store: ReturnType<typeof orm>) {
-  return and(eq(stickers.format, 'webp'), eq(stickers.moving, false), hasTelegramFile(store))
+  const still = and(eq(stickers.format, 'webp'), eq(stickers.moving, false))
+  const video = and(eq(stickers.format, 'webm'), eq(stickers.moving, true))
+  return and(hasTelegramFile(store), or(still, video))
 }
 
 function hostedMedia(store: ReturnType<typeof orm>) {

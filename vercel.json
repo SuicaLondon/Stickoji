@@ -8,6 +8,7 @@
   "functions": {
     "api/analysis.mjs": {
       "maxDuration": 300,
+      "includeFiles": "apps/api/dist/ffmpeg",
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
