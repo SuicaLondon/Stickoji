@@ -9,10 +9,17 @@ export function portableFrames(ffmpegPath = 'ffmpeg'): AnimationDecoder {
     if (format !== 'tgs') return ffmpegFrames(bytes, format, positions, ffmpegPath)
     // inspectMedia has rejected remote resources. Pass only a bounded animation to the worker.
     const json = gunzipSync(bytes, { maxOutputLength: 4 * 1024 * 1024 }).toString()
-    const worker = new Worker(new URL('./tgs-worker.ts', import.meta.url), {
+    // The production worker runs compiled JavaScript. Local tests run the source directly.
+    let entry = new URL('./tgs-worker.js', import.meta.url)
+    const execArgv: string[] = []
+    if (import.meta.url.endsWith('.ts')) {
+      entry = new URL('./tgs-worker.ts', import.meta.url)
+      execArgv.push('--experimental-strip-types')
+    }
+    const worker = new Worker(entry, {
       workerData: { json, positions },
       resourceLimits: { maxOldGenerationSizeMb: 96 },
-      execArgv: ['--experimental-strip-types'],
+      execArgv,
       env: {},
     })
     const timeout = setTimeout(() => void worker.terminate(), 15000)

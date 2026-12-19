@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib'
 import sharp from 'sharp'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createAssets } from './assets.ts'
+import { hostedFrames } from './hosted-frames.js'
 import { portableFrames } from './portable-frames.js'
 import { createAssets as createStickerAssets } from './sticker-assets.js'
 
@@ -128,6 +129,13 @@ it('isolates TGS decoding, samples from its in-point and bounds output dimension
   expect([...pixel]).toEqual([255, 0, 0, 255])
   const long = await portable.stage(gzipSync(JSON.stringify({ ...animation, op: 193 })))
   await expect(portable.frames(long.digest)).rejects.toThrow('Unexpected animation length')
+})
+
+it('rejects fully transparent TGS samples before hosted inference', async () => {
+  const hosted = createStickerAssets(directory, hostedFrames)
+  const empty = { layers: [], fr: 30, ip: 0, op: 6, w: 32, h: 32 }
+  const { digest } = await hosted.stage(gzipSync(JSON.stringify(empty)))
+  await expect(hosted.frames(digest)).rejects.toThrow('No visible TGS frames')
 })
 
 it('rejects unverified content before calling a decoder', async () => {

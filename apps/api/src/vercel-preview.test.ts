@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import type { Pool } from 'pg'
 import sharp from 'sharp'
 import { eq, inArray } from 'drizzle-orm'
@@ -525,13 +526,14 @@ describe('hosted analysis', () => {
 
   it('restricts single-sticker requests to supported formats with a Telegram file', async () => {
     const store = orm(db)
-    const [legacy, moving, localVideo, mislabeled] = await store
+    const [legacy, moving, localVideo, mislabeled, localAnimation] = await store
       .insert(stickers)
       .values([
         { digest: 'd'.repeat(64), format: 'webp', moving: false },
         { digest: 'e'.repeat(64), format: 'webp', moving: true },
         { digest: 'a1'.repeat(32), format: 'webm', moving: true },
         { digest: 'a2'.repeat(32), format: 'webm', moving: false },
+        { digest: 'a3'.repeat(32), format: 'tgs', moving: true },
       ])
       .returning()
     await store
@@ -565,6 +567,7 @@ describe('hosted analysis', () => {
       request,
       scope(moving.id),
       scope(localVideo.id),
+      scope(localAnimation.id),
       scope(mislabeled.id),
       { ...request, type: 'set' },
       { ...request, type: 'collection' },
@@ -604,7 +607,7 @@ describe('hosted analysis', () => {
       )
     const ids = members.map(({ id }) => id)
     await store.insert(setStickers).values(ids.map((id) => ({ set_id: set.id, sticker_id: id })))
-    return { setId: set.id, ids, eligible: ids.slice(0, 5).sort() }
+    return { setId: set.id, ids, eligible: ids.slice(0, -1).sort() }
   }
 
   async function ownerDashboard(bot = simulatedTelegram()) {
@@ -619,7 +622,7 @@ describe('hosted analysis', () => {
     return { send, post, cookie, request }
   }
 
-  it('queues stills and videos only once across overlapping sets and collections', async () => {
+  it('queues WebP, WebM and TGS only once across overlapping sets and collections', async () => {
     const { send, post, cookie, request } = await ownerDashboard()
     const { setId, ids, eligible } = await mixedSet('Mixed media')
     const set = { type: 'set', id: setId }
@@ -652,9 +655,9 @@ describe('hosted analysis', () => {
       stickerId: removed,
       mode: 'exclude',
     })
-    expect(await request(confirm, selection)).toEqual({ stickerIds: remaining, queued: 3 })
+    expect(await request(confirm, selection)).toEqual({ stickerIds: remaining, queued: 4 })
     expect(await request(confirm, selection)).toEqual({ stickerIds: [], queued: 0 })
-    expect(send).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenCalledTimes(4)
     expect(await request('/analysis/preview', other)).toEqual({
       stickerIds: [removed, omitted],
       estimatedMicros: 2 * analysisEstimate,
@@ -785,6 +788,77 @@ describe('hosted analysis', () => {
     expect(analyze).toHaveBeenCalledTimes(2)
     expect(embed).toHaveBeenCalledTimes(2)
   })
+
+  it.each([1, 4])(
+    'publishes a TGS once after sampling %i frame(s) on confirmation',
+    async (count) => {
+      const bot = simulatedTelegram()
+      const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00'].slice(0, count)
+      const layers = colors.map((sc, i) => ({
+        ty: 1,
+        ind: i + 1,
+        ip: i + 3,
+        op: i + 4,
+        sw: 16,
+        sh: 32,
+        sc,
+        ks: {},
+      }))
+      const bytes = gzipSync(JSON.stringify({ layers, fr: 30, ip: 3, op: count + 3, w: 32, h: 32 }))
+      bot.getStickerSet = async (name) => ({
+        name,
+        title: 'Color animation',
+        sticker_type: 'regular',
+        stickers: [{ file_id: name, file_unique_id: name, is_video: false, is_animated: true }],
+      })
+      bot.downloadSticker = async () => bytes
+      const { send, request } = await ownerDashboard(bot)
+      const preview = await request('/imports/telegram/preview', {
+        link: 'https://t.me/addstickers/color_animation_' + count,
+      })
+      const receipt = await request('/imports/telegram/confirm', { id: preview.id })
+      expect(receipt.queued).toBe(0)
+      const [id] = receipt.stickerIds
+      expect(await request('/analysis/preview', scope(id))).toEqual({
+        stickerIds: [id],
+        estimatedMicros: analysisEstimate,
+      })
+      expect(send).not.toHaveBeenCalled()
+      await request(confirm, scope(id))
+      const [[jobId]] = send.mock.calls
+      const analyze = vi.fn(async (images: Buffer[]) => ({
+        inputTokens: images.length * 25,
+        outputTokens: 10,
+        value: {
+          text: '',
+          description: 'A colorful rectangle',
+          characters: [],
+          actions: [],
+          emotions: [],
+          intent: [],
+          tags: [],
+          motion: null,
+        },
+      }))
+      const embed = vi.fn(async () => ({
+        value: Array<number>(dimensions).fill(0.1),
+        inputTokens: 20,
+      }))
+      const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+      await deliver(jobId)
+      await deliver(jobId)
+      expect(analyze).toHaveBeenCalledOnce()
+      const [[images]] = analyze.mock.calls
+      expect(images).toHaveLength(count)
+      for (const [i, frame] of images.entries()) {
+        const pixels = await sharp(frame).raw().toBuffer()
+        expect(pixels.toString('hex', 0, 4)).toBe(colors[i].slice(1) + 'ff')
+        expect(pixels[32 * 4 - 1]).toBe(0)
+      }
+      expect(embed).toHaveBeenCalledOnce()
+      expect(await request('/stickers/history', { id })).toHaveLength(1)
+    },
+  )
 
   it('requires four WebM frames before billing and reviews motion changes before publication', async () => {
     // The simulated decoder accepts a minimal WebM header and returns ordered colors.

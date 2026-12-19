@@ -16,6 +16,8 @@ function hostedBuild(analysis: boolean) {
 
 const still = sticker('s1', { format: 'webp', telegramBacked: true })
 const tgs = sticker('s2', { format: 'tgs', moving: true, telegramBacked: true })
+const singleFrame = sticker('single-frame', { format: 'tgs', moving: false, telegramBacked: true })
+const localTgs = { ...tgs, id: 'local', telegramBacked: false }
 const video = sticker('video', { format: 'webm', moving: true, telegramBacked: true })
 
 it('keeps hosted analysis off unless the production build opts in', async () => {
@@ -23,9 +25,10 @@ it('keeps hosted analysis off unless the production build opts in', async () => 
   const { canAnalyzeSticker } = await import('../../dashboard')
   expect(canAnalyzeSticker(still)).toBe(false)
   expect(canAnalyzeSticker(video)).toBe(false)
+  expect(canAnalyzeSticker(tgs)).toBe(false)
 })
 
-it('permits only static WebP and moving WebM from Telegram in the enabled hosted dashboard', async () => {
+it('permits Telegram static WebP, moving WebM and still or animated TGS in production', async () => {
   hostedBuild(true)
   const { canAnalyzeSticker } = await import('../../dashboard')
   expect(canAnalyzeSticker(still)).toBe(true)
@@ -33,7 +36,9 @@ it('permits only static WebP and moving WebM from Telegram in the enabled hosted
   expect(canAnalyzeSticker({ ...video, telegramBacked: false })).toBe(false)
   expect(canAnalyzeSticker({ ...video, moving: false })).toBe(false)
   expect(canAnalyzeSticker({ ...still, moving: true })).toBe(false)
-  expect(canAnalyzeSticker(tgs)).toBe(false)
+  expect(canAnalyzeSticker(tgs)).toBe(true)
+  expect(canAnalyzeSticker(singleFrame)).toBe(true)
+  expect(canAnalyzeSticker(localTgs)).toBe(false)
   expect(canAnalyzeSticker(sticker('png', { telegramBacked: true }))).toBe(false)
   expect(canAnalyzeSticker(sticker('legacy', { format: 'webp' }))).toBe(false)
   expect(canAnalyzeSticker({ ...still, telegramBacked: false })).toBe(false)
@@ -46,6 +51,7 @@ it('follows only active eligible jobs and never extends the deadline on refresh'
   const jobs = [
     job('active'),
     job('tgs', { sticker_id: tgs.id }),
+    job('local', { sticker_id: localTgs.id }),
     job('video', { sticker_id: video.id }),
     job('completed', { state: 'completed' }),
     job('review', { state: 'review' }),
@@ -54,9 +60,9 @@ it('follows only active eligible jobs and never extends the deadline on refresh'
     job('held', { state: 'held' }),
   ]
   const now = Date.parse(jobs[0].created_at)
-  const items = [still, tgs, video]
+  const items = [still, tgs, localTgs, video]
   const first = pendingDeadlines(jobs, items, undefined, now)
-  expect([...first.keys()]).toEqual(['active', 'video'])
+  expect([...first.keys()]).toEqual(['active', 'tgs', 'video'])
   const deadline = first.get('active')!
   expect(deadline).toBeGreaterThan(now)
   expect(pendingDeadlines(jobs, items, first, deadline + 1)).toEqual(first)
@@ -149,15 +155,19 @@ it('keeps all analysis actions out of preview builds', async () => {
   expect(controls('sticker')).toBe('')
   expect(controls('set')).toBe('')
   expect(controls('collection')).toBe('')
-  expect(controls('set', [still, video])).toBe('')
+  expect(controls('set', [still, video, tgs])).toBe('')
 })
 
-it('offers separate confirmation for new and previously analyzed WebM stickers at every scope', async () => {
+it('offers separate confirmation for new and previously analyzed WebM and TGS stickers at every scope', async () => {
   const controls = await hostedActions(true)
   for (const scope of ['sticker', 'set', 'collection'] as const) {
-    expect(controls(scope, [video])).toContain('Start analysis')
-    expect(controls(scope, [video])).toContain('aria-haspopup="dialog"')
-    expect(controls(scope, [{ ...video, active_revision: 'v' }])).toContain('Reanalyze')
+    for (const item of [video, tgs, singleFrame]) {
+      const start = controls(scope, [item])
+      expect(start).toContain('Start analysis')
+      expect(start).toContain('aria-haspopup="dialog"')
+      expect(start).not.toContain('aria-disabled="true"')
+      expect(controls(scope, [{ ...item, active_revision: 'v' }])).toContain('Reanalyze')
+    }
   }
 })
 
@@ -170,23 +180,67 @@ it('offers separate confirmation for new and previously analyzed stills in mixed
     const both = controls(scope, [still, tgs, done])
     expect(both).toContain('Start analysis')
     expect(both).toContain('Reanalyze')
-    expect(controls(scope, [done, tgs])).not.toContain('Start analysis')
-    expect(controls(scope, [still, { ...tgs, active_revision: 'v' }])).not.toContain('Reanalyze')
-    expect(controls(scope, [tgs])).toContain('Only static WebP and WebM stickers')
-    expect(controls(scope, [tgs])).toContain('aria-disabled="true"')
-    expect(controls(scope, [tgs])).not.toContain('aria-haspopup')
+    expect(controls(scope, [done, localTgs])).not.toContain('Start analysis')
+    expect(controls(scope, [still, { ...localTgs, active_revision: 'v' }])).not.toContain(
+      'Reanalyze',
+    )
+    expect(controls(scope, [localTgs])).toContain('Online analysis requires Telegram stickers')
+    expect(controls(scope, [localTgs])).toContain('aria-disabled="true"')
+    expect(controls(scope, [localTgs])).not.toContain('aria-haspopup')
   }
-  expect(controls('sticker', [tgs])).toContain('local dashboard to analyze TGS stickers')
+  expect(controls('sticker', [localTgs])).toContain('no linked Telegram file')
 })
 
 it('explains why unsupported stickers cannot be analyzed in Traditional Chinese', async () => {
   const controls = await hostedActions(true, 'zh-TW')
   const { zhTW } = await import('../../locales/zh-TW')
-  expect(controls('sticker', [tgs])).toContain(zhTW.analysisBatch.localTgs)
+  expect(controls('sticker', [localTgs])).toContain(zhTW.analysisBatch.missingTelegramFile)
+  expect(controls('set', [tgs])).not.toContain(zhTW.analysisBatch.supportedFormats)
   expect(controls('set', [sticker('legacy')])).toContain(zhTW.analysisBatch.supportedFormats)
 })
 
-it('counts the whole catalog but skips TGS, legacy files and open jobs for online actions', async () => {
+it('shows cost and sampling details without an unsupported-format warning on eligible previews', async () => {
+  hostedBuild(true)
+  vi.stubGlobal('navigator', { languages: ['en'] })
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  const { keys } = await import('../../api/query-keys')
+  const { I18nProvider } = await import('../../components/shell/i18n-provider')
+  const { AnalysisDialog } = await import('../../components/queue/analysis-dialog')
+  const { en } = await import('../../locales/en')
+  const client = new QueryClient()
+  const m = en.analysisBatch
+  for (const [type, moving, detail] of [
+    ['sticker', true, m.animationFrames],
+    ['sticker', false, m.stillFrame],
+    ['set', undefined, m.batchFrames],
+    ['collection', undefined, m.batchFrames],
+  ] as const) {
+    const scope = { type, id: 'selection' }
+    client.setQueryData([...keys.analysisPreview, scope], {
+      stickerIds: [tgs.id],
+      estimatedMicros: 5000,
+    })
+    const dialog = createElement(AnalysisDialog, {
+      scope,
+      name: 'selection',
+      moving,
+      onQueued: vi.fn(),
+      onClose: vi.fn(),
+    })
+    const content = createElement(I18nProvider, { children: dialog })
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, content))
+    expect(html).toContain(
+      '1 sticker will join the analysis queue. Estimated cost up to $0.005000.',
+    )
+    expect(html).toContain(detail)
+    expect(html).toContain(m.confirm)
+    expect(html).not.toContain(m.supportedFormats)
+  }
+})
+
+it('counts TGS in online selections but skips legacy files and open jobs', async () => {
   hostedBuild(true)
   const { countAnalysis } = await import('./analysis-counts')
   const items = [
@@ -210,7 +264,7 @@ it('counts the whole catalog but skips TGS, legacy files and open jobs for onlin
     analyzed: 2,
     ready: 4,
     failed: 1,
-    hosted: { supported: 5, ready: 2, analyzed: 1 },
+    hosted: { supported: 6, ready: 3, analyzed: 1 },
   })
 })
 
@@ -235,7 +289,9 @@ it('separates delivery recovery from ordinary retries and leaves held jobs alone
   expect(controls(stalled)).toContain('Resume delivery')
   expect(controls({ ...stalled, state: 'running' })).toContain('Check stalled job')
   expect(controls({ ...stalled, state: 'held' })).toBe('')
-  expect(controls(stalled, tgs)).toBe('')
+  expect(controls(stalled, localTgs)).toBe('')
+  expect(controls(stalled, tgs)).toContain('Resume delivery')
+  expect(controls(job('failed', { state: 'failed' }), tgs)).toContain('Retry')
   expect(controls(stalled, video)).toContain('Resume delivery')
   expect(controls(job('failed', { state: 'failed' }), video)).toContain('Retry')
   expect(controls(stalled, { ...still, telegramBacked: false })).toBe('')

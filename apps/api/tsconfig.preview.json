@@ -4,7 +4,7 @@
     "rootDir": "..",
     "outDir": "dist",
     "noEmit": false,
-    "allowImportingTsExtensions": false
+    "rewriteRelativeImportExtensions": true
   },
-  "include": ["src/vercel.ts", "src/vercel-analysis.ts"]
+  "include": ["src/vercel.ts", "src/vercel-analysis.ts", "src/catalog/tgs-worker.ts"]
 }

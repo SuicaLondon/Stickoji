@@ -14,7 +14,7 @@ export const en = {
     catalog:
       'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
     hostedAnalysis:
-      'Online analysis supports static WebP and WebM stickers from Telegram. Use the local dashboard for TGS.',
+      'Online analysis supports static WebP stickers, WebM videos and TGS stickers from Telegram.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
@@ -311,9 +311,14 @@ export const en = {
     repeatTitle: 'Reanalyze “{name}”?',
     repeatHint:
       'Only analyzed stickers without open jobs are included. Review each new version before publishing it to every collection. History and manual tags are kept.',
-    supportedFormats: 'Only static WebP and WebM stickers from Telegram can be analyzed here.',
-    localTgs: 'Use the local dashboard to analyze TGS stickers.',
-    webmFrames: 'Sticko sends four frames per WebM sticker to OpenAI.',
+    supportedFormats:
+      'Online analysis requires Telegram stickers in static WebP, WebM or TGS format.',
+    missingTelegramFile:
+      'This sticker has no linked Telegram file. Analyze it on the local dashboard.',
+    stillFrame: 'Sticko sends one image of this sticker to OpenAI.',
+    animationFrames: 'Sticko sends four frames from this animation to OpenAI.',
+    batchFrames:
+      'Sticko sends OpenAI one image per still sticker and four frames per animated sticker.',
     partialDelivery:
       'Some jobs may already be running. Open the analysis queue to retry failed jobs or resume stalled deliveries.',
     wholeSet:
@@ -323,7 +328,7 @@ export const en = {
     confirm: 'Queue analysis',
     estimate:
       '{count} sticker will join the analysis queue. Estimated cost up to {cost}.|{count} stickers will join the analysis queue. Estimated cost up to {cost}.',
-    skipped: 'Only stickers without an analysis or an open job are included.',
+    skipped: 'Sticko skips stickers that already have an analysis or an open job.',
     nothingReady: 'No stickers are eligible for this action.',
     queued: 'Analysis queued.|{count} analyses queued.',
     noneQueued: 'No new analyses were queued.',
@@ -356,7 +361,7 @@ export const en = {
       analysisOn:
         'Importing saves the set without starting analysis. You can review the cost after import.',
       hostedAnalysis:
-        'After import, you can review the cost for static WebP and WebM stickers. Analysis starts only when you confirm.',
+        'After import, review the estimated cost for WebP, WebM and TGS stickers. Analysis starts when you confirm.',
       importOnly:
         'After import, choose a collection and add manual tags so people can find the stickers. This preview expires in 30 minutes.',
       confirm: 'Import {count} sticker|Import {count} stickers',
