@@ -6,6 +6,7 @@ export const keys = {
   openAIKeys: ['openai-keys'],
   audit: ['audit'],
   stickers: ['stickers'],
+  artwork: ['artwork'],
   sets: ['sets'],
   collections: ['collections'],
   jobs: ['jobs'],

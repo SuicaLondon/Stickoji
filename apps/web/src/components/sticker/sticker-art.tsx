@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { ImageOff } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { assetUrl, framePreviewUrl, stickerMediaEnabled } from '../../api/client'
+import { artworkQuery } from '../../api/artwork'
+import { assetUrl, framePreviewUrl, readOnlyPreview, stickerMediaEnabled } from '../../api/client'
 import type { Artwork } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
@@ -35,6 +37,31 @@ function MissingArt({ label, fallbackText }: Pick<Props, 'label' | 'fallbackText
   return <ImageOff className="size-1/3 text-faint" aria-label={label || undefined} />
 }
 
+function HostedImage({ art, label, fallbackText }: Props) {
+  const { data, isError } = useQuery(artworkQuery(art.digest))
+  const [failed, setFailed] = useState(false)
+  const attach = useCallback(
+    (image: HTMLImageElement | null) => {
+      if (!image || !data) return
+      const url = URL.createObjectURL(data)
+      image.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [data],
+  )
+  if (isError || failed) return <MissingArt label={label} fallbackText={fallbackText} />
+  if (!data) return null
+  return (
+    <img
+      ref={attach}
+      className="size-full object-contain"
+      alt={label}
+      onError={() => setFailed(true)}
+      decoding="async"
+    />
+  )
+}
+
 function DeferredArt({ art, animate = false, label, fallbackText, className }: Props) {
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   const [failed, setFailed] = useState(false)
@@ -43,11 +70,18 @@ function DeferredArt({ art, animate = false, label, fallbackText, className }: P
   const observe = useCallback((slot: HTMLSpanElement | null) => {
     if (!slot) return
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) setVisible(true)
+      setVisible(entry.isIntersecting)
     })
     observer.observe(slot)
     return () => observer.disconnect()
   }, [])
+  // Keep observing hosted stills so scrolling away drops queued downloads.
+  if (readOnlyPreview && !art.moving && art.format === 'webp')
+    return (
+      <span ref={observe} className={cn('flex size-full items-center justify-center', className)}>
+        {visible && <HostedImage art={art} label={label} fallbackText={fallbackText} />}
+      </span>
+    )
   const box = cn('size-full object-contain', className)
   if (!visible) return <span ref={observe} className={box} aria-hidden />
   if (failed) return <MissingArt label={label} fallbackText={fallbackText} />
