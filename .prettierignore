@@ -1,0 +1,4 @@
+apps/web/src/types/openapi.ts
+apps/web/test-results
+apps/web/playwright-report
+apps/web/.impeccable

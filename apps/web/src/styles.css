@@ -1,0 +1,211 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/fredoka/wght.css';
+@import '@fontsource-variable/nunito/wght.css';
+
+/*
+ * Sticko dashboard theme: a sticker album. Cream album pages, warm white page panels, sand
+ * slots where stickers float, warm brown ink, and a tomato album cover for the navigation spine
+ * and the one primary action per screen. The four sticker colors belong to the four search
+ * modes only. State colors carry meaning, never decoration. Every class in the dashboard comes
+ * from this theme or Tailwind's built-in scale. Fonts are self-hosted from npm packages.
+ */
+@theme {
+  --font-sans:
+    'Nunito Variable', ui-rounded, system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC',
+    'Microsoft JhengHei', 'Hiragino Sans', sans-serif;
+  --font-display:
+    'Fredoka Variable', ui-rounded, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-canvas: #fbf3e4;
+  --color-paper: #fffdf8;
+  --color-sunken: #f4e8d3;
+  --color-ink: #2b1d14;
+  --color-ink-hover: #4a3527;
+  --color-muted: #6a5444;
+  --color-faint: #7a6352;
+  --color-line: #efe1c9;
+  --color-line-strong: #dcc5a3;
+  /* The album cover: navigation spine, selection and the primary action. */
+  --color-cover: #b83a25;
+  --color-cover-hover: #9e301d;
+  --color-cover-deep: #8e2a19;
+  --color-cover-soft: #fbe1d6;
+  --color-on-cover: #ffe6dc;
+  --color-ok: #2a6f37;
+  --color-ok-soft: #e4f1df;
+  --color-warn: #8a5300;
+  --color-warn-soft: #fcecc8;
+  --color-danger: #b42318;
+  --color-danger-soft: #fbe3dc;
+  --color-info: #2a5f8f;
+  --color-info-soft: #e2edf5;
+  /* Sticker colors, one per search mode. The -ink variants pass AA as text on every surface. */
+  --color-teal: #14a394;
+  --color-teal-ink: #0b7268;
+  --color-berry: #e0457b;
+  --color-berry-ink: #b02a5c;
+  --color-sun: #f2b61f;
+  --color-sun-ink: #7a5800;
+  --color-grape: #8a5ad6;
+  --color-grape-ink: #6a3fbf;
+
+  --text-display: 1.75rem;
+  --text-display--line-height: 1.15;
+  --text-display--font-weight: 600;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.25;
+  --text-heading--font-weight: 600;
+  --text-title: 1rem;
+  --text-title--line-height: 1.35;
+  --text-title--font-weight: 700;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.5;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.45;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.4;
+  --text-label--font-weight: 700;
+  --text-data: 0.75rem;
+  --text-data--line-height: 1.4;
+
+  --radius-control: 0.75rem;
+  --radius-slot: 1rem;
+  --radius-panel: 1.5rem;
+  --shadow-page: 0 1px 2px rgb(90 52 24 / 0.06), 0 8px 24px rgb(90 52 24 / 0.08);
+  --shadow-float: 0 4px 10px rgb(90 52 24 / 0.12), 0 18px 40px rgb(90 52 24 / 0.18);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-indeterminate: indeterminate 1.6s var(--ease-out-quart) infinite;
+
+  @keyframes shimmer {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  /* A third-width bar sweeping across its track: work under way with no known size. */
+  @keyframes indeterminate {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 300% 0;
+    }
+  }
+}
+
+/*
+ * The signature move: artwork floats above its slot, its shadow cast from its own alpha edge.
+ * Parents with the `group` class lift it on hover; a pressed tile or a `data-lifted` parent
+ * lifts it further.
+ */
+@utility sticker-float {
+  filter: drop-shadow(0 2px 2px rgb(90 52 24 / 0.16)) drop-shadow(0 6px 8px rgb(90 52 24 / 0.12));
+  transition:
+    translate 200ms var(--ease-out-quart),
+    filter 200ms var(--ease-out-quart);
+  :where(.group):hover &,
+  :where(.group):focus-visible & {
+    translate: 0 -3px;
+    filter: drop-shadow(0 4px 3px rgb(90 52 24 / 0.18))
+      drop-shadow(0 12px 14px rgb(90 52 24 / 0.16));
+  }
+  :is([data-lifted], [aria-pressed='true']) & {
+    translate: 0 -5px;
+    filter: drop-shadow(0 5px 4px rgb(90 52 24 / 0.2)) drop-shadow(0 16px 18px rgb(90 52 24 / 0.2));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    translate: none !important;
+  }
+}
+
+/* A sunken album slot: sand ground with a soft inner shadow at its top edge. */
+@utility slot {
+  background-color: var(--color-sunken);
+  box-shadow: inset 0 2px 4px rgb(90 52 24 / 0.08);
+}
+
+/*
+ * State variants: styles follow the state the markup already declares, so components set
+ * aria-current or data-dropping instead of switching class lists.
+ */
+@custom-variant current (&:is([aria-current='page'], [aria-current='true']));
+@custom-variant dropping (&[data-dropping='true']);
+@custom-variant linked (&[data-linked='true']);
+
+/* Library and result grids: as many slots as fit, at least 8.5rem wide. */
+@utility grid-cols-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
+/* The stickers of a set on a collection's page and in the sticker picker: smaller slots. */
+@utility grid-cols-results {
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+}
+
+/*
+ * Collection covers on their shelf: at least 14rem wide, and always two across on a phone, where
+ * the 1rem gap takes half its width from each.
+ */
+@utility grid-cols-shelf {
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 50% - 0.5rem), 1fr));
+}
+
+/* Library workspace on wide screens: the grid beside a 26rem inspector page. */
+@utility grid-cols-inspector {
+  grid-template-columns: minmax(0, 1fr) 26rem;
+}
+
+/* Search comparison: four equal panels that may shrink below their content width. */
+@utility grid-cols-panels {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Shell: the album spine beside the page. */
+@utility grid-cols-shell {
+  grid-template-columns: 15rem minmax(0, 1fr);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-variant-numeric: tabular-nums;
+    caret-color: var(--color-cover);
+  }
+  ::selection {
+    background: var(--color-cover-soft);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-cover-deep);
+    outline-offset: 2px;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-cover);
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+  a {
+    text-underline-offset: 0.2em;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+}

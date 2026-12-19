@@ -1,0 +1,442 @@
+import { createReviewService } from '../services/reviews.js'
+import { createReviewRepository } from '../repositories/review-store.js'
+import { testDatabase } from '../testing/test-db.js'
+import type { Pool } from 'pg'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { failure, success, type Result } from '../contracts/result.js'
+import { createJobRepository } from '../repositories/job-store.js'
+import { createAnalysisBatchRepository } from '../repositories/analysis-batch-store.js'
+import { createAuditRepository } from '../repositories/audit-store.js'
+import { createContextRepository } from '../repositories/context-store.js'
+import { createLibraryRepository } from '../repositories/library-store.js'
+import { createUsageRepository } from '../repositories/usage-store.js'
+import { createJobService, type AnalysisProvider } from '../services/jobs.js'
+import { analysisEstimate, createUsageService } from '../services/usage.js'
+import { jobSchema, revisionSchema, usageSchema } from '../http/schemas.js'
+
+let db: Pool
+let queue: ReturnType<typeof createJobService>
+let ledger: ReturnType<typeof createUsageService>
+let history: ReturnType<typeof createLibraryRepository>['history']
+beforeAll(async () => {
+  db = await testDatabase()
+  queue = workerService(provider(), frames)
+  ledger = createUsageService(createUsageRepository(db))
+  history = createLibraryRepository(db).history
+})
+afterAll(async () => {
+  await db.end()
+})
+beforeEach(async () => {
+  await db.query('TRUNCATE stickers CASCADE')
+  await db.query('TRUNCATE usage_events')
+  await ledger.configure({ budget: 1000000, toolLimit: 5 })
+})
+
+async function sticker() {
+  return (
+    await db.query<{ id: string }>(
+      `INSERT INTO stickers (digest,format,moving,manual_tags) VALUES (gen_random_uuid()::text,'png',false,ARRAY['custom']) RETURNING id`,
+    )
+  ).rows[0].id
+}
+const data = {
+  description: 'Waving',
+  text: 'Hello!',
+  characters: ['cat'],
+  actions: ['wave'],
+  emotions: [],
+  intent: ['greeting'],
+  tags: ['hello'],
+  keywords: { en: ['wave'], 'zh-TW': ['揮手'], 'zh-CN': ['挥手'], ja: ['手を振る'] },
+  motion: null,
+}
+const frames = async () => [Buffer.from('image')]
+function provider() {
+  return {
+    analyze: vi.fn(async () => ({ value: data, inputTokens: 100, outputTokens: 40 })),
+    embed: vi.fn(async () => ({ value: Array(256).fill(0.1), inputTokens: 50 })),
+  }
+}
+function workerService(ai: AnalysisProvider, read: (digest: string) => Promise<Buffer[]>) {
+  return createJobService(createJobRepository(db), createContextRepository(db), ai, read)
+}
+
+function runNext(ai: AnalysisProvider, read: (digest: string) => Promise<Buffer[]>) {
+  return workerService(ai, read).runNext()
+}
+
+function valueOf<T>(result: Result<T>): T {
+  if (!result.ok) throw new Error('Expected a successful result: ' + result.reason)
+  return result.value
+}
+
+const json = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+test('traces each batch sticker and review without copying the proposal or edits', async () => {
+  const id = await sticker()
+  const outside = await sticker()
+  const audit = createAuditRepository(db)
+  const batch = createAnalysisBatchRepository(db)
+  const scope = { type: 'sticker' as const, id, stickerIds: [id, id, outside] }
+  const [{ jobId }] = await batch.confirm(scope)
+  const { items } = await audit.list({ limit: 2 })
+  const batchId = items[0].changes.batchId
+  expect(batchId).toEqual(expect.any(String))
+  expect(items).toMatchObject([
+    {
+      action: 'analysis.request',
+      targetId: outside,
+      outcome: 'skipped',
+      changes: { batchId, jobId: null },
+    },
+    {
+      action: 'analysis.request',
+      targetId: id,
+      outcome: 'success',
+      changes: { batchId, jobId },
+    },
+  ])
+  expect(await batch.confirm(scope)).toEqual([])
+  await queue.runNext()
+  await queue.runNext()
+  const baseRevisionId = (await history(id))[0].id
+  const reviews = createReviewService(createReviewRepository(db))
+  const target = { stickerId: id, baseRevisionId }
+  const { id: reviewId } = valueOf(
+    await reviews.submit({ ...target, edits: { text: 'Private edit' } }),
+  )
+  valueOf(
+    await reviews.submit({
+      ...target,
+      reviewId,
+      action: 'merge',
+      fromCandidate: ['text'],
+      edits: { description: 'Manual change' },
+    }),
+  )
+  const events = (await audit.list({ targetId: id, limit: 10 })).items
+  expect(events).toMatchObject([
+    {
+      action: 'review.merge',
+      changes: { reviewId, baseRevisionId, fromCandidate: ['text'], editedFields: ['description'] },
+    },
+    { action: 'review.edit', changes: { reviewId, baseRevisionId, editedFields: ['text'] } },
+    { action: 'analysis.request', outcome: 'skipped' },
+    { action: 'analysis.request', outcome: 'success' },
+  ])
+  expect(JSON.stringify(events)).not.toMatch(/Private edit|Manual change|Waving/)
+})
+
+test('publishes only complete revisions and reuses the saved draft on embedding retry', async () => {
+  const id = await sticker()
+  const ai = provider()
+  ai.analyze.mockResolvedValueOnce({
+    value: { ...data, description: 'A cat waving' },
+    inputTokens: 100,
+    outputTokens: 40,
+  })
+  const first = valueOf(await queue.enqueue(id))
+  expect(await queue.enqueue(id)).toEqual(failure('conflict'))
+  await runNext(ai, frames)
+  expect(await history(id)).toEqual([])
+  await runNext(ai, frames)
+  expect(await queue.enqueue(id)).toEqual(failure('conflict'))
+  expect(await queue.retry(first.id)).toEqual(failure('conflict'))
+  const second = valueOf(await queue.enqueue(id, true))
+  await runNext(ai, frames)
+  expect(await runNext(ai, frames)).toBe(false)
+  const reviews = createReviewService(createReviewRepository(db))
+  valueOf(
+    await reviews.submit({
+      stickerId: id,
+      reviewId: second.id,
+      baseRevisionId: (await history(id))[0].id,
+      action: 'accept',
+    }),
+  )
+  ai.embed.mockResolvedValueOnce({ value: [0], inputTokens: 50 })
+  await runNext(ai, frames)
+  expect((await history(id)).map((r) => r.active)).toEqual([true])
+  expect(valueOf(await queue.retry(second.id))).toMatchObject({ stage: 'embedding' })
+  await runNext(ai, frames)
+  const revisions = revisionSchema.array().parse(json(await history(id)))
+  expect(revisions.map((r) => r.active)).toEqual([true, false])
+  expect(revisions[0].data).toEqual(data)
+  expect(revisions[0].prompt_version).toBe('10')
+  expect(ai.embed).toHaveBeenLastCalledWith(JSON.stringify({ ...data, keywords: undefined }))
+  expect(ai.analyze).toHaveBeenCalledTimes(2)
+  expect(ai.embed).toHaveBeenCalledTimes(3)
+  expect((await db.query('SELECT manual_tags FROM stickers')).rows[0].manual_tags).toEqual([
+    'custom',
+  ])
+  expect(jobSchema.array().parse(json(await queue.listJobs()))).toHaveLength(2)
+})
+
+test('a paid query fits only in the unused part of a pending analysis budget', async () => {
+  const ai = provider()
+  await ledger.configure({ budget: analysisEstimate, toolLimit: 2 })
+  expect(await ledger.settings()).toEqual({
+    budget: analysisEstimate,
+    toolLimit: 2,
+    dailySearchLimit: 5,
+  })
+  await queue.enqueue(await sticker())
+  await queue.enqueue(await sticker())
+  let resume!: () => void
+  let signal!: () => void
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const started = new Promise<void>((resolve) => {
+    signal = resolve
+  })
+  const work = runNext(ai, async () => {
+    signal()
+    await pending
+    return frames()
+  })
+  await started
+  expect(await runNext(ai, frames)).toBe(false)
+  expect((await queue.listJobs()).map((j) => j.state).sort()).toEqual(['paused', 'running'])
+  expect(await ledger.metered('query', async () => ({ value: 'ok', inputTokens: 1 }))).toBe('ok')
+  const blocked = vi.fn()
+  await expect(ledger.metered('query', blocked)).rejects.toThrow('Monthly AI budget')
+  expect(blocked).not.toHaveBeenCalled()
+  resume()
+  await work
+  await ledger.configure({ budget: 100000 })
+  while (await runNext(ai, frames)) {
+    /* Drain the simulated queue. */
+  }
+  expect(ai.analyze).toHaveBeenCalledTimes(2)
+  expect((await queue.listJobs()).every((j) => j.state === 'completed')).toBe(true)
+})
+
+test('an unavailable key pauses ready jobs without a polling loop and a key change resumes them', async () => {
+  const ai = provider()
+  await queue.enqueue(await sticker())
+  await queue.enqueue(await sticker())
+  ai.analyze.mockRejectedValueOnce(Object.assign(new Error('No key'), { name: 'NoUsableKey' }))
+  expect(await runNext(ai, frames)).toBe(false)
+  expect((await queue.listJobs()).map((j) => j.state)).toEqual(['paused', 'paused'])
+  expect(await createJobRepository(db).nextDelay()).toBeNull()
+  expect((await ledger.usage()).held).toEqual([])
+  expect(ai.analyze).toHaveBeenCalledOnce()
+  await ledger.configure({ budget: 0 })
+  expect(await runNext(ai, frames)).toBe(false)
+  expect(await createJobRepository(db).nextDelay()).toBeGreaterThan(0)
+  await ledger.configure({ budget: 1000000 })
+  while (await runNext(ai, frames)) {
+    // Simulate a worker wake after a new key is configured.
+  }
+  expect((await queue.listJobs()).every((j) => j.state === 'completed')).toBe(true)
+})
+
+test('holds ambiguous requests until reconciliation and accepts settlement once', async () => {
+  const ai = provider()
+  const job = valueOf(await queue.enqueue(await sticker()))
+  ai.analyze.mockRejectedValueOnce(
+    Object.assign(new Error('private data'), { name: 'TimeoutError' }),
+  )
+  await runNext(ai, frames)
+  expect(await queue.retry(job.id)).toEqual(failure('conflict'))
+  expect(await runNext(ai, frames)).toBe(false)
+  expect(await createJobRepository(db).nextDelay()).toBeNull()
+  const report = usageSchema.parse(json(await ledger.usage()))
+  expect(report.daily[0]).toMatchObject({
+    calls: 1,
+    cost: null,
+    unknown_costs: 1,
+    outcome: 'uncertain',
+  })
+  const attempt = report.held[0]
+  expect(attempt.reserved).toBeGreaterThan(0)
+  expect(await ledger.reconcile(attempt.id, 10)).toEqual(success({ ok: true }))
+  expect(await ledger.reconcile(attempt.id, 100)).toEqual(failure('conflict'))
+  expect((await ledger.usage()).monthly[0]).toMatchObject({ cost: 10, reserved: 0 })
+  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+})
+
+test('a budget pause schedules the UTC reset and reconciliation can release it earlier', async () => {
+  const repository = createJobRepository(db)
+  const ai = provider()
+  await ledger.configure({ budget: analysisEstimate })
+  const reservation = await createUsageRepository(db).reserveDraft('test', analysisEstimate)
+  if (!reservation) throw new Error('Missing reservation')
+  await createUsageRepository(db).settleDraft(reservation, Date.now(), {
+    outcome: 'uncertain',
+    cost: null,
+    input_tokens: null,
+    output_tokens: null,
+  })
+  await queue.enqueue(await sticker())
+  expect(await runNext(ai, frames)).toBe(false)
+  expect((await queue.listJobs())[0].state).toBe('paused')
+  const date = new Date()
+  const reset = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)
+  const delay = await repository.nextDelay()
+  expect(delay).not.toBeNull()
+  expect(Math.abs(Date.now() + Number(delay) - reset)).toBeLessThan(2000)
+  expect(await ledger.reconcile(reservation, 0)).toEqual(success({ ok: true }))
+  const { items } = await createAuditRepository(db).list({ limit: 5 })
+  expect(items).toMatchObject([
+    { action: 'usage.reconcile', targetId: reservation, changes: { cost: 0 } },
+    { action: 'analysis.request' },
+    { action: 'character.draft', targetId: reservation, outcome: 'failed' },
+    { action: 'character.draft.reserve', targetId: reservation },
+    { action: 'settings.update', changes: { previousBudget: 1000000, budget: analysisEstimate } },
+  ])
+  expect(await runNext(ai, frames)).toBe(true)
+  expect(ai.analyze).toHaveBeenCalledOnce()
+})
+
+test('distinguishes missing usage from zero and stores no provider error body', async () => {
+  await ledger.metered('agent', async () => ({ value: 'ok' }))
+  await ledger.metered('query', async () => ({ value: [], inputTokens: 0 }))
+  await expect(
+    ledger.metered('agent', async () => {
+      throw new Error('secret')
+    }),
+  ).rejects.toThrow()
+  const report = usageSchema.parse(json(await ledger.usage()))
+  expect(report.daily.find((r) => r.operation === 'query')?.cost).toBe(0)
+  expect(report.monthly.filter((r) => r.operation === 'agent').map((r) => r.cost)).toEqual([
+    null,
+    null,
+  ])
+  expect(JSON.stringify(report)).not.toContain('secret')
+})
+
+test('backs off rate limits twice and requires an explicit retry after the third attempt', async () => {
+  const ai = provider()
+  const job = valueOf(await queue.enqueue(await sticker()))
+  ai.analyze.mockRejectedValue(Object.assign(new Error('Rate limit'), { statusCode: 429 }))
+  for (let n = 0; n < 3; n++) {
+    await db.query('UPDATE jobs SET available_at=now() WHERE id=$1', [job.id])
+    expect(await runNext(ai, frames)).toBe(true)
+    expect(await runNext(ai, frames)).toBe(false)
+    const delay = await createJobRepository(db).nextDelay()
+    if (n < 2) {
+      expect(delay).toBeGreaterThan(0)
+      expect(delay).toBeLessThanOrEqual(2 ** n * 1000)
+    } else expect(delay).toBeNull()
+  }
+  expect((await queue.listJobs())[0]).toMatchObject({ state: 'failed', attempts: 3 })
+  expect((await ledger.usage()).daily[0]).toMatchObject({ cost: 0, calls: 3 })
+  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+})
+
+test('expired leases do not authorize a second paid call or stale publication', async () => {
+  const ai = provider()
+  const id = await sticker()
+  const job = valueOf(await queue.enqueue(id))
+  await runNext(ai, async () => {
+    expect(await createJobRepository(db).nextDelay()).toBeGreaterThan(170_000)
+    await db.query("UPDATE jobs SET lease_until=now()-interval '1 minute' WHERE id=$1", [job.id])
+    expect(await runNext(ai, frames)).toBe(false)
+    return frames()
+  })
+  expect((await queue.listJobs())[0].state).toBe('held')
+  expect(await history(id)).toEqual([])
+  expect((await ledger.usage()).held).toHaveLength(1)
+})
+
+test('frame preparation failures leave no paid attempts and allow a safe retry', async () => {
+  const ai = provider()
+  const job = valueOf(await queue.enqueue(await sticker()))
+  await runNext(ai, async () => [])
+  expect(ai.analyze).not.toHaveBeenCalled()
+  expect((await ledger.usage()).daily).toHaveLength(0)
+  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+  await runNext(ai, frames)
+  expect(ai.analyze).toHaveBeenCalledTimes(1)
+})
+
+test('learns a set once from approved siblings and inherits only effective collection hints', async () => {
+  const first = await sticker()
+  const second = await sticker()
+  const privateId = await sticker()
+  const {
+    rows: [set],
+  } = await db.query("INSERT INTO sticker_sets(name) VALUES ('Rail') RETURNING id")
+  await db.query('INSERT INTO set_stickers VALUES ($1,$2),($1,$3),($1,$4)', [
+    set.id,
+    first,
+    second,
+    privateId,
+  ])
+  const {
+    rows: [series, excluded, direct],
+  } = await db.query(
+    "INSERT INTO collections(name,context) VALUES ('Series','Birds'),('Excluded','Wrong'),('Direct','Station') RETURNING id",
+  )
+  await db.query('INSERT INTO collection_sets VALUES ($1,$3),($2,$3)', [
+    series.id,
+    excluded.id,
+    set.id,
+  ])
+  await db.query("INSERT INTO overrides VALUES ($1,$2,'exclude'),($3,$2,'include')", [
+    excluded.id,
+    first,
+    direct.id,
+  ])
+  await queue.enqueue(first)
+  await queue.enqueue(second)
+  await db.query("UPDATE jobs SET available_at=now()-interval '1 minute' WHERE sticker_id=$1", [
+    first,
+  ])
+  const ai = provider()
+  const analyze = vi.fn(async () => ({
+    value: data,
+    setContext: 'Two conductors',
+    inputTokens: 30,
+    outputTokens: 10,
+  }))
+  const read = vi.fn(async (digest: string) => [Buffer.from(digest)])
+  const worker = () => runNext({ ...ai, analyze }, read)
+  await worker()
+  const {
+    rows: [other],
+  } = await db.query('SELECT digest FROM stickers WHERE id=$1', [second])
+  expect(analyze).toHaveBeenCalledWith(expect.any(Array), {
+    sets: [{ name: 'Rail', context: '', source: 'pending' }],
+    collections: [
+      { name: 'Direct', context: 'Station' },
+      { name: 'Series', context: 'Birds' },
+    ],
+    generate: { name: 'Rail', samples: [Buffer.from(other.digest)] },
+  })
+  await worker()
+  expect(analyze).toHaveBeenLastCalledWith(expect.any(Array), {
+    sets: [{ name: 'Rail', context: 'Two conductors', source: 'auto' }],
+    collections: [
+      { name: 'Excluded', context: 'Wrong' },
+      { name: 'Series', context: 'Birds' },
+    ],
+  })
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(analyze).toHaveBeenCalledTimes(2)
+  expect((await ledger.usage()).monthly[0].calls).toBe(2)
+})
+
+test('a manual correction wins even when automatic context is already in flight', async () => {
+  const id = await sticker()
+  const {
+    rows: [set],
+  } = await db.query("INSERT INTO sticker_sets(name) VALUES ('Winter') RETURNING id")
+  await db.query('INSERT INTO set_stickers VALUES ($1,$2)', [set.id, id])
+  await queue.enqueue(id)
+  const analyze = async () => {
+    await db.query(
+      "UPDATE sticker_sets SET context_source='manual',context='Penguin' WHERE id=$1",
+      [set.id],
+    )
+    return { value: data, setContext: 'Panda', inputTokens: 30, outputTokens: 10 }
+  }
+  await runNext({ ...provider(), analyze }, frames)
+  const {
+    rows: [current],
+  } = await db.query('SELECT context,context_source FROM sticker_sets WHERE id=$1', [set.id])
+  expect(current).toEqual({ context: 'Penguin', context_source: 'manual' })
+})

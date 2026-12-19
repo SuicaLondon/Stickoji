@@ -1,0 +1,70 @@
+name: Verify and preview
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: '0'
+  VERCEL_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_USER: sticko
+      POSTGRES_PASSWORD: disposable-ci-only
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install --global pnpm@10.14.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build:preview
+      - run: pnpm -C apps/web exec playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg
+      - run: docker compose up --detach --wait db
+      - run: pnpm test
+      - run: LIVE_MEDIA=1 PORTABLE_MEDIA=1 pnpm exec vitest run apps/api/src/catalog/assets.live.test.ts
+      - run: pnpm test:docker
+      - run: pnpm test:e2e
+
+  preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: preview
+    concurrency: sticko-preview
+    env:
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install --global pnpm@10.14.0 vercel@44.7.3
+      - name: Pull the isolated preview project
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          : "${VERCEL_TOKEN:?}" "${VERCEL_PROJECT_ID:?}" "${VERCEL_ORG_ID:?}"
+          vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+      - run: vercel build
+      - name: Deploy the prebuilt preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --token="$VERCEL_TOKEN" --meta githubDeployment=1 --meta githubCommitRef="$GITHUB_REF_NAME"

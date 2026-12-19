@@ -1,0 +1,43 @@
+import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import type { Pool } from 'pg'
+import type { StagedTelegramSticker } from '../catalog/telegram-source.js'
+import { orm } from '../platform/db.js'
+import { previews, stickers, telegramStickerFiles } from '../platform/schema.js'
+
+export function createFileLookup(db: Pool) {
+  const store = orm(db)
+  async function publishedFile(digest: string) {
+    const [file] = await store
+      .select({ id: telegramStickerFiles.file_id })
+      .from(stickers)
+      .leftJoin(telegramStickerFiles, eq(telegramStickerFiles.sticker_id, stickers.id))
+      .where(eq(stickers.digest, digest))
+      .orderBy(telegramStickerFiles.file_unique_id)
+      .limit(1)
+    return file?.id
+  }
+
+  return async function findFileId(digest: string) {
+    const published = await publishedFile(digest)
+    if (published) return published
+
+    // Before confirmation only the preview samples have a verified digest.
+    const samples = sql<StagedTelegramSticker[]>`${previews.telegram_set}->'samples'`
+    const [preview] = await store
+      .select({ samples })
+      .from(previews)
+      .where(
+        and(
+          isNull(previews.confirmation),
+          sql`${samples} @> ${JSON.stringify([{ digest }])}::jsonb`,
+        ),
+      )
+      .orderBy(desc(previews.created_at))
+      .limit(1)
+    const sample = preview?.samples.find((item) => item.digest === digest)
+    if (sample) return sample.fileId
+    // Confirmation may have published the file between the two reads.
+    // Null denotes a legacy sticker, undefined an unknown digest.
+    return publishedFile(digest)
+  }
+}

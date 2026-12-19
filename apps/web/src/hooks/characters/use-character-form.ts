@@ -1,0 +1,181 @@
+import { useState } from 'react'
+import type { Character, CharacterDraft } from '../../types/api'
+import {
+  blankValues,
+  conflicts,
+  createRequest,
+  draftedValues,
+  isNamed,
+  isUnchanged,
+  rebased,
+  reverted,
+  shownValues,
+  updateRequest,
+  valuesOf,
+  withAlias,
+  withDraft,
+  type CharacterField,
+  type CharacterValues,
+} from '../../utils/characters/character-form'
+import { toggled } from '../../utils/shared/list'
+import { routeHref, useRoute } from '../app/use-route'
+import { useBindStickers, useCreateCharacter, useUpdateCharacter } from './use-characters'
+
+// Where a new character was started: a collection's page or a sticker's inspector. The form
+// returns there after saving or cancelling.
+export type FormOrigin = { collectionId: string | null; stickerId: string | null }
+
+// A draft that filled the form, with the values it replaced, so discarding it restores them.
+type AppliedDraft = { before: CharacterValues; costMicros: number | null }
+
+function initialValues(character: Character | undefined, origin: FormOrigin) {
+  if (character) return valuesOf(character)
+  const values = blankValues()
+  if (origin.collectionId !== null) values.collectionIds = [origin.collectionId]
+  if (origin.stickerId !== null) {
+    values.avatarStickerId = origin.stickerId
+    values.referenceStickerIds = [origin.stickerId]
+  }
+  return values
+}
+
+function returnHref(character: Character | undefined, origin: FormOrigin) {
+  if (character) return routeHref('characters', { character: character.id })
+  if (origin.stickerId !== null) return routeHref('library', { sticker: origin.stickerId })
+  if (origin.collectionId !== null)
+    return routeHref('collections', { collection: origin.collectionId })
+  return routeHref('characters')
+}
+
+function savedValues(character: Character | undefined) {
+  if (character === undefined) return undefined
+  return valuesOf(character)
+}
+
+// Fields this form changed that were also saved elsewhere since it opened.
+function clashesWith(
+  saved: CharacterValues | undefined,
+  base: CharacterValues,
+  values: CharacterValues,
+) {
+  if (saved === undefined) return []
+  return conflicts(base, values, saved)
+}
+
+// The profile form for a new character or an existing one. Edits stay in the form until it is
+// saved. Fields the admin leaves alone show the saved profile as it refreshes, and an update
+// sends only the fields changed here, so a change saved elsewhere meanwhile stays. A field
+// changed on both sides is replaced only when the admin says so.
+export function useCharacterForm(character: Character | undefined, origin: FormOrigin) {
+  const { navigate } = useRoute()
+  // Where each field's edit is measured from: the value the form opened with, or the saved
+  // value when the field was first changed.
+  const [base, setBase] = useState(() => initialValues(character, origin))
+  const [values, setValues] = useState(base)
+  const [alias, setAlias] = useState('')
+  const [linkOrigin, setLinkOrigin] = useState(true)
+  const [draft, setDraft] = useState<AppliedDraft>()
+  // A new profile once saved, which is never saved again, and the same profile when the link
+  // to its sticker failed.
+  const [created, setCreated] = useState<Character>()
+  const [unlinked, setUnlinked] = useState<Character>()
+  const create = useCreateCharacter()
+  const update = useUpdateCharacter()
+  const bind = useBindStickers()
+  const back = returnHref(character, origin)
+  const saved = savedValues(character)
+  const shown = shownValues(base, values, saved)
+  const clashes = clashesWith(saved, base, values)
+  const saving = create.isPending || update.isPending || bind.isPending
+
+  function edit(changes: Partial<CharacterValues>) {
+    setBase(rebased(base, values, saved, Object.keys(changes) as CharacterField[]))
+    setValues((current) => ({ ...current, ...changes }))
+  }
+
+  // A new character opens its own page, unless it was started somewhere else.
+  function leave(profile: Character) {
+    if (character || origin.stickerId !== null || origin.collectionId !== null)
+      window.location.assign(back)
+    else navigate('characters', { character: profile.id })
+  }
+
+  // The sticker the character was started from shows it. If only that link fails, the saved
+  // profile stays here with the reason, and the link alone can be tried again.
+  function link(profile: Character, stickerId: string) {
+    bind.mutate(
+      { characterId: profile.id, stickerIds: [stickerId], mode: 'include' },
+      { onSuccess: () => leave(profile), onError: () => setUnlinked(profile) },
+    )
+  }
+
+  function afterCreate(profile: Character) {
+    setCreated(profile)
+    if (origin.stickerId === null || !linkOrigin) return leave(profile)
+    link(profile, origin.stickerId)
+  }
+
+  function submit(replace = false) {
+    if (!isNamed(shown) || saving || created !== undefined) return
+    if (character === undefined) {
+      create.mutate(createRequest(values), { onSuccess: afterCreate })
+      return
+    }
+    const request = updateRequest(character.id, base, values)
+    if (isUnchanged(request)) return leave(character)
+    if (clashes.length > 0 && !replace) return
+    update.mutate(request, { onSuccess: () => leave(character) })
+  }
+
+  return {
+    character,
+    origin,
+    values: shown,
+    edit,
+    alias,
+    setAlias,
+    addAlias() {
+      edit({ aliases: withAlias(shown, alias) })
+      setAlias('')
+    },
+    removeAlias: (text: string) =>
+      edit({ aliases: shown.aliases.filter((value) => value !== text) }),
+    toggleCollection: (id: string) => edit({ collectionIds: toggled(shown.collectionIds, id) }),
+    linkOrigin,
+    setLinkOrigin,
+    draft,
+    applyDraft(result: CharacterDraft, costMicros: number | null) {
+      setDraft({ before: shown, costMicros })
+      edit(draftedValues(result))
+    },
+    // Only the drafted fields go back; the name, stickers and collections stay as they are now.
+    discardDraft() {
+      if (draft === undefined) return
+      setValues((current) => withDraft(current, draft.before))
+      setDraft(undefined)
+    },
+    clashes,
+    // Saves this form's version of the fields that also changed elsewhere.
+    keepMine: () => submit(true),
+    // Drops this form's version of those fields, so they show the saved one.
+    takeSaved: () => setValues(reverted(values, base, clashes)),
+    unlinked,
+    linkAgain() {
+      if (unlinked === undefined || origin.stickerId === null) return
+      link(unlinked, origin.stickerId)
+    },
+    skipLink() {
+      if (unlinked !== undefined) leave(unlinked)
+    },
+    linking: bind.isPending,
+    linkError: bind.error,
+    dirty: JSON.stringify(values) !== JSON.stringify(base),
+    named: isNamed(shown),
+    saving,
+    error: create.error ?? update.error,
+    back,
+    submit,
+  }
+}
+
+export type CharacterForm = ReturnType<typeof useCharacterForm>

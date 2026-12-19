@@ -1,0 +1,22 @@
+// TanStack Query keys, one per API resource. Mutations invalidate them after they settle.
+export const keys = {
+  session: ['session'],
+  admins: ['admins'],
+  invitations: ['invitations'],
+  openAIKeys: ['openai-keys'],
+  audit: ['audit'],
+  stickers: ['stickers'],
+  sets: ['sets'],
+  collections: ['collections'],
+  jobs: ['jobs'],
+  usage: ['usage'],
+  settings: ['settings'],
+  scope: ['scope'],
+  history: ['history'],
+  reviews: ['reviews'],
+  analysisPreview: ['analysis-preview'],
+  characters: ['characters'],
+  characterBindings: ['character-bindings'],
+  unidentified: ['unidentified'],
+  characterDraftPreview: ['character-draft-preview'],
+} as const

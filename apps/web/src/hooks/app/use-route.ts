@@ -1,0 +1,47 @@
+import { useCallback, useSyncExternalStore } from 'react'
+
+export const pages = [
+  'library',
+  'import',
+  'collections',
+  'characters',
+  'queue',
+  'search',
+  'usage',
+  'management',
+] as const
+export type Page = (typeof pages)[number]
+
+type Values = Record<string, string | null>
+
+const isPage = (value: string): value is Page => (pages as readonly string[]).includes(value)
+
+// Hash routes keep the current page and selection across refreshes: #/library?sticker=<id>.
+function parse(hash: string) {
+  const [path = '', query = ''] = hash.replace(/^#\/?/, '').split('?')
+  let page: Page = 'library'
+  if (isPage(path)) page = path
+  return { page, params: new URLSearchParams(query) }
+}
+
+const subscribe = (notify: () => void) => {
+  window.addEventListener('hashchange', notify)
+  return () => window.removeEventListener('hashchange', notify)
+}
+
+// Empty and null values are left out of the link.
+export function routeHref(page: Page, values: Values = {}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(values)) if (value) query.set(key, value)
+  const text = query.toString()
+  if (text === '') return `#/${page}`
+  return `#/${page}?${text}`
+}
+
+export function useRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash)
+  const navigate = useCallback((next: Page, values: Values = {}) => {
+    window.location.hash = routeHref(next, values)
+  }, [])
+  return { ...parse(hash), navigate }
+}

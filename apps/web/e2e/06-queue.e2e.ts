@@ -1,0 +1,243 @@
+import { api, expect, seedCatalog, settle, test } from './test'
+
+test('the dashboard and queue stop polling when idle', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  page.on('request', (request) => {
+    if (request.url() === `${api}/jobs`) reads++
+  })
+  const stream = page.waitForResponse('**/api/jobs/events')
+  await page.goto('/#/queue')
+  expect((await stream).ok()).toBe(true)
+  // Allow the stream's initial refresh, then advance past both former polling intervals.
+  await page.clock.runFor(1000)
+  const initial = reads
+  expect(initial).toBeGreaterThan(0)
+  await page.clock.runFor(16_000)
+  expect(reads).toBe(initial)
+})
+
+test('external jobs appear without reloading and support retry and reconciliation', async ({
+  page,
+}) => {
+  await page.goto('/#/queue')
+  await expect(page.getByRole('button', { name: 'Held 0', exact: true })).toBeVisible()
+  await seedCatalog(page, 'trouble')
+  await expect(page.getByText('Held jobs: 1', { exact: false })).toBeVisible({ timeout: 4500 })
+  await page.getByRole('button', { name: /Failed 1/ }).click()
+  const failed = page.getByRole('row').filter({ hasText: 'Provider request or validation failed.' })
+  await expect(failed).toHaveCount(1)
+
+  // Retry disables itself while the request is in flight, so it cannot be sent twice.
+  const retry = failed.getByRole('button', { name: 'Retry' })
+  await retry.click()
+  await settle(page)
+  await expect(page.getByRole('button', { name: /Failed 1/ })).toBeVisible()
+
+  // The held banner leads to the charge, which leads the usage page.
+  await page.getByRole('link', { name: 'Record the cost' }).click()
+  await expect(page).toHaveURL(/#\/usage$/)
+  const held = page.getByRole('region', { name: 'Held charges' })
+  const charge = held.getByRole('article')
+  await expect(charge).toHaveCount(1)
+  await expect(charge.getByRole('heading')).toContainText('Analysis')
+  await expect(charge).toContainText('UTC')
+
+  // A held cost is recorded only with an explicit confirmation.
+  const record = charge.getByRole('button', { name: 'Record cost' })
+  await charge.getByLabel('Verified cost (USD)').fill('0.0042')
+  await expect(record).toBeDisabled()
+  await charge.getByLabel('I verified this amount in provider billing').check()
+  await record.click()
+  // The card stays with its next step, since the job now waits for a manual retry.
+  await expect(charge).toContainText('Cost recorded at $0.004200.')
+  await expect(charge.getByRole('button', { name: 'Retry job' })).toBeFocused()
+  await charge.getByRole('button', { name: 'Done' }).click()
+  await expect(held.getByText('No held charges.')).toBeVisible()
+  await expect(held.getByRole('heading', { name: 'Held charges' })).toBeFocused()
+  await page.goto('/#/queue')
+  await expect(page.getByText('Held jobs', { exact: false })).toHaveCount(0)
+  await page.getByRole('button', { name: /Failed 2/ }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Charge reconciled.' })).toHaveCount(1)
+})
+
+test('an exhausted shared AI budget pauses analysis until it is raised', async ({ page }) => {
+  await page.goto('/#/usage')
+  const budget = page.getByLabel('Monthly AI budget (USD)')
+  await expect(page.getByText(/Keyword search still works at zero/)).toBeVisible()
+  const original = await budget.inputValue()
+  await budget.fill('0')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Settings saved')).toBeVisible()
+
+  await seedCatalog(page, 'budget')
+  await expect
+    .poll(async () => {
+      const jobs: { state: string }[] = await (await page.request.get(`${api}/jobs`)).json()
+      return jobs.filter((job) => job.state === 'paused').length
+    })
+    .toBe(1)
+  await page.goto('/#/queue')
+  await expect(page.getByText('Paused jobs: 1', { exact: false })).toBeVisible()
+  await page.getByRole('link', { name: 'Open settings' }).first().click()
+
+  await page.getByLabel('Monthly AI budget (USD)').fill(original)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Settings saved')).toBeVisible()
+  // Raising the budget makes paused jobs claimable again; the worker picks them up.
+  await expect
+    .poll(async () => (await settle(page)).filter((job) => job.state === 'paused').length)
+    .toBe(0)
+  await page.goto('/#/queue')
+  await expect(page.getByText('Paused jobs', { exact: false })).toHaveCount(0)
+})
+
+test('usage separates unknown values from zero and labels estimates', async ({ page }) => {
+  await page.goto('/#/usage')
+  await expect(page.getByText('All costs here are estimates', { exact: false })).toBeVisible()
+  const monthly = page.getByRole('table', { name: 'Monthly (UTC)' })
+  await expect(monthly.getByRole('row').filter({ hasText: 'Analysis' }).first()).toBeVisible()
+  await expect(monthly.getByRole('row').filter({ hasText: 'Agent' }).first()).toBeVisible()
+  const daily = page.getByRole('table', { name: 'Daily (UTC)' })
+  await expect(daily.getByRole('row').filter({ hasText: 'Query embedding' }).first()).toBeVisible()
+  // The simulated outage returned no usage, so those calls show Unknown, not zero.
+  await expect(monthly.getByRole('row').filter({ hasText: 'Unknown' }).first()).toBeVisible()
+})
+
+test('a stale tool limit edit preserves a budget disabled in another tab', async ({ page }) => {
+  await page.goto('/#/usage')
+  const budget = page.getByLabel('Monthly AI budget (USD)')
+  const limit = page.getByLabel('Agent tool calls per turn')
+  const original = await (await page.request.get(`${api}/settings`)).json()
+  const originalBudget = String(original.budget / 1_000_000)
+  await expect(budget).toHaveValue(originalBudget)
+  const save = page.getByRole('button', { name: 'Save' })
+  await expect(save).toBeDisabled()
+  await limit.fill('4')
+
+  // Change the server state without refreshing this tab's settings query.
+  try {
+    const response = await page.request.post(`${api}/settings`, { data: { budget: 0 } })
+    expect(response.ok()).toBe(true)
+    await expect(budget).toHaveValue(originalBudget)
+    const request = page.waitForRequest(
+      (req) => req.url() === `${api}/settings` && req.method() === 'POST',
+    )
+    await save.click()
+    expect((await request).postDataJSON()).toEqual({ toolLimit: 4 })
+    await expect(page.getByText('Settings saved')).toBeVisible()
+    await expect(budget).toHaveValue('0')
+    await expect(limit).toHaveValue('4')
+    await expect(save).toBeDisabled()
+  } finally {
+    await page.request.post(`${api}/settings`, { data: original })
+  }
+})
+
+test('formatting a budget does not make it an edit after a settings refresh', async ({ page }) => {
+  await page.goto('/#/usage')
+  const budget = page.getByLabel('Monthly AI budget (USD)')
+  const original = await (await page.request.get(`${api}/settings`)).json()
+  await budget.fill((original.budget / 1_000_000).toFixed(2))
+  await page.getByLabel('Agent tool calls per turn').fill('4')
+  try {
+    await page.request.post(`${api}/settings`, { data: { budget: 0 } })
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+    )
+    await expect(budget).toHaveValue('0')
+    await expect(page.getByLabel('Agent tool calls per turn')).toHaveValue('4')
+  } finally {
+    await page.request.post(`${api}/settings`, { data: original })
+  }
+})
+
+test('private AI turns have a separate daily limit and save only changed values', async ({
+  page,
+}) => {
+  await page.goto('/#/usage')
+  const daily = page.getByLabel('Daily private AI turns per user')
+  const save = page.getByRole('button', { name: 'Save' })
+  const original = await daily.inputValue()
+  for (const invalid of ['-1', '1.5', '1001']) {
+    await daily.fill(invalid)
+    await expect(daily).toHaveAttribute('aria-invalid', 'true')
+    await expect(save).toBeDisabled()
+  }
+  const budget = page.getByLabel('Monthly AI budget (USD)')
+  const previous = await budget.inputValue()
+  await daily.fill('1000')
+  await budget.fill('0.0000001')
+  await expect(save).toBeDisabled()
+  await budget.fill(previous)
+  try {
+    for (const value of [1000, 0]) {
+      await daily.fill(String(value))
+      const request = page.waitForRequest(
+        (req) => req.url() === `${api}/settings` && req.method() === 'POST',
+      )
+      await save.click()
+      expect((await request).postDataJSON()).toEqual({ dailySearchLimit: value })
+      await expect(page.getByText('Settings saved')).toBeVisible()
+      await expect(daily).toHaveValue(String(value))
+    }
+  } finally {
+    await page.request.post(`${api}/settings`, { data: { dailySearchLimit: Number(original) } })
+  }
+})
+
+test('holds identify the operation and key without offering to replay unrelated work', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const key = crypto.randomUUID()
+  const job = crypto.randomUUID()
+  const charge = { reserved: 200, created_at: '2026-01-01T00:00:00.000Z' }
+  const held = [
+    { ...charge, id: crypto.randomUUID(), job_id: null, operation: 'query', keyId: key },
+    {
+      ...charge,
+      id: crypto.randomUUID(),
+      job_id: null,
+      operation: 'analysis',
+      keyId: 'environment',
+    },
+    { ...charge, id: crypto.randomUUID(), job_id: job, operation: 'embedding', keyId: null },
+  ]
+  const settled = new Set<string>()
+  await page.route('**/api/usage', (route) =>
+    route.fulfill({
+      json: { daily: [], monthly: [], held: held.filter((row) => !settled.has(row.id)) },
+    }),
+  )
+  await page.route('**/api/usage/reconcile', (route) => {
+    const { id, cost } = route.request().postDataJSON()
+    expect(cost).toBe(0)
+    settled.add(id)
+    return route.fulfill({ json: { ok: true } })
+  })
+  // This job failed on a later attempt. Recording the older charge must not retry it.
+  const attempt = crypto.randomUUID()
+  await page.route('**/api/jobs', (route) =>
+    route.fulfill({ json: [{ id: job, attempt_id: attempt, state: 'failed' }] }),
+  )
+  await page.goto('/#/usage')
+  const articles = page.getByRole('article')
+  await expect(articles).toHaveCount(3)
+  await expect(articles.filter({ hasText: 'Query embedding' })).toContainText(key)
+  await expect(articles.filter({ hasText: 'Character draft' })).toContainText('Environment key')
+  await expect(articles.filter({ hasText: /Embedding/ })).toContainText('Unknown')
+  for (const card of await articles.all()) {
+    const amount = card.getByLabel('Verified cost (USD)')
+    const record = card.getByRole('button', { name: 'Record cost' })
+    await card.getByRole('checkbox').check()
+    await amount.fill('2148')
+    await expect(record).toBeDisabled()
+    await amount.fill('0')
+    await record.click()
+    await expect(card.getByRole('button', { name: 'Done' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Retry job' })).toHaveCount(0)
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  }
+  expect(settled.size).toBe(3)
+})

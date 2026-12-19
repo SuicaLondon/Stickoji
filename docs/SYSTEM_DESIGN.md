@@ -1,0 +1,148 @@
+# Sticko system design
+
+Start with the [README](../README.md) for setup and the [glossary](../GLOSSARY.md)
+for terminology. The dashboard and bot share a PostgreSQL catalog. Each process can
+reach the database independently, so a working dashboard does not establish that the
+bot is receiving Telegram updates.
+
+## Processes and boundaries
+
+| Entry point                                         | What it runs                                                                                                                                  |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Dashboard](../apps/web/src)                        | React and Vite on loopback port 5173. The browser sends requests to the same origin through the [Vite proxy](../apps/web/vite.config.ts).     |
+| [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
+| [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
+| [Vercel preview](../apps/api/src/vercel-preview.ts) | A request handler for an owner-only, read-only catalog. It starts no bot or worker.                                                           |
+
+The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
+Development uses a pooled Neon connection. Explicit migrations use a direct connection
+to the same endpoint and database. Docker PostgreSQL hosts the isolated integration tests
+and walkthrough. Starting the local API can resume queued work and incur charges.
+
+The [preview guard](../apps/api/src/http/routes/preview-guard.ts) allows catalog reads,
+Lettering and Description search. It blocks catalog changes, paid search and the persistent
+queue stream. Owner sign-in still writes sessions. The preview has no access to private
+artwork, bot credentials or model keys.
+
+### Where to change behavior
+
+- [HTTP routes](../apps/api/src/http/routes) validate requests and define the OpenAPI
+  contract. [Documentation routes](../apps/api/src/http/routes/documentation.ts) serve
+  Swagger UI and the schema. Follow the [type generation steps](../README.md#api-and-dashboard-types)
+  after a contract change.
+- [Services](../apps/api/src/services) implement the workflows. The [API bootstrap](../apps/api/src/bootstrap.ts)
+  and [bot entry point](../apps/api/src/telegram-bot.ts) supply their dependencies.
+- [Repositories](../apps/api/src/repositories) own queries and transactions against the
+  [Drizzle schema](../apps/api/src/platform/schema.ts). Apply database changes through
+  [migrations](../apps/api/migrations). [Platform adapters](../apps/api/src/platform)
+  handle external services, database connections and media storage.
+
+## Access and audit history
+
+The local dashboard opens without sign-in by default. In this mode, admin invitations,
+managed keys and audit history are unavailable. When [owner sign-in](../README.md#owner-access)
+is enabled, the API checks the Telegram identity against configured owner IDs before
+issuing a session. The [access routes](../apps/api/src/http/routes/access-routes.ts)
+protect the catalog, media, job stream, health check and API documentation.
+
+[Invitations](../apps/api/src/services/admin-invitations.ts) grant private bot import
+rights only. The database stores a digest of the single-use token. The
+[access repository](../apps/api/src/repositories/access-store.ts) creates a fresh grant
+and consumes the invitation in one transaction. Import checks the grant again before
+saving a set, so a revocation during a download invalidates the pending action.
+
+The [audit actor](../apps/api/src/platform/audit-actor.ts) identifies the signed-in owner,
+Telegram sender or anonymous local source. The [audit repository](../apps/api/src/repositories/audit-store.ts)
+records successful changes in the same transaction as the write. Retained actor and
+target IDs let owners trace deleted records. The [audit API](../apps/api/src/http/routes/audit-routes.ts)
+requires an owner session.
+
+## Import and artwork
+
+1. [Telegram intake](../apps/api/src/services/telegram-imports.ts) previews up to three
+   samples from a regular set. A dashboard confirmation imports the set. An admin using
+   [private import](../apps/api/src/services/telegram-bot-import.ts) sends one sticker to
+   import its entire set into the selected collection.
+2. The service validates files in memory. The [import repository](../apps/api/src/repositories/import-store.ts)
+   saves file IDs, format, motion and a content digest. Identical artwork can belong to
+   several sets. Reimporting reuses the saved snapshot. Neither path starts analysis.
+3. For artwork, the API [looks up the Telegram file ID](../apps/api/src/repositories/media-store.ts)
+   by digest. [Concurrent reads](../apps/api/src/services/telegram-assets.ts) share
+   the same in-flight download. The [asset reader](../apps/api/src/catalog/sticker-assets.ts)
+   verifies the digest before serving or decoding bytes. Inline delivery returns the file
+   ID directly to Telegram.
+4. Successful anonymous local media responses allow private browser caching for one day.
+   Protected responses use `no-store`. Legacy files without a Telegram mapping still
+   require a disk backup. A database backup alone cannot restore lost artwork.
+
+## Membership and identity
+
+[Scope queries](../apps/api/src/repositories/scope-store.ts) combine followed set members
+and direct inclusions, apply exclusions within each collection and deduplicate the union.
+Telegram queries intersect that scope with the sender's subscriptions and require a
+deliverable file ID. Private search checks eligibility again before sending each sticker.
+
+Collection links suggest character profiles for future analysis. Sticker bindings record
+who appears. [Character matching](../apps/api/src/search/characters.ts) resolves names,
+aliases and variants. A costume narrows the appearance while preserving the wearer's
+identity. Explicit bindings and manual tags survive reanalysis.
+
+## Analysis and publication
+
+1. [Batch selection](../apps/api/src/repositories/analysis-batch-store.ts) previews the
+   eligible count and estimate. Confirmation rechecks membership, open jobs and base
+   revisions. PostgreSQL holds the jobs.
+2. The [worker](../apps/api/src/services/job-worker.ts) drains ready work at startup and
+   after relevant changes. When idle, it waits for a wake-up or the next deadline. A
+   [server-sent event](../apps/api/src/http/routes/job-events.ts) prompts the dashboard
+   to reload jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
+   also refreshes every two seconds while jobs are pending. The preview uses neither mechanism.
+3. A job uses one still or four ordered frames. [Analysis context](../apps/api/src/services/context.ts)
+   adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
+   Profile photos are for display only. Generating a pending set note can include up to
+   three samples from the same set.
+4. A first analysis publishes after embedding. Reanalysis creates a [proposal](../apps/api/src/services/reviews.ts).
+   The current revision stays searchable while an admin compares, keeps, accepts or
+   merges fields. [Keyword-only changes](../apps/api/src/catalog/analysis-review.ts) can
+   reuse the existing embedding.
+
+## Search paths
+
+- **Telegram keywords.** [Inline search](../apps/api/src/services/telegram-inline-search.ts)
+  waits 450 ms on the first page of a nonempty query. The [parser](../apps/api/src/catalog/telegram-query.ts)
+  selects the longest matching collection prefix. A collection alone browses its members,
+  including stickers without an analysis. [Keyword lookup](../apps/api/src/repositories/telegram-search-store.ts)
+  checks character, variant and subject constraints. Direct matches rank ahead of
+  [synonyms](../apps/api/src/search/keyword-synonyms.ts), which must match a whole
+  multilingual keyword or manual tag. No model runs during this lookup.
+- **Dashboard.** [Search services](../apps/api/src/services/discovery.ts) apply the
+  selected collections to Lettering, Description, Vector and Agent. [Vector retrieval](../apps/api/src/repositories/search-store.ts)
+  compares 256-dimensional text embeddings with pgvector cosine similarity. The
+  [vector panel](../apps/api/src/services/search.ts) filters weak matches.
+- **Private AI search.** [Private search](../apps/api/src/services/telegram-private-search.ts)
+  uses the shared agent to choose tools, refine a request and select retrieved candidates.
+  The bot offers keyword fallback when AI is unavailable. [Search memory](../apps/api/src/services/telegram-search-memory.ts)
+  holds up to 32 entries per sender for ten minutes each. `/new` clears them. The
+  separate `private_search_turns` table records Telegram user IDs, update IDs and timestamps
+  for deduplication and the daily allowance. The allowance counts only requests since
+  midnight UTC. Duplicate detection also covers recent requests from the previous day.
+
+The [bot cleanup task](../apps/api/src/services/search-turn-cleanup.ts) runs on startup
+and at midnight UTC. Each run makes one [database deletion](../apps/api/src/repositories/telegram-search-store.ts)
+using the database clock. It removes only private search turns older than 24 hours.
+The timer runs independently of searches and Telegram polling. A failed run logs a
+warning and leaves the rows for the next run. Subscriptions and billing records are
+unaffected.
+
+## Paid operations
+
+The [usage ledger](../apps/api/src/repositories/usage-store.ts) reserves estimated costs
+against one monthly budget across keys. Database locks are released before provider calls.
+The [dispatcher](../apps/api/src/services/openai-dispatch.ts) attributes each attempt to
+a key and shares the reservation across eligible retries. After the first managed key,
+deleting all managed keys leaves the environment fallback disabled. The API and bot need
+the same server-side master key to open the [key vault](../apps/api/src/platform/key-vault.ts).
+
+An uncertain charge retains its reservation. Check the provider's bill before reconciling
+it in **Usage & settings**. A linked failed job requires a separate retry. A search or
+draft charge may have no job.

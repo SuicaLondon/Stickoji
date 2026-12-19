@@ -1,0 +1,46 @@
+{
+  "name": "sticko",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "packageManager": "pnpm@10.14.0",
+  "scripts": {
+    "db:check": "node --env-file-if-exists=.env --import tsx apps/api/src/check-neon.ts",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx apps/api/src/migrate.ts",
+    "build:preview": "tsc -p apps/api/tsconfig.preview.json && pnpm -C apps/web exec vite build --mode preview",
+    "test": "vitest run --dir apps",
+    "dev": "node --env-file-if-exists=.env --import tsx apps/api/src/server.ts",
+    "telegram:bot": "node --env-file-if-exists=.env --import tsx apps/api/src/telegram-bot.ts",
+    "check": "tsc --noEmit && tsc --noEmit -p apps/web && eslint api apps *.config.ts --max-warnings 0 && pnpm format --check api apps *.config.ts",
+    "prepare": "test ! -d .git || husky",
+    "test:docker": "DOCKER_TEST=1 node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --no-file-parallelism apps/api/src/vercel-preview.test.ts apps/api/src/platform/database-check.docker.test.ts apps/api/src/http/app.test.ts apps/api/src/http/access.test.ts apps/api/src/http/characters.test.ts apps/api/src/http/telegram-imports.test.ts apps/api/src/analysis/jobs.docker.test.ts apps/api/src/repositories/openai-key-store.test.ts apps/api/src/repositories/shared-budget.docker.test.ts apps/api/src/services/openai-dispatch.test.ts apps/api/src/repositories/subscription-store.test.ts apps/api/src/repositories/telegram-search-store.test.ts",
+    "test:live": "node --env-file-if-exists=.env --import tsx apps/api/src/live.ts",
+    "walkthrough": "node --env-file-if-exists=.env --import tsx apps/api/src/server.ts --walkthrough",
+    "e2e:api": "node --env-file-if-exists=.env --import tsx apps/api/src/e2e-server.ts",
+    "web": "pnpm --filter @sticko/web dev",
+    "test:e2e": "pnpm --filter @sticko/web test:e2e",
+    "format": "node --import tsx node_modules/prettier/bin/prettier.cjs",
+    "lint:staged": "node --import tsx node_modules/lint-staged/bin/lint-staged.js"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.15",
+    "@types/node": "22.20.5",
+    "@types/pg": "8.23.1",
+    "eslint": "10.14.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "husky": "9.1.7",
+    "lint-staged": "15.5.0",
+    "prettier": "3.9.10",
+    "prettier-plugin-tailwindcss": "0.6.11",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.1.0"
+  }
+}

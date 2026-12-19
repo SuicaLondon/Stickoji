@@ -1,0 +1,239 @@
+import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
+import type { Pool } from 'pg'
+import { orm, transaction } from '../platform/db.js'
+import {
+  collections,
+  collectionSets,
+  overrides,
+  revisions,
+  setStickers,
+  stickers,
+  stickerSets,
+} from '../platform/schema.js'
+import { recordAudit } from './audit-store.js'
+import { eligibleStickers } from './scope-store.js'
+
+export function createLibraryRepository(db: Pool) {
+  const store = orm(db)
+
+  function listCollections() {
+    const followed = store
+      .select({ id: collectionSets.set_id })
+      .from(collectionSets)
+      .where(eq(collectionSets.collection_id, collections.id))
+    const rules = store
+      .select({
+        rules: sql`json_agg(json_build_object('stickerId', ${overrides.sticker_id}, 'mode', ${overrides.mode}))`,
+      })
+      .from(overrides)
+      .where(eq(overrides.collection_id, collections.id))
+    return store
+      .select({
+        id: collections.id,
+        name: collections.name,
+        context: collections.context,
+        sets: sql<string[]>`array(${followed})`,
+        overrides: sql<
+          { stickerId: string; mode: 'include' | 'exclude' }[]
+        >`coalesce((${rules}), '[]')`,
+      })
+      .from(collections)
+      .orderBy(collections.name)
+  }
+
+  function createCollection(name: string) {
+    return transaction(db, async (client) => {
+      const [collection] = await orm(client).insert(collections).values({ name }).returning()
+      await recordAudit(client, {
+        action: 'collection.create',
+        targetType: 'collection',
+        targetId: collection.id,
+      })
+      return collection
+    })
+  }
+
+  function listSets() {
+    const members = store
+      .select({ id: setStickers.sticker_id })
+      .from(setStickers)
+      .where(eq(setStickers.set_id, stickerSets.id))
+    return store
+      .select({
+        id: stickerSets.id,
+        name: stickerSets.name,
+        context: stickerSets.context,
+        contextSource: stickerSets.context_source,
+        stickers: sql<string[]>`array(${members})`,
+      })
+      .from(stickerSets)
+      .orderBy(stickerSets.name)
+  }
+
+  function updateCollectionContext(id: string, context: string) {
+    return transaction(db, async (client) => {
+      const result = await orm(client)
+        .update(collections)
+        .set({ context })
+        .where(eq(collections.id, id))
+      if (!result.rowCount) return false
+      await recordAudit(client, {
+        action: 'collection.context',
+        targetType: 'collection',
+        targetId: id,
+        changes: { cleared: !context },
+      })
+      return true
+    })
+  }
+
+  function updateSetContext(id: string, context: string, source: 'pending' | 'manual') {
+    return transaction(db, async (client) => {
+      const result = await orm(client)
+        .update(stickerSets)
+        .set({ context, context_source: source })
+        .where(eq(stickerSets.id, id))
+      if (!result.rowCount) return false
+      await recordAudit(client, {
+        action: 'set.context',
+        targetType: 'set',
+        targetId: id,
+        changes: { source },
+      })
+      return true
+    })
+  }
+
+  async function listStickers() {
+    // Tile lettering and local filters only need the published revision.
+    const rows = await store
+      .select({ ...getTableColumns(stickers), analysis: revisions.data })
+      .from(stickers)
+      .leftJoin(revisions, eq(stickers.active_revision, revisions.id))
+      .orderBy(stickers.id)
+    return rows.map(({ analysis, ...sticker }) => {
+      if (!analysis) return sticker
+      const { text, description, tags } = analysis
+      return { ...sticker, summary: { text, description, tags } }
+    })
+  }
+
+  function changeMembership(
+    collectionId: string,
+    changes:
+      | { setId: string; follow: boolean }
+      | { stickerId: string; mode: 'include' | 'exclude' | 'inherit' },
+    apply: (tx: typeof store) => Promise<{ rowCount: number | null }>,
+  ) {
+    return transaction(db, async (client) => {
+      const { rowCount } = await apply(orm(client))
+      await recordAudit(client, {
+        action: 'collection.membership',
+        targetType: 'collection',
+        targetId: collectionId,
+        changes,
+        ...(!rowCount && { outcome: 'skipped' }),
+      })
+    })
+  }
+
+  function followSet(collectionId: string, setId: string) {
+    return changeMembership(collectionId, { setId, follow: true }, (tx) =>
+      tx
+        .insert(collectionSets)
+        .values({ collection_id: collectionId, set_id: setId })
+        .onConflictDoNothing(),
+    )
+  }
+
+  function unfollowSet(collectionId: string, setId: string) {
+    return changeMembership(collectionId, { setId, follow: false }, (tx) =>
+      tx
+        .delete(collectionSets)
+        .where(
+          and(eq(collectionSets.collection_id, collectionId), eq(collectionSets.set_id, setId)),
+        ),
+    )
+  }
+
+  function setOverride(collectionId: string, stickerId: string, mode: 'include' | 'exclude') {
+    return changeMembership(collectionId, { stickerId, mode }, (tx) =>
+      tx
+        .insert(overrides)
+        .values({ collection_id: collectionId, sticker_id: stickerId, mode })
+        .onConflictDoUpdate({
+          target: [overrides.collection_id, overrides.sticker_id],
+          set: { mode },
+        }),
+    )
+  }
+
+  function removeOverride(collectionId: string, stickerId: string) {
+    return changeMembership(collectionId, { stickerId, mode: 'inherit' }, (tx) =>
+      tx
+        .delete(overrides)
+        .where(and(eq(overrides.collection_id, collectionId), eq(overrides.sticker_id, stickerId))),
+    )
+  }
+
+  // Includes unanalyzed stickers alongside ones already available to search.
+  async function listEligibleStickerIds(collectionIds: string[]) {
+    const eligible = eligibleStickers(store, collectionIds).as('eligible')
+    const rows = await store
+      .select({ id: eligible.stickerId })
+      .from(eligible)
+      .orderBy(eligible.stickerId)
+    return rows.map(({ id }) => id)
+  }
+
+  function setTags(id: string, tags: string[]) {
+    return transaction(db, async (client) => {
+      const [sticker] = await orm(client)
+        .update(stickers)
+        .set({ manual_tags: tags })
+        .where(eq(stickers.id, id))
+        .returning()
+      if (sticker)
+        await recordAudit(client, {
+          action: 'sticker.tags',
+          targetType: 'sticker',
+          targetId: id,
+          changes: { tagCount: tags.length },
+        })
+      return sticker
+    })
+  }
+
+  function history(stickerId: string) {
+    return store
+      .select({
+        id: revisions.id,
+        created_at: revisions.created_at,
+        model: revisions.model,
+        prompt_version: revisions.prompt_version,
+        data: revisions.data,
+        embedding_model: revisions.embedding_model,
+        active: sql<boolean>`${revisions.id} = ${stickers.active_revision}`,
+      })
+      .from(revisions)
+      .innerJoin(stickers, eq(stickers.id, revisions.sticker_id))
+      .where(eq(revisions.sticker_id, stickerId))
+      .orderBy(desc(revisions.created_at), revisions.id)
+  }
+
+  return {
+    listCollections,
+    createCollection,
+    listSets,
+    updateCollectionContext,
+    updateSetContext,
+    listStickers,
+    followSet,
+    unfollowSet,
+    setOverride,
+    removeOverride,
+    listEligibleStickerIds,
+    setTags,
+    history,
+  }
+}

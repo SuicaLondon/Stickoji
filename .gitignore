@@ -1,0 +1,30 @@
+# Dependencies and build output
+node_modules/
+.pnpm-store/
+dist/
+.vercel/
+
+# Environment and credentials
+.env*
+!.env.example
+*.key
+*.pem
+
+# Local data and backups
+.local/
+.scratch/
+*.backup
+*.dump
+*.sql.gz
+
+# Test reports and logs
+playwright-report/
+test-results/
+*.log
+
+# Local tools
+.agents/
+.claude/
+.codex/
+.impeccable/
+.DS_Store

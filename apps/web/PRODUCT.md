@@ -1,0 +1,60 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Dashboard users curate Telegram sticker sets, correct identification mistakes and test searches.
+They often repeat the same query after a change. Preserve their place in long lists and keep
+the artwork in view while they decide between versions.
+
+## Product Purpose
+
+Help admins make stickers easy to find across languages. A useful result lets them trace a
+match to the right character, appearance, lettering or intent. The
+[glossary](../../GLOSSARY.md) defines these terms.
+
+## Positioning
+
+The dashboard manages the catalog shared with the bot. The search playground compares four
+retrieval methods within collections the admin chooses. Make that scope visible throughout.
+
+## Operating Context
+
+Local development opens without sign-in by default. Protected dashboards require an owner
+account. A bot admin invitation grants access to admin commands in private chat only.
+The hosted preview is read-only. Support desktop workspaces and narrow phone screens.
+The API handles Telegram and paid provider requests. Keep credentials on the server.
+
+## Capabilities and Constraints
+
+Import one regular Telegram set by share link. Let admins assign it to collections, add character
+context and confirm an estimated cost before starting analysis. Keep the current version
+searchable while an owner compares the new analysis with the current version.
+
+## Brand Commitments
+
+Use the [Sticko album design](DESIGN.md). Give the original artwork visual priority and keep
+status, controls and labels legible around it.
+
+## Evidence on Hand
+
+Use the local illustrations in `public/art` and synthetic test fixtures in `e2e/fixtures`.
+Keep private sticker samples out of commits. Use observed results for performance and cost claims.
+
+## Product Principles
+
+- Separate reversible edits, paid actions and publication.
+- Distinguish missing data from zero usage, empty results and failed requests.
+- Show which method answered, any fallback and the agent's tool calls. Keep reasoning private.
+- Preserve original lettering and user tags across interface languages.
+
+## Accessibility & Inclusion
+
+Target WCAG 2.2 AA. Provide keyboard access, visible focus, labeled controls, reduced motion
+and status icons paired with text. Support English and Traditional Chinese in the interface
+and mixed scripts in sticker content and queries.

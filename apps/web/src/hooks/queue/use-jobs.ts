@@ -1,0 +1,92 @@
+import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+import { get, jobEventsUrl, post, readOnlyPreview } from '../../api/client'
+import { keys } from '../../api/query-keys'
+import type { Job } from '../../types/api'
+import { hasPendingJobs, latestJobs } from '../../utils/queue/jobs'
+import { useAction } from '../app/use-action'
+
+export function useJobs() {
+  return useQuery({
+    queryKey: keys.jobs,
+    queryFn: () => get('/jobs'),
+    // Keep progress moving through a temporary stream disconnect.
+    refetchInterval: (query) => {
+      if (!readOnlyPreview && hasPendingJobs(query.state.data)) return 2000
+      return false
+    },
+  })
+}
+
+// The newest job of each given sticker, in the given order. It waits for a job list fetched
+// after the caller mounted, so a receipt never shows the states from before its import.
+export function useStickerJobs(ids: readonly string[]) {
+  const jobs = useJobs()
+  if (!jobs.isSuccess || !jobs.isFetchedAfterMount) return undefined
+  const latest = latestJobs(jobs.data)
+  return ids.flatMap((id) => latest.get(id) ?? [])
+}
+
+export const useRetryJob = () =>
+  useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage])
+
+// Refreshes the given queries whenever the count changes after its first known value.
+function useRefreshOnChange(count: number | undefined, queryKeys: readonly QueryKey[]) {
+  const client = useQueryClient()
+  const previous = useRef(count)
+  useEffect(() => {
+    const changed = previous.current !== undefined && count !== previous.current
+    previous.current = count
+    if (count === undefined || !changed) return
+    for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey })
+  }, [count, client, queryKeys])
+}
+
+// A new revision can change which characters a sticker shows and which subjects are unresolved.
+// A completed job may also have closed a review.
+const catalogKeys = [
+  keys.stickers,
+  keys.sets,
+  keys.scope,
+  keys.usage,
+  keys.characterBindings,
+  keys.unidentified,
+  keys.reviews,
+]
+const usageKeys = [keys.usage]
+const reviewKeys = [keys.reviews]
+const inState = (jobs: Job[] | undefined, state: Job['state']) =>
+  jobs?.filter((job) => job.state === state).length
+
+// When a job finishes, refresh the stickers whose active revision may have changed. A job that
+// becomes held adds a held charge, and one that leaves held settled it. A reanalysis that ends
+// in review adds a proposal, and a decision takes one away.
+export function useQueueSync(jobs: Job[] | undefined) {
+  const client = useQueryClient()
+  useEffect(() => {
+    if (readOnlyPreview) return
+    // One stream per dashboard. The server sends a refresh on every connection, including
+    // reconnects. Group bursts from a batch into one read without delaying a long batch.
+    const events = new EventSource(jobEventsUrl)
+    let timer: number | undefined
+    // A stream can close while the page is idle because the owner session ended.
+    events.onerror = () => void client.invalidateQueries({ queryKey: keys.session })
+    events.onmessage = () => {
+      if (timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        void client.invalidateQueries({ queryKey: keys.jobs })
+      }, 200)
+    }
+    return () => {
+      events.close()
+      window.clearTimeout(timer)
+    }
+  }, [client])
+
+  useRefreshOnChange(inState(jobs, 'completed'), catalogKeys)
+  useRefreshOnChange(inState(jobs, 'held'), usageKeys)
+  useRefreshOnChange(inState(jobs, 'review'), reviewKeys)
+}
+
+export type RetryJob = ReturnType<typeof useRetryJob>

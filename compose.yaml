@@ -1,0 +1,19 @@
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    ports:
+      - '127.0.0.1:55432:5432'
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: sticko
+    volumes:
+      - catalog_pg18:/var/lib/postgresql
+      - ./apps/api/init-test.sql:/docker-entrypoint-initdb.d/test.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d sticko']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  catalog_pg18:

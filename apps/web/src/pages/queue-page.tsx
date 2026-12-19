@@ -1,0 +1,34 @@
+import { JobFilters } from '../components/queue/job-filters'
+import { JobResults } from '../components/queue/job-results'
+import { LiveIndicator } from '../components/queue/live-indicator'
+import { QueueBanners } from '../components/queue/queue-banners'
+import { Notice } from '../components/ui/notice'
+import { PageHeader } from '../components/ui/page-header'
+import { useErrorMessage } from '../hooks/app/use-error-message'
+import { useI18n } from '../hooks/app/use-i18n'
+import { useJobFilter } from '../hooks/queue/use-job-filter'
+import { useJobs, useRetryJob } from '../hooks/queue/use-jobs'
+import { hasPendingJobs } from '../utils/queue/jobs'
+
+export function QueuePage({ userId }: { userId?: string }) {
+  const { messages } = useI18n()
+  const errorMessage = useErrorMessage()
+  const jobs = useJobs()
+  const list = jobs.data ?? []
+  const filter = useJobFilter(list)
+  const retry = useRetryJob()
+  return (
+    <div className="flex flex-col">
+      <PageHeader title={messages.queue.title}>
+        {hasPendingJobs(list) && <LiveIndicator />}
+      </PageHeader>
+      <div className="flex flex-col gap-4 px-5 pb-5 lg:px-8 lg:pb-8">
+        <QueueBanners jobs={list} owner={Boolean(userId)} />
+        {retry.isError && <Notice tone="danger">{errorMessage(retry.error)}</Notice>}
+        {jobs.isError && <Notice tone="danger">{errorMessage(jobs.error)}</Notice>}
+        <JobFilters counts={filter.counts} value={filter.filter} onChange={filter.setFilter} />
+        <JobResults loaded={jobs.isSuccess} total={list.length} jobs={filter.shown} retry={retry} />
+      </div>
+    </div>
+  )
+}

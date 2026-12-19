@@ -1,0 +1,76 @@
+import type { ComponentType } from 'react'
+import { readOnlyPreview } from './api/client'
+import { useI18n } from './hooks/app/use-i18n'
+import { SessionGate, type Owner } from './components/shell/session-gate'
+import { SideNav } from './components/shell/side-nav'
+import { drawerQuery, useMediaQuery } from './hooks/app/use-media-query'
+import { useRoute, type Page } from './hooks/app/use-route'
+import { useJobs, useQueueSync } from './hooks/queue/use-jobs'
+import { useStickers } from './hooks/sticker/use-stickers'
+import { CharactersPage } from './pages/characters-page'
+import { CollectionsPage } from './pages/collections-page'
+import { ImportPage } from './pages/import-page'
+import { LibraryPage } from './pages/library-page'
+import { ManagementPage } from './pages/management-page'
+import { QueuePage } from './pages/queue-page'
+import { SearchPage } from './pages/search-page'
+import { UsagePage } from './pages/usage-page'
+import { isOpen } from './utils/queue/jobs'
+
+const views: Record<Page, ComponentType<{ userId?: string }>> = {
+  library: LibraryPage,
+  import: ImportPage,
+  collections: CollectionsPage,
+  characters: CharactersPage,
+  queue: QueuePage,
+  search: SearchPage,
+  usage: UsagePage,
+  management: ManagementPage,
+}
+
+export function App() {
+  return <SessionGate>{(owner) => <Dashboard key={owner?.userId} owner={owner} />}</SessionGate>
+}
+
+function Dashboard({ owner }: { owner?: Owner }) {
+  const { messages } = useI18n()
+  const { page: requested, params } = useRoute()
+  let page = requested
+  if (!owner && page === 'management') page = 'library'
+  const jobs = useJobs()
+  const stickers = useStickers()
+  // Only a mounted sticker drawer can take over keyboard navigation.
+  const selectedId = params.get('sticker')
+  const drawerOpen =
+    useMediaQuery(drawerQuery) &&
+    page === 'library' &&
+    selectedId !== null &&
+    stickers.data?.some((sticker) => sticker.id === selectedId)
+  useQueueSync(jobs.data)
+  const View = views[page]
+  return (
+    <div className="flex h-screen flex-col lg:grid lg:grid-cols-shell">
+      <div inert={drawerOpen} className="lg:min-h-0">
+        <SideNav
+          owner={owner}
+          current={page}
+          badges={{ library: stickers.data?.length, queue: jobs.data?.filter(isOpen).length }}
+        />
+      </div>
+      {/* A collection's or a character's page is a place of its own, so it opens scrolled to its
+          top. Every scroll area is `relative`: it then holds its visually hidden text, which would
+          otherwise stretch the document behind it. */}
+      <main
+        key={`${page}/${params.get('tab') ?? ''}/${params.get('collection') ?? ''}/${params.get('character') ?? ''}`}
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        {readOnlyPreview && (
+          <p className="bg-warn-soft px-5 py-2 text-small text-warn lg:px-8">
+            {messages.app.preview}
+          </p>
+        )}
+        <View userId={owner?.userId} />
+      </main>
+    </div>
+  )
+}
