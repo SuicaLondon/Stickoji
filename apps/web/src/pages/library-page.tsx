@@ -1,5 +1,5 @@
 import { ImagePlus } from 'lucide-react'
-import { canEditCatalog, hostedDashboard } from '../dashboard'
+import { canEditCatalog, canImportTelegram } from '../dashboard'
 import { StickerInspector } from '../components/inspector/sticker-inspector'
 import { LibraryFilters } from '../components/library/library-filters'
 import { LibraryResults } from '../components/library/library-results'
@@ -30,7 +30,7 @@ export function LibraryPage() {
             onValueChange={library.setText}
             className="w-80 max-md:w-full"
           />
-          {!hostedDashboard && (
+          {canImportTelegram && (
             <Button variant="primary" onClick={() => navigate('import')}>
               <ImagePlus aria-hidden className="size-4" />
               {m.importAction}

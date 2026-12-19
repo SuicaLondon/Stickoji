@@ -40,11 +40,11 @@ export function TelegramReceipt({
     <ImportReceipt title={title} anotherLabel={m.another} onAnother={onAnother}>
       <StepList label={m.progress}>
         <ProgressStep state="done" title={m.stepImport} description={saved} />
-        <TelegramAnalysisStep imported={imported} />
+        {imported.preview.analysisEnabled && <TelegramAnalysisStep imported={imported} />}
       </StepList>
       <div className="flex w-full flex-col gap-3 border-t border-line pt-4">
         <SetFollowChips setId={imported.receipt.setId} />
-        <TelegramStartAnalysis imported={imported} />
+        {imported.preview.analysisEnabled && <TelegramStartAnalysis imported={imported} />}
       </div>
     </ImportReceipt>
   )

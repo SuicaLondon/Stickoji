@@ -69,6 +69,8 @@ const updates = z.array(
   }),
 )
 const sentMessage = z.object({ message_id: z.int() })
+export const telegramUpdate = updates.element
+const allowedUpdates = ['message', 'callback_query', 'inline_query']
 
 const envelope = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), result: z.unknown() }),
@@ -91,6 +93,9 @@ type ApiOperation =
   | 'getFile'
   | 'getMe'
   | 'getUpdates'
+  | 'setWebhook'
+  | 'deleteWebhook'
+  | 'getWebhookInfo'
   | 'sendMessage'
   | 'editMessageText'
   | 'sendChatAction'
@@ -194,10 +199,40 @@ export function createTelegramClient(token: string, fetcher: typeof fetch = fetc
     getUpdates(offset: number | undefined, signal: AbortSignal) {
       return request(
         'getUpdates',
-        { offset, timeout: 10, allowed_updates: ['message', 'callback_query', 'inline_query'] },
+        { offset, timeout: 10, allowed_updates: allowedUpdates },
         updates,
         signal,
       )
+    },
+
+    webhookInfo() {
+      return request(
+        'getWebhookInfo',
+        {},
+        z.object({
+          url: z.string(),
+          pending_update_count: z.int(),
+          last_error_date: z.int().optional(),
+        }),
+      )
+    },
+
+    setWebhook(url: string, secret: string) {
+      return request(
+        'setWebhook',
+        {
+          url,
+          secret_token: secret,
+          allowed_updates: allowedUpdates,
+          max_connections: 8,
+          drop_pending_updates: false,
+        },
+        z.literal(true),
+      )
+    },
+
+    deleteWebhook() {
+      return request('deleteWebhook', { drop_pending_updates: false }, z.literal(true))
     },
 
     sendMessage(chatId: number, text: string, signal: AbortSignal, buttons?: TelegramButtons) {

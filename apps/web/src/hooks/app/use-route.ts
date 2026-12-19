@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { hostedDashboard } from '../../dashboard'
+import { canImportTelegram } from '../../dashboard'
 
 const allPages = [
   'library',
@@ -12,7 +12,7 @@ const allPages = [
   'management',
 ] as const
 export type Page = (typeof allPages)[number]
-export const pages = allPages.filter((page) => !hostedDashboard || page !== 'import')
+export const pages = allPages.filter((page) => canImportTelegram || page !== 'import')
 
 type Values = Record<string, string | null>
 

@@ -7,10 +7,11 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/index.mjs": {
-      "maxDuration": 30,
+      "maxDuration": 300,
       "includeFiles": "apps/api/node_modules/swagger-ui-dist/{swagger-ui.css,swagger-ui-bundle.js}"
     }
   },
+  "crons": [{ "path": "/api/telegram/cleanup", "schedule": "0 0 * * *" }],
   "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
   "headers": [
     {

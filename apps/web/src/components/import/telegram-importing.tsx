@@ -29,7 +29,9 @@ export function TelegramImporting({ preview }: { preview: TelegramPreview }) {
       >
         <ProgressBar label={t(m.importingSet, { name: preview.name })} />
       </ProgressStep>
-      <ProgressStep state={plan.state} title={m.stepAnalysis} description={plan.description} />
+      {preview.analysisEnabled && (
+        <ProgressStep state={plan.state} title={m.stepAnalysis} description={plan.description} />
+      )}
     </StepList>
   )
 }

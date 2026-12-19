@@ -12,7 +12,7 @@ bot is receiving Telegram updates.
 | [Dashboard](../apps/web/src)                        | React and Vite on loopback port 5173. The browser sends requests to the same origin through the [Vite proxy](../apps/web/vite.config.ts).     |
 | [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
 | [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
-| [Vercel handler](../apps/api/src/vercel-preview.ts) | An owner-only dashboard for production and PR previews. It starts no bot or worker.                                                          |
+| [Vercel handler](../apps/api/src/vercel.ts) | The owner dashboard, production Telegram webhook and daily cleanup task. No persistent poller or analysis worker. |
 
 The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
 Development uses a pooled Neon connection. Explicit migrations use a direct connection
@@ -24,9 +24,29 @@ environment after owner authentication. Both environments support catalog reads 
 Lettering and Description search. PR previews keep the catalog read-only and have no
 bot credentials. Production can fetch imported artwork and allows a fixed set of
 catalog edits. Owners can create collections, change membership and context, manage
-characters and variants, review identities and edit manual tags. The bot reads these
-changes from the shared database. Imports, paid requests, analysis publication and
-account or billing changes stay on the local dashboard.
+characters and variants, review identities and edit manual tags. They can preview a
+Telegram set and confirm the import within 30 minutes. Preview samples belong to
+the initiating owner. The bot reads published changes from the shared database.
+Paid dashboard requests, analysis publication and billing changes stay local.
+
+### Telegram delivery
+
+The [local poller](../apps/api/src/telegram-bot.ts) and [production webhook](../apps/api/src/vercel-telegram.ts)
+share [the same handlers](../apps/api/src/telegram-runtime.ts). Only one receiver
+can run for a token. Registration is an explicit [operator action](../README.md#run-the-bot-on-vercel).
+Each delivery must carry the Telegram secret header and reach the configured origin.
+Dashboard cookies grant no access to this endpoint.
+
+The [delivery store](../apps/api/src/repositories/telegram-updates.ts) records update IDs
+before dispatch. Telegram retries a busy private sender while other senders and inline
+queries proceed. Inline handlers check for newer input before replying. The handler
+awaits outgoing replies. Once processing starts, a failed delivery may need a new
+user request because replaying it could repeat a message, import or charge.
+
+The hosted bot uses [encrypted continuations](../apps/api/src/repositories/telegram-bot-state.ts)
+for private follow-ups, inline handoffs and import choices. The database stores
+opaque lookup keys. Each entry expires after ten minutes. A rotated bot token
+invalidates outstanding entries and requires webhook registration again.
 
 ### Where to change behavior
 
@@ -35,7 +55,7 @@ account or billing changes stay on the local dashboard.
   Swagger UI and the schema. Follow the [type generation steps](../README.md#api-and-dashboard-types)
   after a contract change.
 - [Services](../apps/api/src/services) implement the workflows. The [API bootstrap](../apps/api/src/bootstrap.ts)
-  and [bot entry point](../apps/api/src/telegram-bot.ts) supply their dependencies.
+  and [bot runtime](../apps/api/src/telegram-runtime.ts) supply their dependencies.
 - [Repositories](../apps/api/src/repositories) own queries and transactions against the
   [Drizzle schema](../apps/api/src/platform/schema.ts). Apply database changes through
   [migrations](../apps/api/migrations). [Platform adapters](../apps/api/src/platform)
@@ -131,12 +151,11 @@ identity. Explicit bindings and manual tags survive reanalysis.
   for deduplication and the daily allowance. The allowance counts only requests since
   midnight UTC. Duplicate detection also covers recent requests from the previous day.
 
-The [bot cleanup task](../apps/api/src/services/search-turn-cleanup.ts) runs on startup
-and at midnight UTC. Each run makes one [database deletion](../apps/api/src/repositories/telegram-search-store.ts)
-using the database clock. It removes only private search turns older than 24 hours.
-The timer runs independently of searches and Telegram polling. A failed run logs a
-warning and leaves the rows for the next run. Subscriptions and billing records are
-unaffected.
+The [local cleanup task](../apps/api/src/services/search-turn-cleanup.ts) runs on startup
+and at midnight UTC. In production, [Vercel Cron](../vercel.json) calls the separate
+cleanup endpoint with a bearer secret once a day. It deletes expired continuations
+and removes delivery and AI turn records older than 24 hours. Subscriptions and
+billing records are unaffected.
 
 ## Paid operations
 

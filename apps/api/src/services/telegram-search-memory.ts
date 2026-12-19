@@ -1,14 +1,11 @@
-import type { SearchConstraints } from '../contracts/inference.js'
-
-export type SearchInput = {
-  mode: 'keyword' | 'ask' | 'offer'
-  query: string
-  collectionId?: string
-  clues?: SearchConstraints
-}
+import {
+  continuationSeconds,
+  maxSearchEntries,
+  type SearchInput,
+} from '../contracts/telegram-state.js'
 
 type Entry = { input: SearchInput; timer: NodeJS.Timeout }
-const lifetimeMs = 10 * 60_000
+const lifetimeMs = continuationSeconds * 1000
 
 // Links and buttons carry opaque keys. Only the original sender can resume a search.
 export function createSearchMemory() {
@@ -32,7 +29,7 @@ export function createSearchMemory() {
   function remember(userId: number, key: string, input: SearchInput) {
     const items = senders.get(userId) ?? new Map<string, Entry>()
     const oldest = items.keys().next().value
-    if (items.size >= 32 && oldest) take(userId, oldest)
+    if (items.size >= maxSearchEntries && oldest) take(userId, oldest)
     take(userId, key)
     const timer = setTimeout(() => take(userId, key), lifetimeMs).unref()
     items.set(key, { input, timer })

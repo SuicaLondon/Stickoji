@@ -286,7 +286,7 @@ it('keeps collection prefixes on one-tap AI retries, with no implicit or duplica
 
 it('transfers only the original sender’s inline miss, then waits for an explicit AI tap', async () => {
   const { bot, send, options, client, tap, decide } = fixture()
-  const key = bot.continuePrivately(1, 'a penguin with a heart', 'friends')
+  const key = await bot.continuePrivately(1, 'a penguin with a heart', 'friends')
   expect(key).toMatch(/^retry_[a-zA-Z0-9_-]{1,58}$/)
   const start = '/start ' + key
   await send(start, 2)
@@ -306,7 +306,7 @@ it('transfers only the original sender’s inline miss, then waits for an explic
 it('does not forward an expired or revoked query to AI or another collection', async () => {
   vi.useFakeTimers()
   const { bot, send, options, client, tap } = fixture()
-  const key = bot.continuePrivately(1, 'the original', 'friends')
+  const key = await bot.continuePrivately(1, 'the original', 'friends')
   await vi.advanceTimersByTimeAsync(600000)
   await send('/start ' + key)
   expect(client.sendMessage.mock.lastCall?.[1]).toContain('expired')
@@ -317,7 +317,7 @@ it('does not forward an expired or revoked query to AI or another collection', a
   expect(client.sendMessage.mock.lastCall?.[1]).toContain('unavailable')
   expect(options.claimTurn).not.toHaveBeenCalled()
   expect(options.search).toHaveBeenCalledTimes(1)
-  const old = bot.continuePrivately(1, 'test')
+  const old = await bot.continuePrivately(1, 'test')
   await send('/new')
   await send('/start ' + old)
   expect(client.sendMessage.mock.lastCall?.[1]).toContain('expired')

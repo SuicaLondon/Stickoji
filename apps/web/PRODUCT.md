@@ -28,8 +28,8 @@ vector and agent searches. Make the selected collections visible throughout.
 
 Local development opens without sign-in by default. Protected dashboards require an owner
 account. A bot admin invitation grants access to admin commands in private chat only.
-Hosted previews are read-only. Production owners can manage collections, characters and
-existing stickers. Keep imports, AI requests, analysis decisions and account or billing changes
+Hosted previews are read-only. Production owners can import Telegram sticker sets by link
+and manage collections, characters and stickers. Keep AI requests, analysis decisions and account or billing changes
 on the local dashboard. Support desktop workspaces and narrow phone screens. The API handles
 Telegram and paid provider requests. Keep credentials on the server.
 

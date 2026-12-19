@@ -1,0 +1,289 @@
+import { eq } from 'drizzle-orm'
+import type { Pool } from 'pg'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { orm } from './platform/db.js'
+import { provider } from './platform/provider.js'
+import {
+  auditLog,
+  collections,
+  collectionSubscriptions,
+  jobs,
+  privateSearchTurns,
+  stickers,
+  telegramBotState,
+  telegramUpdates,
+  usageEvents,
+} from './platform/schema.js'
+import { createTelegramClient } from './platform/telegram/client.js'
+import { cleanupPath, webhookPath, webhookSecret } from './platform/telegram/webhook.js'
+import { createTelegramUpdates } from './repositories/telegram-updates.js'
+import { dockerFixture } from './testing/docker-fixture.js'
+import { simulatedTelegram } from './testing/simulated-telegram.js'
+import { testDatabase } from './testing/test-db.js'
+import { createHostedBot } from './vercel-telegram.js'
+import handler from './vercel.js'
+
+const origin = 'https://bot.example.test'
+const token = '1234:synthetic'
+const env = {
+  VERCEL_ENV: 'production',
+  TELEGRAM_BOT_TOKEN: token,
+  TELEGRAM_OWNER_IDS: '123',
+  TELEGRAM_CLIENT_ID: '1234',
+  DASHBOARD_ORIGIN: origin,
+  TELEGRAM_OPENAI_API_KEY: 'synthetic',
+  CRON_SECRET: 'synthetic-scheduler-secret',
+}
+const secret = webhookSecret(token)
+const sender = { id: 123, first_name: 'Example' }
+const chat = { id: sender.id, type: 'private' }
+const privateMessage = (id: number, text: string) => ({
+  update_id: id,
+  message: { from: sender, chat, text },
+})
+const request = (body: object, proof = secret) =>
+  new Request(origin + webhookPath, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': proof },
+    body: JSON.stringify(body),
+  })
+let db: Pool
+let dispose: () => Promise<void>
+
+beforeAll(async () => {
+  if (process.env.DOCKER_TEST === '1') {
+    const fixture = await dockerFixture('webhook_')
+    db = fixture.db
+    dispose = fixture.dispose
+  } else {
+    db = await testDatabase()
+    dispose = () => db.end()
+  }
+}, 20_000)
+afterAll(async () => dispose?.())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+})
+
+it('rejects previews and unsigned requests before looking up senders', async () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  vi.stubEnv('VERCEL_ENV', 'preview')
+  const message = privateMessage(1, '/start')
+  expect((await handler.fetch(request(message))).status).toBe(404)
+  expect((await handler.fetch(new Request(origin + cleanupPath))).status).toBe(404)
+  expect(() => createHostedBot(db, { ...env, VERCEL_ENV: 'preview' })).toThrow()
+  expect(() => createHostedBot(db, { ...env, TELEGRAM_CLIENT_ID: '123' })).toThrow()
+  const receive = createHostedBot(db, env)
+  expect((await receive(request(message, 'wrong'))).status).toBe(401)
+  expect((await receive(request(message, ''))).status).toBe(401)
+  expect((await receive(new Request(origin + webhookPath))).status).toBe(405)
+  expect((await receive(request({}))).status).toBe(400)
+  const group = { ...message.message, chat: { id: -99, type: 'group' } }
+  expect((await receive(request({ update_id: 2, message: group }))).status).toBe(204)
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it.runIf(process.env.DOCKER_TEST === '1')(
+  'checks hosted readiness before switching Telegram',
+  async () => {
+    const probe = () => request({ update_id: 0 })
+    const receive = createHostedBot(db, env)
+    expect((await receive(probe())).status).toBe(204)
+    expect((await createHostedBot(db, { ...env, CRON_SECRET: '' })(probe())).status).toBe(503)
+    // Keep the relation in this test schema so the search path cannot fall back to public.
+    await db.query('ALTER TABLE telegram_bot_state RENAME COLUMN expires_at TO unavailable')
+    try {
+      await expect(receive(probe())).rejects.toThrow()
+    } finally {
+      await db.query('ALTER TABLE telegram_bot_state RENAME COLUMN unavailable TO expires_at')
+    }
+  },
+)
+
+it('allows Telegram to retry a failed lookup without forgetting the pending update', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ ok: true, result: { username: 'TestBot' } }))
+    .mockResolvedValueOnce(Response.json({ ok: true, result: { message_id: 1 } }))
+  vi.stubGlobal('fetch', fetcher)
+  const receive = createHostedBot(db, env)
+  const start = privateMessage(3, '/start')
+  expect((await receive(request(start))).status).toBe(503)
+  expect((await receive(request(privateMessage(4, '/collections')))).status).toBe(503)
+  expect((await receive(request(start))).status).toBe(204)
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  await receive(request(privateMessage(4, '/unknown')))
+})
+
+it('can switch delivery in either direction without dropping pending messages', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ok: true, result: true }))
+  const client = createTelegramClient(token, fetcher)
+  await client.setWebhook(origin + webhookPath, secret)
+  await client.deleteWebhook()
+  expect(secret).not.toContain(token)
+  expect(secret).toMatch(/^[a-zA-Z0-9_-]+$/)
+  const bodies = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+  expect(bodies).toEqual([
+    {
+      url: origin + webhookPath,
+      secret_token: secret,
+      allowed_updates: ['message', 'callback_query', 'inline_query'],
+      max_connections: 8,
+      drop_pending_updates: false,
+    },
+    { drop_pending_updates: false },
+  ])
+})
+
+it('handles subscriptions, import, keyword, inline and AI retries across cold starts', async () => {
+  const store = orm(db)
+  const [collection] = await store.insert(collections).values({ name: 'Sample' }).returning()
+  const pack = 'e2e_garden_by_sticko_bot'
+  const bot = simulatedTelegram()
+  const messages: string[] = []
+  const sent: string[] = []
+  const answers: unknown[] = []
+  const unexpected: string[] = []
+  const ok = (result: unknown) => Response.json({ ok: true, result })
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    const method = url.pathname.split('/').at(-1)!
+    const body = JSON.parse(String(init?.body ?? '{}'))
+    if (url.hostname === 'api.telegram.org') {
+      if (method === 'getMe') return ok({ username: 'TestBot' })
+      if (method === 'getStickerSet') return ok(await bot.getStickerSet(body.name))
+      if (method === 'getFile') return ok({ file_path: 'files/' + body.file_id.split(':')[1] })
+      if (url.pathname.startsWith('/file/'))
+        return new Response(new Uint8Array(await bot.downloadSticker(pack + ':' + method)))
+      if (method === 'answerInlineQuery') {
+        answers.push(body)
+        return ok(true)
+      }
+      if (method === 'sendChatAction') return ok(true)
+      if (method === 'sendMessage') {
+        messages.push(body.text)
+        return ok({ message_id: messages.length })
+      }
+      if (method === 'sendSticker') {
+        sent.push(body.sticker)
+        return ok({ message_id: 10 + sent.length })
+      }
+    }
+    unexpected.push(method)
+    throw new Error('Unexpected network request.')
+  }
+  vi.stubGlobal('fetch', fetcher)
+  const decide = vi.spyOn(provider, 'decide').mockResolvedValue({
+    value: {
+      calls: [],
+      ids: [],
+      clarification: 'Which color?',
+      constraints: { subject: 'garden', motion: 'any' },
+    },
+    inputTokens: 30,
+    outputTokens: 5,
+  })
+  async function deliver(update: object) {
+    const response = await createHostedBot(db, env)(request(update))
+    expect(response.status).toBe(204)
+  }
+  const sub = privateMessage(10, '/start sub_' + collection.id)
+  await deliver(sub)
+  await deliver(sub)
+  expect(messages).toHaveLength(1)
+  expect(await store.select().from(collectionSubscriptions)).toHaveLength(1)
+  await deliver(privateMessage(11, '/import'))
+  const upload = { update_id: 12, message: { from: sender, chat, sticker: { set_name: pack } } }
+  await deliver(upload)
+  await deliver(upload)
+  expect(messages.at(-1)).toContain('Stickers: 5')
+  expect(messages.filter((text) => text.startsWith('Added'))).toHaveLength(1)
+  expect(await store.select().from(stickers)).toHaveLength(5)
+  expect(await store.select().from(auditLog).where(eq(auditLog.source, 'telegram'))).toContainEqual(
+    expect.objectContaining({ actorId: 123n, source: 'telegram' }),
+  )
+  expect(await store.select().from(jobs)).toEqual([])
+  await store.update(stickers).set({ manual_tags: ['sunny'] })
+  await deliver(privateMessage(13, 'sunny'))
+  expect(sent).toHaveLength(3)
+  await deliver({
+    update_id: 14,
+    inline_query: { id: 'query', query: 'Sample sunny', offset: '', from: sender },
+  })
+  expect(answers).toMatchObject([
+    { inline_query_id: 'query', is_personal: true, results: expect.any(Array) },
+  ])
+  expect(answers[0]).toHaveProperty('results.length', 5)
+  expect(decide).not.toHaveBeenCalled()
+  expect(await store.select().from(usageEvents)).toEqual([])
+  const ask = privateMessage(15, '/ask sunny')
+  await deliver(ask)
+  await deliver(ask)
+  expect(decide).toHaveBeenCalledTimes(1)
+  expect(messages.at(-1)).toContain('Which color?')
+  await deliver({
+    update_id: 16,
+    message: {
+      chat,
+      from: sender,
+      text: 'blue',
+      reply_to_message: { message_id: messages.length },
+    },
+  })
+  expect(decide).toHaveBeenCalledTimes(2)
+  expect(decide.mock.calls[1][0].constraints?.subject).toEqual('garden')
+  expect(unexpected).toEqual([])
+}, 15_000)
+
+it('serializes private requests per sender, expires abandoned claims and ignores superseded queries', async () => {
+  const first = createTelegramUpdates(db)
+  const second = createTelegramUpdates(db)
+  expect(await first.claim(21, 'one', false)).toBe('claimed')
+  expect(await second.claim(21, 'one', false)).toBe('duplicate')
+  expect(await second.claim(22, 'one', false)).toBe('busy')
+  expect(await second.claim(23, 'two', false)).toBe('claimed')
+  await first.release(21)
+  expect(await second.claim(24, 'one', false)).toBe('busy')
+  expect(await second.claim(22, 'one', false)).toBe('claimed')
+  await orm(db)
+    .update(telegramUpdates)
+    .set({ receivedAt: new Date(Date.now() - 6 * 60_000) })
+    .where(eq(telegramUpdates.id, 22))
+  expect(await first.claim(24, 'one', false)).toBe('claimed')
+  expect(await first.claim(25, 'one', true)).toBe('claimed')
+  expect(await second.claim(26, 'one', true)).toBe('claimed')
+  expect(await first.isCurrent(25, 'one')).toBe(false)
+  expect(await second.isCurrent(26, 'one')).toBe(true)
+})
+
+it('requires a separate scheduler secret and cleans expired entries only', async () => {
+  const store = orm(db)
+  const old = new Date(Date.now() - 25 * 3600_000)
+  await store.insert(telegramUpdates).values([{ id: 31, receivedAt: old }, { id: 32 }])
+  await store.insert(privateSearchTurns).values([
+    { update_id: 31n, telegram_user_id: 123n, created_at: old },
+    { update_id: 32n, telegram_user_id: 123n },
+  ])
+  await store
+    .insert(telegramBotState)
+    .values({ key: 'expired', owner: 'one', value: 'opaque', expiresAt: old })
+  const receive = createHostedBot(db, env)
+  function clean(value: string) {
+    return receive(
+      new Request(origin + cleanupPath, { headers: { authorization: 'Bearer ' + value } }),
+    )
+  }
+  expect((await clean(secret)).status).toBe(401)
+  expect((await clean(env.CRON_SECRET)).status).toBe(204)
+  expect(
+    await store.select().from(telegramBotState).where(eq(telegramBotState.key, 'expired')),
+  ).toEqual([])
+  expect((await store.select().from(telegramUpdates)).map((r) => r.id)).not.toContain(31)
+  expect((await store.select().from(telegramUpdates)).map((r) => r.id)).toContain(32)
+  expect((await store.select().from(privateSearchTurns)).map((r) => r.update_id)).not.toContain(31n)
+  expect((await store.select().from(privateSearchTurns)).map((r) => r.update_id)).toContain(32n)
+})

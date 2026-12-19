@@ -2,16 +2,18 @@ import { randomBytes } from 'node:crypto'
 import { collectionStart } from '../catalog/telegram-collection-links.js'
 import { normalize, parseQuery } from '../catalog/telegram-query.js'
 import type { SearchConstraints } from '../contracts/inference.js'
+import type { SearchInput } from '../contracts/telegram-state.js'
 import type {
   createTelegramClient,
   TelegramButtons,
   TelegramUpdate,
 } from '../platform/telegram/client.js'
 import type { createSubscriptionRepository } from '../repositories/subscription-store.js'
+import type { createTelegramBotState } from '../repositories/telegram-bot-state.js'
 import type { createTelegramSearchRepository } from '../repositories/telegram-search-store.js'
 import type { createSearchService } from './discovery.js'
 import { browseButton, collectionChoices } from './telegram-collections.js'
-import { createSearchMemory, type SearchInput } from './telegram-search-memory.js'
+import { createSearchMemory } from './telegram-search-memory.js'
 
 type Client = Pick<
   ReturnType<typeof createTelegramClient>,
@@ -20,6 +22,7 @@ type Client = Pick<
 type Options = ReturnType<typeof createTelegramSearchRepository> &
   Pick<ReturnType<typeof createSubscriptionRepository>, 'listCollections'> & {
     username: string
+    memory?: ReturnType<typeof createTelegramBotState>['memory']
     agentFor(userId: number): ReturnType<typeof createSearchService>['privateTurn']
   }
 type Collection = Awaited<ReturnType<Options['listCollections']>>[number]
@@ -33,35 +36,35 @@ const refine = 'search:refine'
 const askPrefix = 'search:ask:'
 
 export function createTelegramPrivateSearch(client: Client, options: Options, signal: AbortSignal) {
-  const memory = createSearchMemory()
+  const memory = options.memory ?? createSearchMemory()
   const pending = new Map<number, { controller: AbortController; done: Promise<void> }>()
 
   function clear(userId: number) {
-    memory.clear(userId)
     pending.get(userId)?.controller.abort()
     pending.delete(userId)
+    return memory.clear(userId)
   }
 
-  function continuePrivately(
+  async function continuePrivately(
     userId: number,
     query: string,
     collectionId?: string,
     mode: 'keyword' | 'offer' = 'offer',
   ) {
     const key = collectionStart.retryPrefix + randomBytes(12).toString('base64url')
-    memory.remember(userId, key, { mode, query, collectionId })
+    await memory.remember(userId, key, { mode, query, collectionId })
     return key
   }
 
-  function inlineKeyword(userId: number, key: string, collectionId: string) {
+  async function inlineKeyword(userId: number, key: string, collectionId: string) {
     if (!key.startsWith(collectionStart.retryPrefix)) return
-    const saved = memory.take(userId, key)
+    const saved = await memory.take(userId, key)
     if (saved?.mode === 'keyword' && saved.collectionId === collectionId) return saved.query
   }
 
   // Subscribing can resume a free lookup, but must never spend an AI turn.
-  function resume(userId: number, messageId: number, collectionId: string, chatId: number) {
-    const saved = memory.take(userId, 'subscribe:' + messageId)
+  async function resume(userId: number, messageId: number, collectionId: string, chatId: number) {
+    const saved = await memory.take(userId, 'subscribe:' + messageId)
     if (!saved || (saved.collectionId && saved.collectionId !== collectionId)) return
     return enqueue({ userId, chatId }, { ...saved, collectionId })
   }
@@ -104,7 +107,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
       request.throwIfAborted()
       let mode: SearchInput['mode'] = 'offer'
       if (input.mode === 'keyword') mode = 'keyword'
-      memory.remember(userId, 'subscribe:' + sent.message_id, {
+      await memory.remember(userId, 'subscribe:' + sent.message_id, {
         mode,
         query,
         collectionId,
@@ -125,7 +128,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
 
     function rememberReply(messageId: number, constraints: SearchConstraints) {
       request.throwIfAborted()
-      memory.remember(userId, 'reply:' + messageId, {
+      return memory.remember(userId, 'reply:' + messageId, {
         mode: 'ask',
         query: '',
         collectionId,
@@ -135,7 +138,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
 
     async function prompt(text: string, constraints: SearchConstraints) {
       const sent = await client.requestReply(chatId, text, 'Describe the sticker', request)
-      rememberReply(sent.message_id, constraints)
+      await rememberReply(sent.message_id, constraints)
     }
 
     if (!query) {
@@ -147,7 +150,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
           request,
         )
         request.throwIfAborted()
-        memory.remember(userId, 'reply:' + sent.message_id, {
+        await memory.remember(userId, 'reply:' + sent.message_id, {
           mode: 'keyword',
           query: '',
           collectionId,
@@ -160,9 +163,9 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
       return prompt(question + ' OpenAI uses your clues and matching sticker details.', clues)
     }
 
-    function askButton(): TelegramButtons {
+    async function askButton(): Promise<TelegramButtons> {
       const key = askPrefix + randomBytes(12).toString('base64url')
-      memory.remember(userId, key, { mode: 'ask', query, collectionId, clues })
+      await memory.remember(userId, key, { mode: 'ask', query, collectionId, clues })
       return [[{ text: 'Ask OpenAI', callback_data: key }]]
     }
 
@@ -173,7 +176,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
         chatId,
         `Search ${scope} for “${query}” with OpenAI?`,
         request,
-        askButton(),
+        await askButton(),
       )
       return
     }
@@ -194,13 +197,13 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
         const sticker = await client.sendSticker(chatId, fileId, request, actions)
         request.throwIfAborted()
         if (actions) attached = true
-        if (constraints) rememberReply(sticker.message_id, constraints)
+        if (constraints) await rememberReply(sticker.message_id, constraints)
         if (++sent === resultLimit) break
       }
       // Access to a later sticker can disappear while earlier results are in flight.
       if (sent && buttons && !attached) {
         const message = await client.sendMessage(chatId, 'Keep searching?', request, buttons)
-        if (constraints) rememberReply(message.message_id, constraints)
+        if (constraints) await rememberReply(message.message_id, constraints)
       }
       return sent
     }
@@ -209,7 +212,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
       const matches = await options.search(userId, collections, query, 0, resultLimit, target?.name)
       request.throwIfAborted()
       let buttons
-      if (!notice) buttons = askButton()
+      if (!notice) buttons = await askButton()
       const sent = await deliver(
         matches.map(({ id }) => id),
         undefined,
@@ -298,8 +301,8 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
       const destination = { userId, chatId, updateId }
       if (callback.data === 'search:enable') return enqueue(destination, { mode: 'ask', query: '' })
       let saved
-      if (callback.data === refine) saved = memory.reply(userId, callback.message.message_id)
-      else if (callback.data.startsWith(askPrefix)) saved = memory.take(userId, callback.data)
+      if (callback.data === refine) saved = await memory.reply(userId, callback.message.message_id)
+      else if (callback.data.startsWith(askPrefix)) saved = await memory.take(userId, callback.data)
       if (saved) return enqueue(destination, saved)
       await client.sendMessage(chatId, expired, signal)
       return
@@ -313,7 +316,7 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
     if (!text.startsWith('/')) {
       const replyId = message.reply_to_message?.message_id
       if (replyId !== undefined) {
-        const saved = memory.reply(userId, replyId)
+        const saved = await memory.reply(userId, replyId)
         if (saved) return enqueue(destination, { ...saved, query: text })
       }
       return enqueue(destination, { mode: 'keyword', query: text })
@@ -324,13 +327,13 @@ export function createTelegramPrivateSearch(client: Client, options: Options, si
     const addressed = (name: string) =>
       command === name || command === name + '@' + options.username.toLowerCase()
     if (addressed('/off') || addressed('/new')) {
-      clear(userId)
+      await clear(userId)
       await client.sendMessage(chatId, 'Clues cleared. Send a keyword or use /ask.', signal)
       return
     }
     const query = words.join(' ')
     if (addressed('/start') && query.startsWith(collectionStart.retryPrefix)) {
-      const saved = memory.take(userId, query)
+      const saved = await memory.take(userId, query)
       if (saved) return enqueue(destination, saved)
       await client.sendMessage(chatId, expired, signal)
       return

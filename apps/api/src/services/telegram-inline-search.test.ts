@@ -250,3 +250,75 @@ it('discards a late miss if the user already cleared the query', async () => {
   expect(client.answerInlineQuery.mock.calls[0][0]).toBe('cleared')
   expect(handoff).not.toHaveBeenCalled()
 })
+
+it('debounces across webhook instances and waits for the private handoff and reply', async () => {
+  const repository = {
+    listCollections: vi.fn(async () => [{ id: 'winter', name: 'Winter', subscribed: false }]),
+    browse: vi.fn(),
+    search: vi.fn(),
+  }
+  const handoff = vi.fn(async () => 'retry_opaque')
+  let replied = false
+  const answerInlineQuery = vi.fn(async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    replied = true
+    return true as const
+  })
+  const instance = () =>
+    createTelegramInlineSearch(
+      { answerInlineQuery },
+      repository,
+      new AbortController().signal,
+      handoff,
+    )
+  let latest = 1
+  const first = instance().receiveWebhook(query('first', 1, 'Wint'), async () => latest === 1)
+  latest = 2
+  const second = instance().receiveWebhook(
+    query('second', 1, 'Winter snowy'),
+    async () => latest === 2,
+  )
+  await Promise.all([first, second])
+
+  expect(repository.listCollections).toHaveBeenCalledOnce()
+  expect(repository.search).not.toHaveBeenCalled()
+  expect(handoff).toHaveBeenCalledExactlyOnceWith(1, 'snowy', 'winter', 'keyword')
+  expect(replied).toBe(true)
+  expect(answerInlineQuery).toHaveBeenCalledExactlyOnceWith(
+    'second',
+    {
+      results: [],
+      button: { text: 'Subscribe to Winter', start_parameter: 'sub_winter_retry_opaque' },
+    },
+    expect.any(AbortSignal),
+  )
+})
+
+it('drops a webhook reply when a newer update arrives during search or handoff', async () => {
+  const answerInlineQuery = vi.fn()
+  for (const supersededAt of ['hit', 'miss', 'handoff']) {
+    let current = true
+    const repository = {
+      listCollections: async () => [{ id: 'winter', name: 'Winter', subscribed: true }],
+      browse: vi.fn(),
+      search: async () => {
+        if (supersededAt !== 'handoff') current = false
+        if (supersededAt === 'hit') return [{ id: 'id', fileId: 'file' }]
+        return []
+      },
+    }
+    const handoff = vi.fn(async () => {
+      current = false
+      return 'retry_opaque'
+    })
+    const inline = createTelegramInlineSearch(
+      { answerInlineQuery },
+      repository,
+      new AbortController().signal,
+      handoff,
+    )
+    await inline.receiveWebhook(query('old', 1, 'snowy'), async () => current)
+    expect(handoff.mock.calls.length > 0).toBe(supersededAt === 'handoff')
+    expect(answerInlineQuery).not.toHaveBeenCalled()
+  }
+})

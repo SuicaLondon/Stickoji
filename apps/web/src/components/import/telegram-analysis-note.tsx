@@ -5,5 +5,6 @@ export function TelegramAnalysisNote({ preview }: { preview: TelegramPreview }) 
   const { messages } = useI18n()
   const m = messages.import.telegram
   if (preview.alreadyImported) return <Notice>{m.saved}</Notice>
+  if (!preview.analysisEnabled) return <Notice>{m.importOnly}</Notice>
   return <Notice>{m.analysisOn}</Notice>
 }

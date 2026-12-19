@@ -165,11 +165,11 @@ export function createTelegramCollections(
     if (result.created) notice = `Subscribed to ${result.name}.`
     if (messageId !== undefined) {
       await show(destination, { notice, focus: id })
-      void search?.resume(userId, messageId, id, chatId)
+      await search?.resume(userId, messageId, id, chatId)
       return
     }
     let keyword
-    if (key) keyword = search?.inlineKeyword(userId, key, id)
+    if (key) keyword = await search?.inlineKeyword(userId, key, id)
     await client.sendMessage(chatId, notice, signal, [
       [searchButton(result.name, keyword)],
       [askButton, browseButton],
@@ -189,7 +189,7 @@ export function createTelegramCollections(
     }
     let notice = 'This subscription is no longer active.'
     if (result?.removed) {
-      search?.clear(userId)
+      await search?.clear(userId)
       notice = `Unsubscribed from ${result.name}.`
     }
     await show(destination, { notice, view: 'subscriptions' })

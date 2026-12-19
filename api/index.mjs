@@ -1,1 +1,1 @@
-export { default } from '../apps/api/dist/api/src/vercel-preview.js'
+export { default } from '../apps/api/dist/api/src/vercel.js'
