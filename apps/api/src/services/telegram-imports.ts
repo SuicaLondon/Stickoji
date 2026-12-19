@@ -16,7 +16,11 @@ import type { createImportRepository, ImportTransaction } from '../repositories/
 
 type Client = Pick<ReturnType<typeof createTelegramClient>, 'getStickerSet' | 'downloadSticker'>
 
-export type TelegramIntakeOptions = { client: Client }
+export type TelegramIntakeOptions = {
+  client: Client
+  analysisEnabled?: boolean
+  previewScope?: () => string
+}
 export type AdminGrant = { userId: string; grantId: string }
 
 const sampleCount = 3
@@ -24,7 +28,7 @@ const downloadConcurrency = 4
 
 export function createTelegramImportService(
   repository: ReturnType<typeof createImportRepository>,
-  { client }: TelegramIntakeOptions,
+  { client, analysisEnabled = true }: TelegramIntakeOptions,
 ) {
   async function stageFiles(
     files: TelegramStickerFile[],
@@ -79,7 +83,7 @@ export function createTelegramImportService(
           moving,
         })),
         alreadyImported: true,
-        analysisEnabled: true,
+        analysisEnabled,
       })
     }
 
@@ -116,7 +120,7 @@ export function createTelegramImportService(
       stickerCount: files.length,
       samples: samples.map(({ digest, format, moving }) => ({ digest, format, moving })),
       alreadyImported: false,
-      analysisEnabled: true,
+      analysisEnabled,
     })
   }
 

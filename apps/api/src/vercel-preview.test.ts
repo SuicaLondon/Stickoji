@@ -18,6 +18,7 @@ import {
   usageEvents,
 } from './platform/schema.js'
 import { dockerFixture } from './testing/docker-fixture.js'
+import { simulatedTelegram } from './testing/simulated-telegram.js'
 import { testDatabase } from './testing/test-db.js'
 import handler, { createHostedDashboard } from './vercel-preview.js'
 
@@ -33,6 +34,8 @@ const production = {
   ...preview,
   VERCEL_ENV: 'production',
   DASHBOARD_ORIGIN: 'https://sticko.example.test',
+  OPENAI_API_KEY: 'synthetic-bot-key',
+  CRON_SECRET: 'synthetic-scheduler-secret',
 }
 
 let db: Pool
@@ -52,9 +55,13 @@ beforeAll(async () => {
 }, 20_000)
 afterAll(async () => dispose?.())
 
-function dashboard(env: typeof preview & { TELEGRAM_BOT_TOKEN?: string }) {
+function dashboard(
+  env: typeof preview & { TELEGRAM_BOT_TOKEN?: string },
+  client?: ReturnType<typeof simulatedTelegram>,
+) {
   const origin = env.DASHBOARD_ORIGIN
   const access = hostedDashboardAccess(env)
+  if (client && access.telegram) access.telegram.client = client
   // Keep the real login challenge and session store, simulating only the identity exchange.
   access.login.exchange = async (code) => ({ userId: code, displayName: 'Test account' })
   const handle = createHostedDashboard(db, access)
@@ -83,8 +90,8 @@ function dashboard(env: typeof preview & { TELEGRAM_BOT_TOKEN?: string }) {
     )
   }
 
-  async function login() {
-    const response = await callback(env.TELEGRAM_OWNER_IDS)
+  async function login(userId = env.TELEGRAM_OWNER_IDS) {
+    const response = await callback(userId)
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toBe(origin + '/')
     const session = response.headers
@@ -130,7 +137,7 @@ it('only accepts the login bot for production downloads', () => {
   ).toThrow()
 })
 
-it('streams verified Telegram originals only for signed-in owners and imported stickers', async () => {
+it('streams verified Telegram originals to owners and excludes unrelated previews', async () => {
   const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } })
     .webp()
     .toBuffer()
@@ -169,7 +176,7 @@ it('streams verified Telegram originals only for signed-in owners and imported s
       headers: { cookie, origin: preview.DASHBOARD_ORIGIN },
     })
     expect((await handle(foreign)).status).toBe(403)
-    expect((await post('/imports/telegram/preview', cookie)).status).toBe(403)
+    expect((await post('/imports/telegram/preview', cookie)).status).toBe(400)
     expect(telegram).not.toHaveBeenCalled()
 
     const metadata = () => Response.json({ ok: true, result: { file_path: 'stickers/test.webp' } })
@@ -200,6 +207,70 @@ it('streams verified Telegram originals only for signed-in owners and imported s
   }
 })
 
+it('scopes hosted samples to one owner and imports only after confirmation without analysis', async () => {
+  const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture', TELEGRAM_OWNER_IDS: '5678,8765' }
+  const bot = simulatedTelegram()
+  const download = vi.spyOn(bot, 'downloadSticker')
+  const { post, login, get } = dashboard(env, bot)
+  const cookie = await login('5678')
+  const other = await login('8765')
+  const previewPath = '/imports/telegram/preview'
+  const confirmPath = '/imports/telegram/confirm'
+  const input = { link: 'https://t.me/addstickers/e2e_garden_by_sticko_bot' }
+  const store = orm(db)
+  const sets = () => store.select().from(stickerSets).where(eq(stickerSets.name, 'Garden Friends'))
+  expect((await post(previewPath, '', input)).status).toBe(401)
+  expect((await post(previewPath, cookie, input, preview.DASHBOARD_ORIGIN)).status).toBe(403)
+  const response = await post(previewPath, cookie, input)
+  expect(response.status).toBe(200)
+  const staged = await response.json()
+  expect(staged).toMatchObject({ stickerCount: 5, alreadyImported: false, analysisEnabled: false })
+  expect(staged.samples).toHaveLength(3)
+  expect(download).toHaveBeenCalledTimes(3)
+  const path = '/assets/' + staged.samples[0].digest
+  const confirm = { id: staged.id }
+  expect((await get(path, other)).status).toBe(404)
+  expect((await post(confirmPath, other, confirm)).status).toBe(404)
+  expect((await get(path, cookie)).status).toBe(200)
+  expect(await sets()).toEqual([])
+
+  // A second serverless instance can confirm the preview with the original session.
+  const next = dashboard(env, bot)
+  const receipt = await (await next.post(confirmPath, cookie, confirm)).json()
+  expect(receipt.queued).toBe(0)
+  expect(receipt.stickerIds).toHaveLength(5)
+  expect((await get(path, other)).status).toBe(200)
+  expect(await (await post(confirmPath, cookie, confirm)).json()).toEqual(receipt)
+  expect(await (await post(previewPath, cookie, input)).json()).toMatchObject({
+    alreadyImported: true,
+    analysisEnabled: false,
+  })
+  expect(await sets()).toHaveLength(1)
+  expect(await store.select().from(jobs)).toEqual([])
+  expect(await store.select().from(usageEvents)).toEqual([])
+})
+
+it('expires unconfirmed hosted previews and their sample media after 30 minutes', async () => {
+  const { post, login, get } = dashboard(
+    { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture' },
+    simulatedTelegram(),
+  )
+  const cookie = await login()
+  const input = { link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot' }
+  const path = '/imports/telegram/preview'
+  const { samples, id } = await (await post(path, cookie, input)).json()
+  const store = orm(db)
+  const expired = eq(previews.id, id)
+  await store
+    .update(previews)
+    .set({ created_at: new Date(Date.now() - 31 * 60_000) })
+    .where(expired)
+  expect((await get('/assets/' + samples[0].digest, cookie)).status).toBe(404)
+  expect((await post('/imports/telegram/confirm', cookie, { id })).status).toBe(404)
+  expect((await post(path, cookie, input)).status).toBe(200)
+  expect(await store.select().from(previews).where(expired)).toEqual([])
+})
+
 it('keeps owner sessions bound to one environment and login origin', async () => {
   const cookie = await dashboard(preview).login()
   for (const env of [
@@ -209,6 +280,12 @@ it('keeps owner sessions bound to one environment and login origin', async () =>
   ]) {
     const response = await dashboard(env).get('/collections', cookie)
     expect(response.status).toBe(401)
+  }
+})
+
+it('rejects production credentials in PR previews', () => {
+  for (const key of ['OPENAI_API_KEY', 'CRON_SECRET', 'TELEGRAM_BOT_TOKEN']) {
+    expect(() => hostedDashboardAccess({ ...preview, [key]: '1234:synthetic' })).toThrow()
   }
 })
 
@@ -227,7 +304,6 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       { TELEGRAM_OWNER_IDS: 'invalid' },
       { TELEGRAM_OWNER_IDS: undefined, TELEGRAM_ADMIN_ID: '1234' },
       { TELEGRAM_BOT_TOKEN: 'not-allowed' },
-      { OPENAI_API_KEY: 'not-allowed' },
       { OPENAI_KEY_ENCRYPTION_KEY: 'not-allowed' },
       { DATABASE_URL_UNPOOLED: 'not-allowed' },
     ])
@@ -315,6 +391,8 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/analysis/preview',
     ])
     const productionEdits = new Set([
+      '/imports/telegram/preview',
+      '/imports/telegram/confirm',
       '/collections',
       '/collections/context',
       '/collections/set',
@@ -335,7 +413,9 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       if (env.VERCEL_ENV === 'production' && productionEdits.has(path)) {
         expect((await post(path, '')).status, path).toBe(401)
         expect((await post(path, cookie, {}, preview.DASHBOARD_ORIGIN)).status, path).toBe(403)
-        expect((await post(path, cookie)).status, path).toBe(400)
+        const response = await post(path, cookie)
+        if (path.startsWith('/imports/')) expect(response.status, path).toBe(503)
+        else expect(response.status, path).toBe(400)
         continue
       }
       expect((await post(path, cookie)).status, path).toBe(403)

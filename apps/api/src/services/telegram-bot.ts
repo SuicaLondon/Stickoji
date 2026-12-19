@@ -10,6 +10,12 @@ import type { createTelegramInlineSearch } from './telegram-inline-search.js'
 import type { createTelegramPrivateSearch } from './telegram-private-search.js'
 
 type Client = Pick<ReturnType<typeof createTelegramClient>, 'getUpdates'>
+type BotHandlers = {
+  handleCollections?: ReturnType<typeof createTelegramCollections>
+  handleImport?: (update: TelegramUpdate) => Promise<void>
+  inline?: ReturnType<typeof createTelegramInlineSearch>
+  privateSearch?: ReturnType<typeof createTelegramPrivateSearch>
+}
 
 function withSender(update: TelegramUpdate, run: () => Promise<void>) {
   const sender = update.callback_query?.from ?? update.message?.from
@@ -25,15 +31,25 @@ function withSender(update: TelegramUpdate, run: () => Promise<void>) {
   )
 }
 
+// A poller can keep receiving updates while a private search runs. Webhooks must await it.
+export function handlePrivateUpdate(
+  update: TelegramUpdate,
+  handlers: BotHandlers,
+  onBackgroundError?: () => void,
+) {
+  return withSender(update, async () => {
+    if (await handlers.handleCollections?.(update)) return
+    await handlers.handleImport?.(update)
+    const search = handlers.privateSearch?.receive(update)
+    if (onBackgroundError) void search?.catch(onBackgroundError)
+    else await search
+  })
+}
+
 export async function runTelegramBot(
   client: Client,
   signal: AbortSignal,
-  handlers: {
-    handleCollections?: ReturnType<typeof createTelegramCollections>
-    handleImport?: (update: TelegramUpdate) => Promise<void>
-    inline?: ReturnType<typeof createTelegramInlineSearch>
-    privateSearch?: ReturnType<typeof createTelegramPrivateSearch>
-  } = {},
+  handlers: BotHandlers = {},
 ) {
   let offset: number | undefined
 
@@ -58,12 +74,8 @@ export async function runTelegramBot(
         continue
       }
       try {
-        await withSender(update, async () => {
-          if (await handlers.handleCollections?.(update)) return
-          await handlers.handleImport?.(update)
-          void handlers.privateSearch?.receive(update).catch(() => {
-            if (!signal.aborted) console.warn('Telegram could not complete a private search.')
-          })
+        await handlePrivateUpdate(update, handlers, () => {
+          if (!signal.aborted) console.warn('Telegram could not complete a private search.')
         })
       } catch (error) {
         if (signal.aborted) return

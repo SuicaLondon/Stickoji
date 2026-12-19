@@ -43,15 +43,16 @@ OpenAI your query and earlier clues. It can also share collection notes, charact
 details and the captions, descriptions and tags of possible matches. Keyword search
 still works if AI is unavailable or you've used your daily allowance.
 
-The bot keeps [search prompts and follow-up clues](apps/api/src/services/telegram-search-memory.ts)
-in memory for up to 10 minutes per entry. To count AI requests, Sticko records
-your Telegram user ID, update ID and the time of each request. These records
-contain no search text.
+Search prompts and follow-up clues expire after 10 minutes. Use `/new` to clear
+them sooner. A local bot keeps them in memory. The hosted bot encrypts them and
+pending import choices in PostgreSQL so the next request can continue a conversation.
+Expired entries stop working immediately. A daily task removes them from storage.
 
-Your AI allowance resets at midnight UTC. The bot deletes request records older
-than 24 hours at startup and every midnight UTC. With the bot running normally,
-records stay in the database for 24 to 48 hours. If the bot is offline, it
-catches up when it starts again.
+To count AI requests, Sticko records your Telegram user ID, update ID and request
+time. The hosted bot also tracks delivery IDs, timestamps and pseudonymous sender
+identifiers to handle retries. These records contain no search text. The AI allowance
+resets at midnight UTC. Daily cleanup removes records older than 24 hours. If a
+cleanup fails, they remain until the next successful run.
 
 ## Manage a collection
 
@@ -66,14 +67,14 @@ character has several distinct looks, add them as variants on that profile.
 In **Library**, you can correct character matches and add tags. Both edits
 survive reanalysis.
 
-Importing a set doesn't start analysis. Choose **Start analysis** on a sticker,
+Importing a set doesn't start analysis. On the local dashboard, choose **Start analysis** on a sticker,
 set or collection and check the estimate. Once you confirm, Sticko sends the
 artwork and relevant notes to OpenAI. Follow progress in **Analysis queue**.
 
 When you reanalyze a sticker, the current version stays searchable while you
 compare the two. Keep it, accept the new version or merge individual fields.
 
-Use **Search playground** to compare Lettering, Description, Vector and Agent
+Use the local **Search playground** to compare Lettering, Description, Vector and Agent
 on the same query. Vector and Agent can incur charges. Check the shared monthly
 budget in **Usage & settings**. Verify uncertain charges with the provider
 before retrying.
@@ -113,6 +114,33 @@ Run `pnpm web` in a second terminal and open the [dashboard](http://127.0.0.1:51
 In a third terminal, run `pnpm telegram:bot --enable-inline` the first time and
 `pnpm telegram:bot` on later starts. Run one bot process per token. If the
 dashboard works but Telegram is silent, check that this process is still running.
+
+### Run the bot on Vercel
+
+Production supports Telegram webhooks and owner imports from sticker set links.
+PR previews are read-only. They cannot receive updates, import sets or run cleanup.
+Keep the local analysis worker for manual analysis and publication.
+
+1. Apply the [webhook migration](apps/api/migrations/0016_telegram_webhook.sql)
+   with `pnpm db:migrate`, then run `pnpm db:check` against the intended database.
+2. Set the production origin, pooled database URL, Telegram client ID, login
+   secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`
+   and a random `CRON_SECRET` as sensitive, production-only variables. On Vercel,
+   only private AI search can use the OpenAI key. Databases that have
+   used managed keys need a separate key migration before enabling the webhook.
+3. Deploy the [production build](.github/workflows/production.yml). Keep the local
+   poller running until the deployment is ready. Stop it before enabling delivery.
+   Replace the example domain below with the exact HTTPS production origin.
+
+```sh
+pnpm telegram:webhook enable https://example.com
+pnpm telegram:webhook status https://example.com
+```
+
+The enable command checks the deployed endpoint and database first. Test `/start`
+and an inline keyword from a subscribed account. To return to polling, run
+`pnpm telegram:webhook disable https://example.com`, then start `pnpm telegram:bot`.
+Both switches preserve pending updates. Deployment alone never registers a webhook.
 
 ### Owner access
 

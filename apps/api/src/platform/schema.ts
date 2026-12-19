@@ -101,6 +101,19 @@ export const privateSearchTurns = pgTable('private_search_turns', {
   telegram_user_id: bigint({ mode: 'bigint' }).notNull(),
   created_at: createdAt(),
 })
+export const telegramBotState = pgTable('telegram_bot_state', {
+  key: text().primaryKey(),
+  owner: text().notNull(),
+  value: text().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+})
+export const telegramUpdates = pgTable('telegram_updates', {
+  id: bigint({ mode: 'number' }).primaryKey(),
+  inlineSender: text('inline_sender'),
+  waitingSender: text('waiting_sender'),
+  busySender: text('busy_sender').unique(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+})
 export const jobs = pgTable('jobs', {
   id: id(),
   sticker_id: uuid().notNull(),

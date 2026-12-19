@@ -12,7 +12,8 @@ export const zhTW: Messages = {
   app: {
     name: 'Sticko',
     preview: '唯讀管理介面。可搜尋圖中文字和描述，匯入、資料變更及 AI 功能均已停用。',
-    catalog: '可編輯收藏集、角色與貼圖標籤。匯入、AI 工具與管理設定請在本機使用。',
+    catalog:
+      '可匯入 Telegram 貼圖組，並編輯收藏集、角色與貼圖標籤。AI 工具與管理設定請在本機使用。',
     unavailable: '線上管理介面不支援這項操作。',
     previewNoMedia: '目前無法顯示貼圖。',
     language: '介面語言',
@@ -99,7 +100,7 @@ export const zhTW: Messages = {
     view: '查看',
     emptyCollection: '這個收藏集還沒有貼圖。',
     emptyTitle: '貼圖庫是空的',
-    emptyBody: '匯入 PNG、JPEG、WebP、GIF、WebM 或 TGS 貼圖即可開始。',
+    emptyBody: '貼上 Telegram 貼圖組連結即可開始。',
     noMatch: '沒有符合篩選條件的貼圖。',
     importAction: '匯入貼圖',
     selectHint: '選擇一張貼圖，檢視分析結果、標籤與收藏集。',
@@ -334,6 +335,8 @@ export const zhTW: Messages = {
       more: '還有 {count} 張',
       saved: '這個貼圖組已在貼圖庫中。沿用時會略過匯入，也不會加入分析工作。',
       analysisOn: '匯入只會儲存貼圖組。匯入後可先查看預估費用，再決定是否分析。',
+      importOnly:
+        '匯入後，選擇收藏集並為貼圖加上標籤，讓使用者可以搜尋。此預覽會在 30 分鐘後失效。',
       confirm: '匯入 {count} 張貼圖',
       useSaved: '沿用已儲存的貼圖組',
       importing: '匯入中…',

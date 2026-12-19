@@ -16,6 +16,8 @@ type SearchRepository = Pick<
 > &
   Pick<ReturnType<typeof createSubscriptionRepository>, 'listCollections'>
 type InlineQuery = NonNullable<TelegramUpdate['inline_query']>
+type IsCurrent = () => Promise<boolean>
+type PrivateHandoff = () => Promise<TelegramInlineAnswer>
 
 const pageSize = 8
 const settleMs = 450
@@ -48,7 +50,7 @@ export function createTelegramInlineSearch(
     query: string,
     collectionId?: string,
     mode?: 'offer' | 'keyword',
-  ) => string,
+  ) => string | Promise<string>,
 ) {
   const pending = new Map<number, AbortController>()
 
@@ -56,16 +58,19 @@ export function createTelegramInlineSearch(
     query: InlineQuery,
     offset: number,
     request: AbortSignal,
-  ): Promise<TelegramInlineAnswer> {
+  ): Promise<TelegramInlineAnswer | PrivateHandoff> {
     const userId = query.from.id
     const collections = await repository.listCollections(userId)
     request.throwIfAborted()
     const { target, keyword } = parseQuery(query.query, collections)
     if (target && !target.subscribed) {
-      let start = subscriptionParameter(target.id)
-      if (keyword && continuePrivately)
-        start += '_' + continuePrivately(userId, keyword, target.id, 'keyword')
-      return prompt(`Subscribe to ${normalize(target.name)}`, start)
+      const start = subscriptionParameter(target.id)
+      const label = `Subscribe to ${normalize(target.name)}`
+      if (!keyword || !continuePrivately) return prompt(label, start)
+      return async () => {
+        const key = await continuePrivately(userId, keyword, target.id, 'keyword')
+        return prompt(label, start + '_' + key)
+      }
     }
     if (target && !keyword) {
       const matches = await repository.browse(userId, target.id, offset, pageSize + 1)
@@ -76,10 +81,11 @@ export function createTelegramInlineSearch(
     const scope = collections.filter((c) => c.subscribed && (!target || target.id === c.id))
     if (!scope.length) {
       if (keyword && continuePrivately)
-        return prompt(
-          'Choose a collection',
-          continuePrivately(userId, keyword, undefined, 'keyword'),
-        )
+        return async () =>
+          prompt(
+            'Choose a collection',
+            await continuePrivately(userId, keyword, undefined, 'keyword'),
+          )
       return prompt('Browse Collections', collectionStart.browse)
     }
     if (!keyword) {
@@ -102,24 +108,39 @@ export function createTelegramInlineSearch(
     request.throwIfAborted()
     if (!matches.length && !offset) {
       if (!continuePrivately) return prompt('No matches. Search tips', collectionStart.help)
-      return prompt(
-        'No matches · Try AI in private',
-        continuePrivately(userId, keyword, target?.id),
-      )
+      return async () =>
+        prompt(
+          'No matches · Try AI in private',
+          await continuePrivately(userId, keyword, target?.id),
+        )
     }
     return stickerPage(matches, offset)
   }
 
-  async function respond(query: InlineQuery, request: AbortSignal) {
+  async function respond(query: InlineQuery, request: AbortSignal, isCurrent?: IsCurrent) {
+    async function current() {
+      request.throwIfAborted()
+      if (isCurrent) return isCurrent()
+      return true
+    }
+
+    function unavailable() {
+      request.throwIfAborted()
+      console.warn('Could not query Telegram sticker subscriptions or results.')
+      return prompt('Search unavailable. Help', collectionStart.help)
+    }
+
     let offset = 0
     if (/^[1-9]\d{0,5}$/.test(query.offset)) offset = Number(query.offset)
     if (query.query.trim() && !offset) await setTimeout(settleMs, undefined, { signal: request })
-    const response = await lookup(query, offset, request).catch(() => {
-      if (!request.aborted)
-        console.warn('Could not query Telegram sticker subscriptions or results.')
-      return prompt('Search unavailable. Help', collectionStart.help)
-    })
-    request.throwIfAborted()
+    if (!(await current())) return
+    let response = await lookup(query, offset, request).catch(unavailable)
+    if (!(await current())) return
+    if (typeof response === 'function') {
+      // Only save a private continuation for the latest query.
+      response = await response().catch(unavailable)
+      if (!(await current())) return
+    }
     await client.answerInlineQuery(query.id, response, request)
     console.log(`Answered a Telegram inline query with ${response.results.length} stickers.`)
   }
@@ -139,5 +160,10 @@ export function createTelegramInlineSearch(
       })
   }
 
-  return { receive }
+  // Separate function invocations cannot share local abort controllers.
+  function receiveWebhook(query: InlineQuery, isCurrent: IsCurrent) {
+    return respond(query, signal, isCurrent)
+  }
+
+  return { receive, receiveWebhook }
 }

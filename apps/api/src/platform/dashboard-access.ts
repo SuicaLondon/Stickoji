@@ -1,8 +1,10 @@
 import { createHmac } from 'node:crypto'
+import { auditActor } from './audit-actor.js'
 import { createTelegramClient } from './telegram/client.js'
 import { createTelegramLogin } from './telegram/login.js'
 import { telegramOwnerIds } from './telegram/owners.js'
 import type { AccessOptions } from '../services/access.js'
+import type { TelegramIntakeOptions } from '../services/telegram-imports.js'
 
 function loginOptions(
   env: NodeJS.ProcessEnv,
@@ -43,17 +45,37 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
 
 export type HostedDashboardAccess = AccessOptions & {
   hosted: NonNullable<AccessOptions['hosted']>
-  downloadSticker?: (fileId: string) => Promise<Buffer>
+  telegram?: TelegramIntakeOptions
 }
 
-function stickerDownloader(env: NodeJS.ProcessEnv, clientId: string | undefined) {
+function dashboardImports(
+  env: NodeJS.ProcessEnv,
+  clientId: string | undefined,
+  cookieKey: string,
+): TelegramIntakeOptions | undefined {
   const token = env.TELEGRAM_BOT_TOKEN?.trim()
   if (!token) return
   if (env.VERCEL_ENV !== 'production' || !token.startsWith(`${clientId}:`))
     throw new Error('Sticker downloads require the production login bot.')
-  const client = createTelegramClient(token)
-  // Share one deadline across getFile and the subsequent download.
-  return (fileId: string) => client.downloadSticker(fileId, AbortSignal.timeout(20_000))
+  const bot = createTelegramClient(token)
+  return {
+    analysisEnabled: false,
+    previewScope() {
+      // Never store the owner's Telegram ID in a temporary import snapshot.
+      const actor = auditActor.getStore()
+      if (actor?.source !== 'dashboard') throw new Error('An owner session is required.')
+      return createHmac('sha256', cookieKey).update(`import:${actor.userId}`).digest('hex')
+    },
+    client: {
+      getStickerSet: bot.getStickerSet,
+      downloadSticker(fileId, signal) {
+        // Share one deadline across getFile and the subsequent download.
+        const deadline = AbortSignal.timeout(20_000)
+        if (signal) return bot.downloadSticker(fileId, AbortSignal.any([deadline, signal]))
+        return bot.downloadSticker(fileId, deadline)
+      },
+    },
+  }
 }
 
 export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAccess {
@@ -65,14 +87,17 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
     throw new Error('Set a fixed HTTPS origin for the hosted dashboard.')
   if (!env.TELEGRAM_OWNER_IDS?.trim())
     throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the hosted dashboard.')
-  if (env.OPENAI_API_KEY || env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
+  if (env.VERCEL_ENV === 'preview' && (env.OPENAI_API_KEY || env.CRON_SECRET))
+    throw new Error('Remove bot and scheduler credentials from previews.')
+  if (env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
     throw new Error('Remove private worker and migration credentials from the hosted dashboard.')
   const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()
+  const login = loginOptions(env, url.origin, clientId, cookieScope)
   return {
-    ...loginOptions(env, url.origin, clientId, cookieScope),
+    ...login,
     hosted: env.VERCEL_ENV,
-    downloadSticker: stickerDownloader(env, clientId),
+    telegram: dashboardImports(env, clientId, login.cookieKey),
     async botUsername() {
       throw new Error('Bot administration is disabled on the hosted dashboard.')
     },

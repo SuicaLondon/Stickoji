@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { orm, transaction } from '../platform/db.js'
 import { recordAudit } from './audit-store.js'
@@ -40,14 +40,26 @@ async function findTelegramSet(store: ReturnType<typeof orm>, shortName: string)
   }
 }
 
-function telegramPreview(store: ReturnType<typeof orm>, id: string) {
+const scopeField = sql<string>`${previews.telegram_set}->>'previewScope'`
+const cutoff = sql`now() - interval '30 minutes'`
+
+// Bot and local imports have no hosted scope. Signed-in owners can only read
+// the samples and confirm the snapshot from their own recent preview.
+export function visibleTelegramPreview(scope?: string) {
+  if (!scope) return isNull(scopeField)
+  return and(eq(scopeField, scope), gt(previews.created_at, cutoff))
+}
+
+function telegramPreview(store: ReturnType<typeof orm>, id: string, scope?: string) {
   return store
     .select({ set: previews.telegram_set, confirmation: previews.confirmation })
     .from(previews)
-    .where(and(eq(previews.id, id), isNotNull(previews.telegram_set)))
+    .where(
+      and(eq(previews.id, id), isNotNull(previews.telegram_set), visibleTelegramPreview(scope)),
+    )
 }
 
-function importTransaction(client: PoolClient) {
+function importTransaction(client: PoolClient, scope?: string) {
   const store = orm(client)
 
   async function upsertImportedSticker(
@@ -139,7 +151,7 @@ function importTransaction(client: PoolClient) {
       return grant
     },
     async lockTelegramPreview(id: string) {
-      const [preview] = await telegramPreview(store, id).for('update')
+      const [preview] = await telegramPreview(store, id, scope).for('update')
       return preview
     },
     async lockCollection(id: string) {
@@ -161,11 +173,11 @@ function importTransaction(client: PoolClient) {
 
 export type ImportTransaction = ReturnType<typeof importTransaction>
 
-export function createImportRepository(db: Pool) {
+export function createImportRepository(db: Pool, previewScope?: () => string) {
   const store = orm(db)
 
   function transact<T>(run: (write: ImportTransaction) => Promise<T>) {
-    return transaction(db, (client) => run(importTransaction(client)))
+    return transaction(db, (client) => run(importTransaction(client, previewScope?.())))
   }
 
   return {
@@ -180,10 +192,18 @@ export function createImportRepository(db: Pool) {
       }),
     findTelegramSet: (shortName: string) => findTelegramSet(store, shortName),
     async loadTelegramPreview(id: string) {
-      const [preview] = await telegramPreview(store, id)
+      const [preview] = await telegramPreview(store, id, previewScope?.())
       return preview
     },
     async saveTelegramPreview(set: TelegramSnapshot) {
+      const scope = previewScope?.()
+      if (scope) {
+        // Reclaim expired hosted snapshots on demand without an idle polling job.
+        await store
+          .delete(previews)
+          .where(and(isNotNull(scopeField), lte(previews.created_at, cutoff)))
+        set = { ...set, previewScope: scope }
+      }
       const [preview] = await store
         .insert(previews)
         .values({ items: [], telegram_set: set })

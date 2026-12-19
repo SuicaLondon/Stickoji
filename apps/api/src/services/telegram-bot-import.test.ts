@@ -7,6 +7,42 @@ const admin = { id: 1 }
 const privateChat = { id: 1, type: 'private' }
 const sticker = { set_name: 'CatsSet' }
 
+it('keeps a hosted import prompt waiting when Telegram retries an older sticker', async () => {
+  const claim = vi.fn(async () => true)
+  const imports = {
+    save: vi.fn(),
+    find: vi.fn().mockResolvedValue({
+      state: { sender: { chatId: 1, updateId: 10 }, stage: 'waiting', messageId: 3, collection },
+      claim,
+    }),
+  }
+  const importIntoCollection = vi.fn().mockResolvedValue({
+    ok: true,
+    value: { name: 'Sample', setId: 'set', stickerIds: ['one'], queued: 0 },
+  })
+  const client = { sendMessage: vi.fn(), answerCallbackQuery: vi.fn() }
+  const handle = createTelegramBotImport(
+    client,
+    {
+      imports,
+      ownerIds: new Set(['1']),
+      adminGrant: vi.fn(),
+      username: 'SampleBot',
+      listCollections: async () => [collection],
+      importIntoCollection,
+    },
+    new AbortController().signal,
+  )
+  const message = { chat: privateChat, from: admin, sticker }
+  await handle({ update_id: 9, message })
+  await handle({ update_id: 10, message })
+  expect(claim).not.toHaveBeenCalled()
+  expect(importIntoCollection).not.toHaveBeenCalled()
+  await handle({ update_id: 11, message })
+  expect(claim).toHaveBeenCalledOnce()
+  expect(importIntoCollection).toHaveBeenCalledOnce()
+})
+
 it('imports only the authorized next sticker after collection selection', async () => {
   const signal = new AbortController().signal
   let messageId = 0

@@ -3,8 +3,9 @@ import type { Pool } from 'pg'
 import type { StagedTelegramSticker } from '../catalog/telegram-source.js'
 import { orm } from '../platform/db.js'
 import { previews, stickers, telegramStickerFiles } from '../platform/schema.js'
+import { visibleTelegramPreview } from './import-store.js'
 
-export function createPublishedFileLookup(db: Pool) {
+function createPublishedFileLookup(db: Pool) {
   const store = orm(db)
   return async function publishedFile(digest: string) {
     const [file] = await store
@@ -22,7 +23,7 @@ export function createFileLookup(db: Pool) {
   const store = orm(db)
   const publishedFile = createPublishedFileLookup(db)
 
-  return async function findFileId(digest: string) {
+  return async function findFileId(digest: string, scope?: string) {
     const published = await publishedFile(digest)
     if (published) return published
 
@@ -34,6 +35,7 @@ export function createFileLookup(db: Pool) {
       .where(
         and(
           isNull(previews.confirmation),
+          visibleTelegramPreview(scope),
           sql`${samples} @> ${JSON.stringify([{ digest }])}::jsonb`,
         ),
       )

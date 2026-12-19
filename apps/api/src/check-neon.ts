@@ -1,7 +1,7 @@
 import { database } from './platform/db.js'
 
 try {
-  const db = await database()
+  const db = await database(false, 'all')
   await db.end()
   console.log('Read-only Neon check passed for the runtime schema and pgvector.')
 } catch {

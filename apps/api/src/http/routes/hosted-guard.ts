@@ -4,8 +4,10 @@ import type { AccessOptions } from '../../services/access.js'
 
 const reads = new Set(['/scope', '/stickers/history', '/stickers/reviews', '/analysis/preview'])
 
-// Only existing catalog data can change here. Imports and analysis need the local worker.
+// Telegram imports finish in the request. Analysis and publication need the local worker.
 const catalogEdits = new Set([
+  '/imports/telegram/preview',
+  '/imports/telegram/confirm',
   '/collections',
   '/collections/context',
   '/collections/set',

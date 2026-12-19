@@ -4,3 +4,4 @@ export const hostedDashboard = import.meta.env.MODE === 'preview'
 export const canEditCatalog = !hostedDashboard || import.meta.env.VITE_CATALOG_EDITS === 'true'
 export const stickerMediaEnabled =
   !hostedDashboard || import.meta.env.VITE_DASHBOARD_MEDIA === 'true'
+export const canImportTelegram = canEditCatalog && stickerMediaEnabled

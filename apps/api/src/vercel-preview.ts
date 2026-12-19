@@ -3,9 +3,7 @@ import { createRuntimePool } from './platform/db.js'
 import type { Pool } from 'pg'
 import { createRuntime } from './bootstrap.js'
 import { createAssets } from './catalog/sticker-assets.js'
-import { AssetUnavailable, type AssetStorage } from './contracts/asset-storage.js'
-import { createPublishedFileLookup } from './repositories/media-store.js'
-import { createTelegramAssetStorage } from './services/telegram-assets.js'
+import { AssetUnavailable } from './contracts/asset-storage.js'
 
 async function unavailable(): Promise<never> {
   throw new Error('Inference is disabled on the hosted dashboard.')
@@ -18,18 +16,10 @@ const unavailableMedia = {
 }
 
 export function createHostedDashboard(db: Pool, options: HostedDashboardAccess) {
-  const { downloadSticker, ...access } = options
-  let storage: AssetStorage = unavailableMedia
-  if (downloadSticker) {
-    storage = createTelegramAssetStorage(
-      createPublishedFileLookup(db),
-      { downloadSticker },
-      unavailableMedia,
-    )
-  }
-  const assets = createAssets(storage)
+  const { telegram, ...access } = options
+  const assets = createAssets(unavailableMedia)
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
-  const { app } = createRuntime(db, assets, provider, undefined, access)
+  const { app } = createRuntime(db, assets, provider, telegram, access)
 
   return (request: Request) => {
     const url = new URL(request.url)

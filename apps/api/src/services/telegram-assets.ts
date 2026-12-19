@@ -6,11 +6,12 @@ export function createTelegramAssetStorage(
   findFileId: ReturnType<typeof createFileLookup>,
   client: Pick<ReturnType<typeof createTelegramClient>, 'downloadSticker'>,
   legacy: Pick<AssetStorage, 'read'>,
+  previewScope?: () => string,
 ): AssetStorage {
   const pending = new Map<string, Promise<Buffer>>()
 
-  async function download(digest: string) {
-    const fileId = await findFileId(digest)
+  async function download(digest: string, scope?: string) {
+    const fileId = await findFileId(digest, scope)
     if (fileId === null) return legacy.read(digest)
     if (!fileId) {
       throw Object.assign(new Error('Sticker not found.'), { code: 'ENOENT' })
@@ -25,10 +26,12 @@ export function createTelegramAssetStorage(
   return {
     read(digest) {
       // Share concurrent reads only. Release the bytes on either success or failure.
-      const active = pending.get(digest)
+      const scope = previewScope?.()
+      const key = `${scope ?? ''}:${digest}`
+      const active = pending.get(key)
       if (active) return active
-      const request = download(digest).finally(() => pending.delete(digest))
-      pending.set(digest, request)
+      const request = download(digest, scope).finally(() => pending.delete(key))
+      pending.set(key, request)
       return request
     },
   }

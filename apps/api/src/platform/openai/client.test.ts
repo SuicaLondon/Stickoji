@@ -91,6 +91,19 @@ it('classifies a missing standalone credential as unavailable before any network
   expect(send).not.toHaveBeenCalled()
 })
 
+it('requires a dispatched key on Vercel even when the bot key is configured', async () => {
+  vi.stubEnv('VERCEL_ENV', 'production')
+  vi.stubEnv('OPENAI_API_KEY', 'bot-only')
+  const send = mockNetwork()
+  await expect(embedText('sample')).rejects.toMatchObject({ name: 'NoUsableKey', statusCode: 401 })
+  expect(send).not.toHaveBeenCalled()
+  send.mockResolvedValueOnce(vector())
+  await expect(fixture(['assigned']).embed()).resolves.toMatchObject({ inputTokens: 2 })
+  expect(new Headers(send.mock.calls[0][1]?.headers).get('Authorization')).toBe(
+    'Bearer secret-assigned',
+  )
+})
+
 it('bounds rate-limit retries on the same key without advancing', async () => {
   const { embed, source } = fixture()
   const send = mockNetwork().mockImplementation(async () => rejection(429, 'rate_limit_exceeded'))

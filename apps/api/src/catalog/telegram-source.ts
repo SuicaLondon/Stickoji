@@ -21,6 +21,7 @@ export type StagedTelegramSticker = TelegramStickerFile & {
 }
 
 export type TelegramSnapshot = {
+  previewScope?: string
   shortName: string
   name: string
   files: TelegramStickerFile[]

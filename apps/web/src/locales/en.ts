@@ -12,7 +12,7 @@ export const en = {
     preview:
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
     catalog:
-      'You can edit collections, characters and sticker tags. Imports, AI tools and administration are available locally.',
+      'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
@@ -100,7 +100,7 @@ export const en = {
     view: 'View',
     emptyCollection: 'No stickers in this collection yet.',
     emptyTitle: 'The library is empty',
-    emptyBody: 'Import PNG, JPEG, WebP, GIF, WebM or TGS stickers to start.',
+    emptyBody: 'Paste a Telegram sticker set link to get started.',
     noMatch: 'No stickers match these filters.',
     importAction: 'Import stickers',
     selectHint: 'Select a sticker to inspect its analysis, tags and collections.',
@@ -347,6 +347,8 @@ export const en = {
       saved: 'This set is already in your library. Using it skips import and queues no analysis.',
       analysisOn:
         'Importing saves the set without starting analysis. You can review the cost after import.',
+      importOnly:
+        'After import, choose a collection and add manual tags so people can find the stickers. This preview expires in 30 minutes.',
       confirm: 'Import {count} sticker|Import {count} stickers',
       useSaved: 'Use saved set',
       importing: 'Importing…',

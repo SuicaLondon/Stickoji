@@ -51,11 +51,11 @@ export async function migrateDatabase(db: Pool) {
   await db.query("SELECT '[1]'::vector")
 }
 
-export async function database(test = false) {
+export async function database(test = false, scope: 'local' | 'all' = 'local') {
   const db = test ? createTestPool() : createRuntimePool(process.env)
   try {
     if (test) await migrateDatabase(db)
-    else await checkDatabase(orm(db))
+    else await checkDatabase(orm(db), scope)
     return db
   } catch (error) {
     await db.end()

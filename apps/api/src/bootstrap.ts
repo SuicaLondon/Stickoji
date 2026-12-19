@@ -45,10 +45,18 @@ export function createRuntime(
   let telegramImports
   if (telegram) {
     assets = createAssets(
-      createTelegramAssetStorage(createFileLookup(db), telegram.client, legacy),
+      createTelegramAssetStorage(
+        createFileLookup(db),
+        telegram.client,
+        legacy,
+        telegram.previewScope,
+      ),
       legacy.decodeAnimation,
     )
-    telegramImports = createTelegramImportService(createImportRepository(db), telegram)
+    telegramImports = createTelegramImportService(
+      createImportRepository(db, telegram.previewScope),
+      telegram,
+    )
   }
   const { keys, dispatch } = createOpenAIAccounts(
     createOpenAIKeyRepository(db),
