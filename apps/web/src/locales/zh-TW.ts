@@ -11,9 +11,9 @@ export const zhTW: Messages = {
   auditPanel: auditPanelZh,
   app: {
     name: 'Sticko',
-    preview: '唯讀預覽。可搜尋圖中文字和描述，匯入、私人圖片、資料變更及 AI 功能均已停用。',
+    preview: '唯讀管理介面。可搜尋圖中文字和描述，匯入、私人圖片、資料變更及 AI 功能均已停用。',
     language: '介面語言',
-    previewDown: '無法連線到預覽 API。請檢查部署設定後重試。',
+    previewDown: '無法連線到管理介面 API。請檢查部署設定後重試。',
     apiDown: '無法連線到本機 API。請以 pnpm dev 啟動後再試一次。',
     retry: '重試',
     mainNav: '主要導覽',

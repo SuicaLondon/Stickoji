@@ -1,6 +1,6 @@
 import { ImageOff } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { assetUrl, framePreviewUrl } from '../../api/client'
+import { assetUrl, framePreviewUrl, readOnlyPreview } from '../../api/client'
 import type { Artwork } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
@@ -19,7 +19,12 @@ function imageSource({ digest, moving }: Artwork, animate: boolean) {
 }
 
 export function StickerArt(props: Props) {
+  if (readOnlyPreview) return <MissingArt label={props.label} />
   return <DeferredArt key={props.art.digest} {...props} />
+}
+
+function MissingArt({ label }: { label: string }) {
+  return <ImageOff className="size-1/3 text-faint" aria-label={label || undefined} />
 }
 
 function DeferredArt({ art, animate = false, label, className }: Props) {
@@ -37,7 +42,7 @@ function DeferredArt({ art, animate = false, label, className }: Props) {
   }, [])
   const box = cn('size-full object-contain', className)
   if (!visible) return <span ref={observe} className={box} aria-hidden />
-  if (failed) return <ImageOff className="size-1/3 text-faint" aria-label={label || undefined} />
+  if (failed) return <MissingArt label={label} />
   if (art.format === 'tgs')
     return <TgsPlayer digest={art.digest} animate={animate} label={label} onError={onError} />
   if (art.format === 'webm')
