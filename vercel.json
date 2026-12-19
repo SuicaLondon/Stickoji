@@ -9,22 +9,10 @@
     "api/index.mjs": {
       "maxDuration": 300,
       "includeFiles": "apps/api/node_modules/swagger-ui-dist/{swagger-ui.css,swagger-ui-bundle.js}"
-    },
-    "api/queue-worker.ts": {
-      "maxDuration": 30,
-      "experimentalTriggers": [
-        {
-          "type": "queue/v2beta",
-          "topic": "sticko-probe-jobs",
-          "maxConcurrency": 1,
-          "maxDeliveries": 3,
-          "retryAfterSeconds": 3
-        }
-      ]
     }
   },
   "crons": [{ "path": "/api/telegram/cleanup", "schedule": "0 0 * * *" }],
-  "rewrites": [{ "source": "/api/((?!queue-probe$|queue-worker$).*)", "destination": "/api/index" }],
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
   "headers": [
     {
       "source": "/(.*)",
