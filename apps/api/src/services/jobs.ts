@@ -1,6 +1,7 @@
 import { embeddingInput } from '../catalog/analysis-review.js'
 import { reservation } from '../../../shared/analysis-cost.js'
 import { failure, success } from '../contracts/result.js'
+import { AssetUnavailable } from '../contracts/asset-storage.js'
 import type { ContextRepository } from '../repositories/context-store.js'
 import type { Completion, JobFailure, JobRepository } from '../repositories/job-store.js'
 import {
@@ -45,6 +46,8 @@ function classify(
   if (status === 429 && attempts < 2)
     return { state: 'queued', error: 'Rate limited. Retry scheduled.' }
 
+  if (!dispatched && error instanceof AssetUnavailable)
+    return { state: 'failed', error: 'Sticker download or verification failed.' }
   if (!dispatched) return { state: 'failed', error: 'Unable to prepare analysis input.' }
   return { state: 'failed', error: 'Provider request or validation failed.' }
 }

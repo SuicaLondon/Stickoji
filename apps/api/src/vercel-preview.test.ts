@@ -7,6 +7,7 @@ import { analysisEstimate } from '../../shared/analysis-cost.js'
 import * as ffmpeg from './catalog/ffmpeg.js'
 import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
+import { TelegramApiError } from './platform/telegram/client.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
 import { orm } from './platform/db.js'
 import {
@@ -842,8 +843,13 @@ describe('hosted analysis', () => {
       expect(charges).toEqual([])
       await request('/jobs/retry', { id: jobId })
       expect(send).toHaveBeenNthCalledWith(2, jobId)
+      // An interrupted download must not repeat frame extraction or inference.
+      const download = vi
+        .spyOn(bot, 'downloadSticker')
+        .mockRejectedValueOnce(new TelegramApiError('getFile', 429, 0))
       await deliver(jobId)
       await deliver(jobId)
+      expect(download).toHaveBeenCalledTimes(2)
       expect(decode).toHaveBeenCalledTimes(2)
       expect(decode.mock.calls[1].slice(0, 3)).toEqual([video, 'webm', [0, 1 / 3, 2 / 3, 1]])
       expect(analyze).toHaveBeenCalledOnce()
@@ -870,6 +876,64 @@ describe('hosted analysis', () => {
     } finally {
       decode.mockRestore()
     }
+  })
+
+  it('recovers a temporary download failure before analysis and preserves failed stages on retry', async () => {
+    const bot = simulatedTelegram()
+    const { send, request } = await ownerDashboard(bot)
+    const fileId = 'e2e_flaky_by_sticko_bot:1'
+    const digest = createHash('sha256')
+      .update(await bot.downloadSticker(fileId))
+      .digest('hex')
+    const store = orm(db)
+    const [{ id }] = await store
+      .insert(stickers)
+      .values({ digest, format: 'webp', moving: false })
+      .returning()
+    await store.insert(telegramStickerFiles).values({
+      sticker_id: id,
+      file_unique_id: 'download-retry',
+      file_id: fileId,
+    })
+    await request(confirm, scope(id))
+    const [[jobId]] = send.mock.calls
+    const download = vi.spyOn(bot, 'downloadSticker')
+    const analyze = vi.fn(async () => ({
+      inputTokens: 100,
+      outputTokens: 10,
+      value: {
+        text: '',
+        description: 'A face',
+        characters: [],
+        actions: [],
+        emotions: [],
+        intent: [],
+        tags: [],
+        motion: null,
+      },
+    }))
+    const embed = vi.fn(async () => ({
+      value: Array<number>(dimensions).fill(0.1),
+      inputTokens: 20,
+    }))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+    download.mockRejectedValueOnce(new TelegramApiError('getFile', 404))
+    await deliver(jobId)
+    expect(download).toHaveBeenCalledOnce()
+    expect(analyze).not.toHaveBeenCalled()
+    expect(await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId))).toEqual([])
+
+    await request('/jobs/retry', { id: jobId })
+    download.mockRejectedValueOnce(new TelegramApiError('downloadSticker', 503))
+    await deliver(jobId)
+    await deliver(jobId)
+    expect(download).toHaveBeenCalledTimes(3)
+    expect(analyze).toHaveBeenCalledOnce()
+    expect(embed).toHaveBeenCalledOnce()
+    const history = await store.select().from(auditLog).where(eq(auditLog.targetId, id))
+    expect(history.find((e) => e.action === 'analysis.retry')?.changes).toMatchObject({
+      reason: 'Sticker download or verification failed.',
+    })
   })
 
   it('permits explicit retry after a send failure but holds uncertain provider charges', async () => {
@@ -904,6 +968,10 @@ describe('hosted analysis', () => {
     expect(analyze).not.toHaveBeenCalled()
     const retry = () => post('/jobs/retry', cookie, { id: jobId })
     expect((await retry()).status).toBe(200)
+    const history = await store.select().from(auditLog).where(eq(auditLog.targetId, id))
+    expect(history.find((e) => e.action === 'analysis.retry')?.changes).toMatchObject({
+      reason: 'Queue delivery failed. Retry this job.',
+    })
     expect(send).toHaveBeenNthCalledWith(2, jobId)
     await deliver(jobId)
     await deliver(jobId)

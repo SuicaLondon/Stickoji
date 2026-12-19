@@ -7,7 +7,7 @@ import { createJobRepository } from './repositories/job-store.js'
 import { createFileLookup } from './repositories/media-store.js'
 import { createJobService, type AnalysisProvider } from './services/jobs.js'
 import type { Dispatch } from './services/openai-dispatch.js'
-import { createTelegramAssetStorage } from './services/telegram-assets.js'
+import { analysisDownloads, createTelegramAssetStorage } from './services/telegram-assets.js'
 import type { TelegramIntakeOptions } from './services/telegram-imports.js'
 import { handleCallback } from '@vercel/queue'
 import { z } from 'zod'
@@ -26,7 +26,7 @@ export function createHostedAnalysisWorker(
   provider: AnalysisProvider,
   dispatch?: Dispatch,
 ) {
-  const source = createTelegramAssetStorage(createFileLookup(db), client, {
+  const source = createTelegramAssetStorage(createFileLookup(db), analysisDownloads(client), {
     async read() {
       throw new AssetUnavailable('Only published Telegram stickers can be analyzed.')
     },
