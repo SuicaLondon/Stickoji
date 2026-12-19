@@ -22,11 +22,13 @@ const loginSeconds = 600
 const account = z.object({ userId, role: z.enum(['owner', 'admin']) })
 const invitation = byId.extend({ expiresAt: z.iso.datetime() })
 const session = z.object({ mode: z.enum(['local', 'telegram']), account: account.nullable() })
+const loginNext = z.literal('collections').optional()
 const proof = z.object({
   state: z.string(),
   nonce: z.string(),
   verifier: z.string(),
   expiresAt: z.number(),
+  next: loginNext,
 })
 
 export function registerAccessRoutes(
@@ -71,15 +73,20 @@ export function registerAccessRoutes(
     method: 'get',
     path: '/auth/login',
     summary: 'Start Telegram dashboard sign-in',
+    request: { query: z.object({ next: loginNext }) },
     responses: redirect,
   })
   app.get('/auth/login', async (c) => {
     if (!access) return c.json({ error: 'Telegram login is disabled.' }, 403)
+    const next = loginNext.safeParse(c.req.query('next')).data
     // Set the proof cookie on the same host that will receive the callback.
-    if (new URL(c.req.url).origin !== access.origin)
-      return c.redirect(access.origin + '/api/auth/login')
+    if (new URL(c.req.url).origin !== access.origin) {
+      const login = new URL('/api/auth/login', access.origin)
+      if (next) login.searchParams.set('next', next)
+      return c.redirect(login.href)
+    }
     const { url, proof } = access.begin()
-    const value = JSON.stringify({ ...proof, expiresAt: Date.now() + loginSeconds * 1000 })
+    const value = JSON.stringify({ ...proof, next, expiresAt: Date.now() + loginSeconds * 1000 })
     await setSignedCookie(c, loginCookie, value, access.cookieKey, {
       ...cookie,
       maxAge: loginSeconds,
@@ -126,6 +133,7 @@ export function registerAccessRoutes(
     if (token === undefined) return loginFailure(502, 'Sign-in failed. Try again.')
     if (!token) return loginFailure(403, 'This account does not have dashboard access.')
     setCookie(c, sessionCookie, token, { ...cookie, maxAge: sessionSeconds })
+    if (parsed.data.next === 'collections') return c.redirect(access.origin + '/#/collections')
     return c.redirect(access.origin + '/')
   })
 

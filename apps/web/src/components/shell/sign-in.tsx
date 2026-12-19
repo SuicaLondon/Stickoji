@@ -1,6 +1,7 @@
 import { Send } from 'lucide-react'
 import { hostedAdminAccess, hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
+import { useRoute } from '../../hooks/app/use-route'
 import { Button } from '../ui/button'
 import { ButtonLink } from '../ui/button-link'
 import { Notice } from '../ui/notice'
@@ -9,6 +10,9 @@ import { LanguageSwitch } from './language-switch'
 
 export function SignIn({ retry, expired }: { retry?: () => void; expired?: boolean }) {
   const { messages } = useI18n()
+  const { page } = useRoute()
+  let loginHref = '/api/auth/login'
+  if (page === 'collections') loginHref += '?next=collections'
   const m = messages.management
   let hint = m.ownersOnly
   if (hostedAdminAccess) hint = m.adminSignIn
@@ -50,7 +54,7 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
             </Button>
           )}
           {!retry && (
-            <ButtonLink variant="primary" href="/api/auth/login">
+            <ButtonLink variant="primary" href={loginHref}>
               <Send aria-hidden className="size-4" />
               {m.telegram}
             </ButtonLink>

@@ -1,5 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import {
+  Activity,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from 'react'
 import { abortRequests, accessDenied, get, logout, sessionExpired } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { AccountContext } from '../../hooks/app/use-access'
@@ -13,6 +21,7 @@ const signedOut: Session = { mode: 'telegram', account: null }
 export function SessionGate({ children }: { children: ReactNode }) {
   const client = useQueryClient()
   const tabs = useRef<BroadcastChannel | null>(null)
+  const [checking, startCheck] = useTransition()
   const { messages } = useI18n()
   const [status, setStatus] = useState<'idle' | 'busy' | 'failed' | 'expired'>('idle')
 
@@ -50,7 +59,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   const expire = useEffectEvent(() => endSession(true))
-  const recheck = useEffectEvent(() => void session.refetch())
+  const recheck = useEffectEvent(() => {
+    startCheck(async () => {
+      await session.refetch()
+    })
+  })
   useEffect(() => {
     const onExpired = () => expire()
     const onDenied = () => recheck()
@@ -87,23 +100,27 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
   }
 
-  if (session.isPending)
-    return (
-      <main role="status" className="grid min-h-dvh place-items-center text-muted">
-        {messages.common.loading}
-      </main>
-    )
+  const loading = (
+    <main role="status" className="grid min-h-dvh place-items-center text-muted">
+      {messages.common.loading}
+    </main>
+  )
+  if (session.isPending) return loading
   if (session.isError || !session.data) return <SignIn retry={() => void session.refetch()} />
   const { account, mode } = session.data
   if (mode === 'local')
     return <AccountContext.Provider value={null}>{children}</AccountContext.Provider>
   if (!account) return <SignIn expired={status === 'expired'} />
+  let visibility: 'visible' | 'hidden' = 'visible'
+  if (checking) visibility = 'hidden'
   return (
     <AccountContext.Provider
       key={`${account.userId}/${account.role}`}
       value={{ ...account, signOut, signingOut: status === 'busy', failed: status === 'failed' }}
     >
-      {children}
+      {checking && loading}
+      {/* Hide the dashboard and its dialogs while checking, but keep drafts for the same user. */}
+      <Activity mode={visibility}>{children}</Activity>
     </AccountContext.Provider>
   )
 }

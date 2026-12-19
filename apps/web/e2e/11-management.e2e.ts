@@ -25,10 +25,10 @@ test('a shared management URL stays private in local mode and while signed out',
     route.fulfill({ json: { mode: 'telegram', account: null } }),
   )
   await page.goto('/#/management?tab=audit')
-  await expect(page.getByRole('link', { name: 'Sign in with Telegram' })).toHaveAttribute(
-    'href',
-    '/api/auth/login',
-  )
+  const signIn = page.getByRole('link', { name: 'Sign in with Telegram' })
+  await expect(signIn).toHaveAttribute('href', '/api/auth/login')
+  await page.goto('/#/collections')
+  await expect(signIn).toHaveAttribute('href', '/api/auth/login?next=collections')
   expect(new Set(requests)).toEqual(new Set([api + '/auth/session']))
 })
 
@@ -108,8 +108,11 @@ for (const change of ['signing out', 'switching accounts']) {
     const other = await context.newPage()
     const signIn = page.getByRole('link', { name: 'Sign in with Telegram' })
     if (change === 'signing out') {
+      const checked = page.waitForResponse(api + '/auth/session')
       await other.goto('/')
+      await checked
       await expect(other.getByRole('link', { name: 'Management' })).toBeVisible()
+      await expect(invite).toBeVisible()
       await expect(invite).toHaveValue(link)
       await other.getByRole('button', { name: 'Sign out' }).click()
       await expect(other.getByRole('link', { name: 'Sign in with Telegram' })).toBeVisible()
@@ -118,11 +121,26 @@ for (const change of ['signing out', 'switching accounts']) {
     }
 
     // Simulate returning from Telegram in the second tab without touching the first.
+    let release = () => {}
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(api + '/auth/session', async (route) => {
+      await delayed
+      await route.fallback()
+    })
     account = { userId: '456', role: 'admin' }
     await other.goto('/')
     await expect(other.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
     await expect(other.getByRole('link', { name: 'Management' })).toHaveCount(0)
-    await expect(signIn.or(page.getByRole('heading', { name: 'Sticker library' }))).toBeVisible()
+    // Neither the portal nor the original page can stay readable during a stalled check.
+    try {
+      await expect(invite).toBeHidden({ timeout: 2500 })
+      await expect(page.getByText(owner.account.userId)).toBeHidden()
+    } finally {
+      release()
+    }
+    await expect(page.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
     await expectOwnerDataCleared()
   })
 }

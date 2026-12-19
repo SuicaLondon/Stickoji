@@ -79,8 +79,9 @@ and consumes the invitation in one transaction. Every admin request checks the
 grant that issued the session. Revocation deletes the sessions. A new grant
 cannot revive an old session. Both dashboard and bot imports lock and recheck
 the original grant before saving. Dashboard tabs signal sign-out and session
-checks without sharing account details. Each tab clears private data when the
-account or role changes.
+checks without sharing account details. Each tab hides the dashboard and open
+dialogs during a cross-tab check. The same account can resume its work. An
+account or role change clears the previous session's private data.
 Only owners can manage invitations and grants, inspect keys, read audit history
 and see usage or budget settings. Admins see estimates before confirming analysis.
 

@@ -58,7 +58,9 @@ export interface paths {
         /** Start Telegram dashboard sign-in */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    next?: "collections";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
