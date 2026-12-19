@@ -8,6 +8,7 @@ import {
   type ImportState,
   type SearchInput,
 } from '../contracts/telegram-state.js'
+import type { AdminState } from '../contracts/telegram-admin.js'
 import { orm } from '../platform/db.js'
 import { telegramBotState as entries } from '../platform/schema.js'
 
@@ -20,10 +21,9 @@ export function createTelegramBotState(db: Pool, secret: string) {
   const index = (label: string) => derive('index:' + label).digest('base64url')
   const searchOwner = (userId: number) => index('search:' + userId)
   const searchKey = (userId: number, key: string) => index('entry:' + userId + ':' + key)
-  const importKey = (chatId: number) => index('import:' + chatId)
   const live = (key: string) => and(eq(entries.key, key), gt(entries.expiresAt, sql`now()`))
 
-  async function seal(key: string, data: SearchInput | ImportState) {
+  async function seal(key: string, data: SearchInput | ImportState | AdminState) {
     const value = await new EncryptJWT({ data })
       .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
       .setSubject(key)
@@ -85,30 +85,40 @@ export function createTelegramBotState(db: Pool, secret: string) {
     },
   }
 
-  const imports = {
-    async save(state: ImportState) {
-      const key = importKey(state.sender.chatId)
-      const sealed = await seal(key, state)
-      await store
-        .insert(entries)
-        .values({ owner: key, key, ...sealed })
-        .onConflictDoUpdate({ target: entries.key, set: sealed })
-    },
-    async find(chatId: number) {
-      const key = importKey(chatId)
-      const [row] = await store.select().from(entries).where(live(key))
-      if (!row) return
-      const state = await read<ImportState>(key, row.value)
-      if (!state) return
-      // Consume only the prompt we inspected, even if another request replaced it.
-      async function claim() {
-        const result = await store
-          .delete(entries)
-          .where(and(live(key), eq(entries.value, row.value)))
-        return result.rowCount === 1
-      }
-      return { state, claim }
-    },
+  function prompts<T extends ImportState | AdminState>(
+    label: string,
+    sender: (state: T) => number,
+  ) {
+    const promptKey = (chatId: number) => index(label + ':' + chatId)
+    return {
+      async save(state: T) {
+        const key = promptKey(sender(state))
+        const sealed = await seal(key, state)
+        await store
+          .insert(entries)
+          .values({ owner: key, key, ...sealed })
+          .onConflictDoUpdate({ target: entries.key, set: sealed })
+      },
+      async find(chatId: number) {
+        const key = promptKey(chatId)
+        const [row] = await store.select().from(entries).where(live(key))
+        if (!row) return
+        const state = await read<T>(key, row.value)
+        if (!state) return
+        // Consume only the prompt we inspected, even if another request replaced it.
+        async function claim() {
+          const result = await store
+            .delete(entries)
+            .where(and(live(key), eq(entries.value, row.value)))
+          return result.rowCount === 1
+        }
+        return { state, claim }
+      },
+    }
   }
-  return { memory, imports }
+  return {
+    memory,
+    imports: prompts<ImportState>('import', (state) => state.sender.chatId),
+    administration: prompts<AdminState>('admin', (state) => state.chatId),
+  }
 }

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { continuationSeconds, type ImportState } from '../contracts/telegram-state.js'
+import { localPrompts } from './telegram-prompts.js'
+import type { ImportState } from '../contracts/telegram-state.js'
 import {
   TelegramApiError,
   type createTelegramClient,
@@ -21,30 +22,10 @@ type Options = {
   username: string
   listCollections: () => Promise<Collection[]>
   importIntoCollection: ReturnType<typeof createTelegramImportService>['importIntoCollection']
+  manageSets?: boolean
   imports?: ReturnType<typeof createTelegramBotState>['imports']
 }
 type Sender = ImportState['sender']
-
-function localImports() {
-  const states = new Map<number, { state: ImportState; expires: number }>()
-  return {
-    save(state: ImportState) {
-      states.set(state.sender.chatId, { state, expires: Date.now() + continuationSeconds * 1000 })
-    },
-    find(chatId: number) {
-      const entry = states.get(chatId)
-      if (!entry) return
-      if (entry.expires <= Date.now()) {
-        states.delete(chatId)
-        return
-      }
-      return {
-        state: entry.state,
-        claim: () => states.get(chatId) === entry && states.delete(chatId),
-      }
-    },
-  }
-}
 
 const choose = 'import:choose'
 const done = 'import:done'
@@ -63,7 +44,7 @@ const errors = {
 }
 
 export function createTelegramBotImport(client: Client, options: Options, signal: AbortSignal) {
-  const states = options.imports ?? localImports()
+  const states = options.imports ?? localPrompts<ImportState>((state) => state.sender.chatId)
   const username = options.username.toLowerCase()
 
   async function authorize(
@@ -96,19 +77,16 @@ export function createTelegramBotImport(client: Client, options: Options, signal
       return
     }
     if (!collections.length) {
+      let prompt = 'Create a collection in the dashboard first.'
+      if (sender.grant) prompt = 'Ask an owner to create a collection first.'
+      if (options.dashboardOrigin)
+        prompt = 'Create a collection in the dashboard, then send /import again.'
+      if (options.manageSets)
+        prompt = 'Send /newcollection followed by a name, then send /import again.'
       if (options.dashboardOrigin) {
         const url = new URL('/#/collections', options.dashboardOrigin).href
-        await client.sendMessage(
-          chatId,
-          'Create a collection in the dashboard, then send /import again.',
-          signal,
-          [[{ text: 'Open Collections', url }]],
-        )
-      } else {
-        let prompt = 'Create a collection in the dashboard first.'
-        if (sender.grant) prompt = 'Ask an owner to create a collection first.'
-        await client.sendMessage(chatId, prompt, signal)
-      }
+        await client.sendMessage(chatId, prompt, signal, [[{ text: 'Open Collections', url }]])
+      } else await client.sendMessage(chatId, prompt, signal)
       return
     }
     return collections
@@ -145,19 +123,22 @@ export function createTelegramBotImport(client: Client, options: Options, signal
     await states.save({ sender, stage: 'batch', messageId: message_id, collection })
   }
 
-  async function replyToSticker(chatId: number, text: string, progressId?: number) {
+  async function replyToSticker(chatId: number, text: string, setId?: string, progressId?: number) {
+    const buttons = [...controls]
+    if (options.manageSets && setId)
+      buttons.unshift([{ text: 'Analyze set…', callback_data: 'manage:preview:' + setId }])
     const receipt = text + '\nSend another sticker or tap Done.'
     async function send() {
       if (progressId !== undefined) {
         try {
-          return await client.editMessageText(chatId, progressId, receipt, signal, controls)
+          return await client.editMessageText(chatId, progressId, receipt, signal, buttons)
         } catch (error) {
           if (signal.aborted || (error instanceof TelegramApiError && error.statusCode === 429))
             throw error
           // The user may have deleted the progress message during the download.
         }
       }
-      return client.sendMessage(chatId, receipt, signal, controls)
+      return client.sendMessage(chatId, receipt, signal, buttons)
     }
     try {
       await send()
@@ -209,11 +190,11 @@ export function createTelegramBotImport(client: Client, options: Options, signal
     if (!result?.ok) {
       let reason = 'Could not save the sticker set.'
       if (result) reason = errors[result.reason]
-      return replyToSticker(chatId, reason, progressId)
+      return replyToSticker(chatId, reason, undefined, progressId)
     }
     const { name, stickerIds } = result.value
     const receipt = `Added ${name} to ${collection.name}. Stickers: ${stickerIds.length}.`
-    await replyToSticker(chatId, receipt, progressId)
+    await replyToSticker(chatId, receipt, result.value.setId, progressId)
     console.log('Replied to a Telegram sticker set import.')
   }
 

@@ -35,8 +35,10 @@ const findButton = { text: 'Find by Name', callback_data: 'collections:find' }
 const searchAllButton = { text: 'Search in chat', switch_inline_query: '' }
 const askButton = { text: 'Ask AI', callback_data: 'search:enable' }
 const invitationReplies = {
-  granted: 'You are now a Sticko administrator. Send /import here to add a sticker set.',
-  already: 'You already have administrator access. Send /import to add a sticker set.',
+  granted:
+    'You are now a Sticko administrator. Send /import to add a sticker set or /manage to open the library.',
+  already:
+    'You already have administrator access. Send /import to add a sticker set or /manage to open the library.',
   unavailable: 'This invitation is no longer available. Ask an owner for a new link.',
   failed: 'Could not check this invitation. Open the link again to retry.',
 }

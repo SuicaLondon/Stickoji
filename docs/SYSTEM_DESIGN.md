@@ -30,7 +30,9 @@ Telegram set and confirm the import within 30 minutes. Preview samples belong to
 the initiating account. The bot reads published changes from the shared database.
 Both roles can confirm analysis of static WebP, WebM and TGS stickers from Telegram by
 sticker, set or collection, review replacements and retry failed or paused jobs.
-Manual corrections and billing changes stay local.
+Both roles can correct or merge analysis fields. In production, only owners can
+run vector and agent searches from the dashboard, draft character profiles with AI,
+manage API keys, change the shared budget or reconcile a charge.
 
 ### Telegram delivery
 
@@ -47,9 +49,21 @@ awaits outgoing replies. Once processing starts, a failed delivery may need a ne
 user request because replaying it could repeat a message, import or charge.
 
 The hosted bot uses [encrypted continuations](../apps/api/src/repositories/telegram-bot-state.ts)
-for private follow-ups, inline handoffs and import choices. The database stores
+for private follow-ups, inline handoffs, import choices and administration menus. The database stores
 opaque lookup keys. Each entry expires after ten minutes. A rotated bot token
 invalidates outstanding entries and requires webhook registration again.
+
+The [private management menu](../apps/api/src/services/telegram-admin.ts) binds each
+action to a sender, message, single-use menu and current access grant. Import receipts
+can open an analysis preview. Only a separate confirmation can enqueue work. The bot
+checks the original grant inside each write transaction. Collection deletion checks
+the displayed impact again under lock. Review actions carry the original proposal IDs,
+so a later proposal cannot inherit an earlier decision.
+
+Both bot entry points use the dashboard's batch and review services. A successful
+transaction wakes the local consumer or sends committed job IDs to Vercel Queues.
+The local poller starts its consumer on the first confirmed job and can then resume
+other approved local work. An idle bot does not poll PostgreSQL for new jobs.
 
 ### Where to change behavior
 
@@ -72,7 +86,7 @@ enabled, local and preview deployments accept configured owner IDs. Production a
 accepts current admin grants. The [access routes](../apps/api/src/http/routes/access-routes.ts)
 protect the catalog, media, job stream, health check and API documentation.
 
-[Invitations](../apps/api/src/services/admin-invitations.ts) grant private bot import
+[Invitations](../apps/api/src/services/admin-invitations.ts) grant private bot management
 and production catalog access. The database stores a digest of the single-use token. The
 [access repository](../apps/api/src/repositories/access-store.ts) creates a fresh grant
 and consumes the invitation in one transaction. Every admin request checks the
@@ -140,7 +154,9 @@ identity. Explicit bindings and manual tags survive reanalysis.
    adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
    Profile photos are for display only. Only the local worker can generate a pending
    set note with up to three samples. In production, [FFmpeg](../apps/api/src/catalog/ffmpeg.ts)
-   decodes WebM in a temporary directory and cleans up even on failure. A separate
+   decodes WebM in a temporary directory and cleans up even on failure. The bundled
+   Linux decoder runs with a 512 MiB address-space limit, a 32 MiB limit per allocation,
+   a four-stream limit and a 15-second deadline. A separate
    [worker thread](../apps/api/src/catalog/tgs-worker.ts) renders self-contained TGS
    animations in memory. The worker has a 15-second deadline and an empty environment.
    Decoding failures and fully transparent TGS samples release the reservation before any model request.
@@ -196,6 +212,9 @@ The [dispatcher](../apps/api/src/services/openai-dispatch.ts) attributes each at
 a key and shares the reservation across eligible retries. After the first managed key,
 deleting all managed keys leaves the environment fallback disabled. The API and bot need
 the same server-side master key to open the [key vault](../apps/api/src/platform/key-vault.ts).
+The hosted worker also reads that key. A missing or invalid master key leaves stored
+credentials unavailable and disables changes to them. The first write locks the key
+table and checks an existing credential before adding one. See [key setup](../README.md#manage-openai-keys).
 
 An uncertain charge retains its reservation. Check the provider's bill before reconciling
 it in **Usage & settings**. A linked failed job requires a separate retry. A search or

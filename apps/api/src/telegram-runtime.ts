@@ -1,4 +1,8 @@
 import type { Pool } from 'pg'
+import { databaseError } from './platform/db.js'
+import { createTelegramAdmin } from './services/telegram-admin.js'
+import { createAdminCatalog } from './services/telegram-admin-catalog.js'
+import { createAdminAnalysis, isAnalysisAction } from './services/telegram-admin-analysis.js'
 import type { createTelegramClient } from './platform/telegram/client.js'
 import type { createTelegramBotState } from './repositories/telegram-bot-state.js'
 import { createAccessRepository } from './repositories/access-store.js'
@@ -17,7 +21,7 @@ import { createOpenAIKeyRepository } from './repositories/openai-key-store.js'
 import { createUsageRepository } from './repositories/usage-store.js'
 import { createSearchRepository } from './repositories/search-store.js'
 import { provider } from './platform/provider.js'
-import { createOpenAIAccounts } from './services/openai-dispatch.js'
+import { createOpenAIAccounts, type OpenAIConfig } from './services/openai-dispatch.js'
 
 type BotOptions = {
   client: ReturnType<typeof createTelegramClient>
@@ -25,13 +29,14 @@ type BotOptions = {
   ownerIds: ReadonlySet<string>
   dashboardOrigin?: string
   signal: AbortSignal
-  env: NodeJS.ProcessEnv
+  env: OpenAIConfig
+  analysis: { hosted: boolean; deliver: (jobId: string) => Promise<void> }
   state?: ReturnType<typeof createTelegramBotState>
 }
 
 export function createBotHandlers(
   db: Pool,
-  { client, username, ownerIds, dashboardOrigin, signal, env, state }: BotOptions,
+  { client, username, ownerIds, dashboardOrigin, signal, env, state, analysis }: BotOptions,
 ) {
   const access = createAccessRepository(db, ownerIds)
   const invitations = createAdminInvitations(access, ownerIds)
@@ -65,6 +70,23 @@ export function createBotHandlers(
   const { importIntoCollection } = createTelegramImportService(createImportRepository(db), {
     client,
   })
+  const catalog = createAdminCatalog(db)
+  const review = createAdminAnalysis(db, analysis)
+  const handleAdmin = createTelegramAdmin(
+    client,
+    {
+      ownerIds,
+      username,
+      adminGrant: access.adminGrant,
+      prompts: state?.administration,
+      databaseError,
+      execute(action, grant) {
+        if (isAnalysisAction(action)) return review(action, grant)
+        return catalog(action, grant)
+      },
+    },
+    signal,
+  )
   const handleImport = createTelegramBotImport(
     client,
     {
@@ -72,6 +94,7 @@ export function createBotHandlers(
       adminGrant: access.adminGrant,
       dashboardOrigin,
       imports: state?.imports,
+      manageSets: true,
       username,
       listCollections: () => listImportCollections(db),
       importIntoCollection,
@@ -79,5 +102,5 @@ export function createBotHandlers(
     signal,
   )
   const inline = createTelegramInlineSearch(client, search, signal, privateSearch.continuePrivately)
-  return { handleCollections, handleImport, inline, privateSearch }
+  return { handleAdmin, handleCollections, handleImport, inline, privateSearch }
 }
