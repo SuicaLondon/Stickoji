@@ -163,7 +163,7 @@ export function registerAccessRoutes(
     )
   })
 
-  if (access?.hosted) app.use('*', hostedGuard(access.hosted))
+  if (access?.hosted) app.use('*', hostedGuard(access.hosted, access.hostedAnalysis))
   registerAuditRoutes(app, audit)
   routes.get(
     '/admins',

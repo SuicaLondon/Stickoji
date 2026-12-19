@@ -1,5 +1,5 @@
 import type { QueryKey } from '@tanstack/react-query'
-import { ApiError } from '../../api/client'
+import { ApiError, isQueueUnavailable } from '../../api/client'
 import { keys } from '../../api/query-keys'
 
 export const isConflict = (error: unknown) => error instanceof ApiError && error.status === 409
@@ -16,7 +16,8 @@ export function outcomeOf(action: string | undefined, jobState: string): ReviewO
 }
 
 export function failureOf(error: unknown): ReviewOutcome {
-  if (isConflict(error)) return 'stale'
+  // The decision may be saved even if the queue did not acknowledge delivery.
+  if (isConflict(error) || isQueueUnavailable(error)) return 'stale'
   return 'refused'
 }
 

@@ -1,9 +1,18 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { StagedTelegramSticker } from '../catalog/telegram-source.js'
 import { orm } from '../platform/db.js'
 import { previews, stickers, telegramStickerFiles } from '../platform/schema.js'
 import { visibleTelegramPreview } from './import-store.js'
+
+export function hasTelegramFile(store: ReturnType<typeof orm>) {
+  return exists(
+    store
+      .select({ id: telegramStickerFiles.file_unique_id })
+      .from(telegramStickerFiles)
+      .where(eq(telegramStickerFiles.sticker_id, stickers.id)),
+  )
+}
 
 function createPublishedFileLookup(db: Pool) {
   const store = orm(db)

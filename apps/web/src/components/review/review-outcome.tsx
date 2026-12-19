@@ -2,7 +2,7 @@ import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useJobs, useRetryJob } from '../../hooks/queue/use-jobs'
 import type { Reach, SentDecision } from '../../hooks/review/use-analysis-review'
-import type { JobState } from '../../types/api'
+import type { JobState, Sticker } from '../../types/api'
 import { reviewFields } from '../../utils/review/review-fields'
 import { JobActions } from '../queue/job-actions'
 import { Hint } from '../ui/hint'
@@ -30,7 +30,15 @@ const embeddingSteps: Record<JobState, { state: StepState; text: EmbeddingText }
 // its embedding job and when search switches, with the queue's retry if the job stops. Whose
 // search switched stays unknown until every collection's members load, and a failed lookup can
 // be retried here; the step follows as soon as they load.
-export function ReviewOutcome({ sent, reach }: { sent: SentDecision; reach: Reach }) {
+export function ReviewOutcome({
+  sent,
+  reach,
+  sticker,
+}: {
+  sent: SentDecision
+  reach: Reach
+  sticker: Sticker
+}) {
   const { messages, t } = useI18n()
   const errorMessage = useErrorMessage()
   const r = messages.review
@@ -73,7 +81,7 @@ export function ReviewOutcome({ sent, reach }: { sent: SentDecision; reach: Reac
           state={embedding.state}
           title={r.embedding}
           description={r[embedding.text]}
-          aside={job && <JobActions job={job} retry={retry} />}
+          aside={job && <JobActions job={job} sticker={sticker} retry={retry} />}
         >
           {embedding.state === 'attention' && job?.error && (
             <Hint size="data" tone="warn">

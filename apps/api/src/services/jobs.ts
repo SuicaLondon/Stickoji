@@ -61,6 +61,7 @@ export function createJobService(
   provider: AnalysisProvider,
   frames: (digest: string) => Promise<Buffer[]>,
   dispatch: Dispatch = direct,
+  deliver?: (jobId: string) => Promise<void>,
 ) {
   async function enqueue(stickerId: string, reanalyze?: boolean) {
     const job = await repository.enqueue(stickerId, reanalyze)
@@ -71,12 +72,13 @@ export function createJobService(
   async function retry(jobId: string) {
     const job = await repository.retry(jobId)
     if (!job) return failure('conflict')
+    if (job.state === 'queued') await deliver?.(job.id)
     return success(job)
   }
 
   // Save the draft before embedding so a failed embedding retry reuses paid analysis.
-  async function runNext() {
-    const job = await repository.claim(budgets)
+  async function runNext(jobId?: string) {
+    const job = await repository.claim(budgets, jobId)
     if (!job) return false
 
     const started = Date.now()
@@ -89,7 +91,13 @@ export function createJobService(
         let expectedFrames: number = analysisFrameCounts.still
         if (job.moving) expectedFrames = analysisFrameCounts.animation
         if (images.length !== expectedFrames) throw new Error('Invalid frame count')
-        const { context, setId } = await analysisContext(contextRepository, job.sticker_id, frames)
+        let referenceFrames
+        if (!job.hosted) referenceFrames = frames
+        const { context, setId } = await analysisContext(
+          contextRepository,
+          job.sticker_id,
+          referenceFrames,
+        )
         if (!(await repository.hasActiveLease(job))) return true
         dispatched = true
         const analysis = await dispatch(job.attempt_id, () => provider.analyze(images, context))
@@ -129,6 +137,7 @@ export function createJobService(
       } else {
         const input = embeddingInput(job.draft)
         if (!input) throw new Error('Analysis exceeds embedding limit')
+        if (!(await repository.hasActiveLease(job))) return true
         dispatched = true
         result = await dispatch(job.attempt_id, () => provider.embed(input))
         if (!isEmbedding(result.value)) throw new Error('Invalid embedding')

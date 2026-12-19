@@ -28,7 +28,7 @@ export function JobList({ id, jobs, label }: { id?: string; jobs: Job[]; label: 
                 {[messages.status[job.stage], job.error].filter(Boolean).join(' · ')}
               </span>
             </span>
-            <JobActions job={job} retry={retry} />
+            <JobActions job={job} sticker={stickers.get(job.sticker_id)} retry={retry} />
           </li>
         ))}
       </ul>

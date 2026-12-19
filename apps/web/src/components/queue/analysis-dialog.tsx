@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { post } from '../../api/client'
+import { isQueueUnavailable, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { useAction } from '../../hooks/app/use-action'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
@@ -58,7 +58,7 @@ export function AnalysisDialog({
   }
   // The button waits for the count, then leaves if there is nothing to queue.
   let onConfirm: (() => void) | undefined
-  if (preview.isPending || count > 0) onConfirm = queue
+  if (!isQueueUnavailable(confirm.error) && (preview.isPending || count > 0)) onConfirm = queue
   return (
     <ConfirmDialog
       open={open}

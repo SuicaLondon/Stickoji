@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, inArray, lt, lte, notExists, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, lt, lte, notExists, or, sql, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { publishCharacters } from './character-store.js'
 import { recordAudit } from './audit-store.js'
+import { hasTelegramFile } from './media-store.js'
 import { contextInProgress } from './context-store.js'
 import { orm, transaction } from '../platform/db.js'
 import { jobs, stickers, stickerSets, usageEvents } from '../platform/schema.js'
@@ -51,18 +52,93 @@ export async function enqueue(client: PoolClient, stickerId: string, reanalyze =
   return job
 }
 
-async function listJobs(db: Pool) {
-  return orm(db).select(jobFields).from(jobs).orderBy(desc(jobs.created_at), jobs.id)
+// Hosted workers can fetch the confirmed sticker from Telegram without local storage.
+export function hostedSticker(store: ReturnType<typeof orm>) {
+  return and(eq(stickers.format, 'webp'), eq(stickers.moving, false), hasTelegramFile(store))
 }
 
-function retry(db: Pool, jobId: string) {
+function hostedMedia(store: ReturnType<typeof orm>) {
+  const eligible = store.select({ id: stickers.id }).from(stickers).where(hostedSticker(store))
+  return inArray(jobs.sticker_id, eligible)
+}
+
+function hostedTarget(store: ReturnType<typeof orm>, jobId: string) {
+  return and(eq(jobs.id, jobId), eq(jobs.hosted, true), hostedMedia(store))
+}
+
+const expiredLease = and(eq(jobs.state, 'running'), lte(jobs.lease_until, now))
+const held = { state: 'held' as const, error: 'Lease expired. Verify billing before retrying.' }
+const stalled = and(
+  eq(jobs.hosted, true),
+  or(
+    and(eq(jobs.state, 'queued'), lte(jobs.available_at, sql`${now} - interval '3 minutes'`)),
+    expiredLease,
+  ),
+)
+
+async function listJobs(db: Pool, hosted: boolean) {
+  const store = orm(db)
+  const fields = {
+    ...jobFields,
+    ...(hosted && {
+      redeliverable: sql<boolean>`coalesce(${and(stalled, hostedMedia(store))}, false)`,
+    }),
+  }
+  return store.select(fields).from(jobs).orderBy(desc(jobs.created_at), jobs.id)
+}
+
+// A lost worker may have sent the paid request. Keep the reservation until reconciliation.
+async function holdExpired(store: ReturnType<typeof orm>, target: SQL | undefined) {
+  const expired = store
+    .$with('expired')
+    .as(
+      store
+        .update(jobs)
+        .set(held)
+        .where(and(target, expiredLease))
+        .returning({ attemptId: jobs.attempt_id }),
+    )
+  await store
+    .with(expired)
+    .update(usageEvents)
+    .set({ held: true, outcome: 'uncertain' })
+    .from(expired)
+    .where(and(eq(usageEvents.id, expired.attemptId), eq(usageEvents.outcome, 'pending')))
+}
+
+function retry(db: Pool, jobId: string, hosted: boolean) {
   return transaction(db, async (client) => {
-    const [job] = await orm(client)
-      .update(jobs)
-      .set({ state: 'queued', available_at: now, error: null, attempts: 0 })
-      .where(and(eq(jobs.id, jobId), inArray(jobs.state, ['failed', 'paused'])))
-      .returning(jobFields)
-    if (!job) return null
+    const store = orm(client)
+    const retryable = inArray(jobs.state, ['failed', 'paused'])
+    let eligible: SQL | undefined = retryable
+    if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled))
+    const target = eq(jobs.id, jobId)
+    const [current] = await store
+      .select(jobFields)
+      .from(jobs)
+      .where(and(target, eligible))
+      .for('update')
+    if (!current) return null
+
+    let job
+    if (current.state === 'running') {
+      await holdExpired(store, target)
+      job = { ...current, ...held }
+    } else {
+      // An overdue delivery keeps the original draft and attempt count. Moving the
+      // timestamp forward prevents concurrent rescues from sending another message.
+      const redelivery = current.state === 'queued'
+      const [updated] = await store
+        .update(jobs)
+        .set({
+          hosted,
+          available_at: now,
+          ...(!redelivery && { state: 'queued' as const, error: null, attempts: 0 }),
+        })
+        .where(target)
+        .returning(jobFields)
+      job = updated
+    }
     await recordAudit(client, {
       action: 'analysis.retry',
       targetType: 'sticker',
@@ -79,12 +155,37 @@ function unblocked(client: Pool | PoolClient) {
   return or(eq(jobs.stage, 'embedding'), notExists(contextInProgress(client)))
 }
 
+const deadline = sql`case
+  when ${jobs.state} = 'running' then ${jobs.lease_until}
+  else ${jobs.available_at} end`
+
+// A duplicate delivery may see an in-flight attempt. Wait out its lease so a
+// crashed worker can be quarantined without starting another paid request.
+async function deliveryState(db: Pool, jobId: string) {
+  const store = orm(db)
+  const [row] = await store
+    .select({
+      state: jobs.state,
+      delaySeconds: sql<number>`greatest(0, ceil(extract(epoch from (${deadline} - now()))))::int`,
+    })
+    .from(jobs)
+    .where(and(hostedTarget(store, jobId), inArray(jobs.state, ['queued', 'running'])))
+  if (row?.state === 'queued' || row?.state === 'running')
+    return { state: row.state, delaySeconds: row.delaySeconds }
+  return { state: 'done' as const }
+}
+
+async function markUndelivered(db: Pool, jobId: string) {
+  const store = orm(db)
+  await store
+    .update(jobs)
+    .set({ state: 'failed', error: 'Queue delivery failed. Retry this job.' })
+    .where(and(hostedTarget(store, jobId), eq(jobs.state, 'queued')))
+}
+
 // Compute the delay against the same clock that issued the leases. A budget change
 // or released reservation wakes the worker separately, before the monthly reset.
 async function nextDelay(db: Pool) {
-  const deadline = sql`case
-    when ${jobs.state} = 'running' then ${jobs.lease_until}
-    else ${jobs.available_at} end`
   const [row] = await orm(db)
     .select({
       delay: sql<
@@ -93,40 +194,48 @@ async function nextDelay(db: Pool) {
     })
     .from(jobs)
     .where(
-      or(
-        eq(jobs.state, 'running'),
-        and(
-          inArray(jobs.state, ['queued', 'paused']),
-          lt(jobs.available_at, waitForKey),
-          unblocked(db),
+      and(
+        eq(jobs.hosted, false),
+        or(
+          eq(jobs.state, 'running'),
+          and(
+            inArray(jobs.state, ['queued', 'paused']),
+            lt(jobs.available_at, waitForKey),
+            unblocked(db),
+          ),
         ),
       ),
     )
   return row.delay
 }
 
-async function claimJob(db: Pool, budgets: JobBudgets) {
+async function claimJob(db: Pool, budgets: JobBudgets, jobId?: string) {
   return transaction(db, async (client) => {
     const store = orm(client)
-    // An expired lease cannot establish whether the provider billed the request.
-    const expired = store.$with('expired').as(
-      store
-        .update(jobs)
-        .set({ state: 'held', error: 'Lease expired. Verify billing before retrying.' })
-        .where(and(eq(jobs.state, 'running'), lte(jobs.lease_until, now)))
-        .returning({ attemptId: jobs.attempt_id }),
-    )
-    await store
-      .with(expired)
-      .update(usageEvents)
-      .set({ held: true, outcome: 'uncertain' })
-      .from(expired)
-      .where(and(eq(usageEvents.id, expired.attemptId), eq(usageEvents.outcome, 'pending')))
+    let target: SQL | undefined = eq(jobs.hosted, false)
+    if (jobId !== undefined) target = hostedTarget(store, jobId)
+    await holdExpired(store, target)
     // Serialize claims and budget checks, never the network request.
     const { remaining: allowance, pendingUntil } = await sharedAllowance(client)
-    const affordable = (['analysis', 'embedding'] as const).filter(
-      (stage) => budgets[stage].reserved <= allowance,
-    )
+    // Only a local worker may resume paused work or learn context from siblings.
+    let eligible = and(target, eq(jobs.state, 'queued'), lte(jobs.available_at, now))
+    if (jobId === undefined) {
+      const affordable = (['analysis', 'embedding'] as const).filter(
+        (stage) => budgets[stage].reserved <= allowance,
+      )
+      eligible = and(
+        target,
+        unblocked(client),
+        or(
+          and(inArray(jobs.state, ['queued', 'paused']), lte(jobs.available_at, now)),
+          // A restored key may find the budget exhausted. Give that job a UTC wake.
+          and(
+            eq(jobs.state, 'paused'),
+            or(eq(jobs.available_at, waitForKey), inArray(jobs.stage, affordable)),
+          ),
+        ),
+      )
+    }
     const [job] = await store
       .select({
         id: jobs.id,
@@ -140,19 +249,7 @@ async function claimJob(db: Pool, budgets: JobBudgets) {
       })
       .from(jobs)
       .innerJoin(stickers, eq(stickers.id, jobs.sticker_id))
-      .where(
-        and(
-          unblocked(client),
-          or(
-            and(inArray(jobs.state, ['queued', 'paused']), lte(jobs.available_at, now)),
-            // A restored key may find the budget exhausted. Give that job a UTC wake.
-            and(
-              eq(jobs.state, 'paused'),
-              or(eq(jobs.available_at, waitForKey), inArray(jobs.stage, affordable)),
-            ),
-          ),
-        ),
-      )
+      .where(eligible)
       .orderBy(jobs.available_at, jobs.id)
       .limit(1)
       .for('update', { of: jobs, skipLocked: true })
@@ -185,7 +282,7 @@ async function claimJob(db: Pool, budgets: JobBudgets) {
         error: null,
       })
       .where(eq(jobs.id, job.id))
-    return { ...job, attempt_id: attemptId }
+    return { ...job, attempt_id: attemptId, hosted: jobId !== undefined }
   })
 }
 
@@ -277,13 +374,18 @@ async function finishJob(
 
     if (completion.kind === 'failed') {
       if (completion.failure.state === 'paused') {
-        // Every ready job uses this same key pool. Avoid testing a rejected key once per sticker.
+        // A rejected local key applies to all ready jobs. Hosted deliveries are independent.
+        let siblings
+        if (!job.hosted)
+          siblings = and(
+            eq(jobs.hosted, false),
+            eq(jobs.state, 'queued'),
+            lte(jobs.available_at, now),
+          )
         await store
           .update(jobs)
           .set({ ...completion.failure, available_at: waitForKey })
-          .where(
-            or(eq(jobs.id, job.id), and(eq(jobs.state, 'queued'), lte(jobs.available_at, now))),
-          )
+          .where(or(eq(jobs.id, job.id), siblings))
         return
       }
       await store
@@ -330,14 +432,19 @@ async function finishJob(
   })
 }
 
-export function createJobRepository(db: Pool) {
+export function createJobRepository(db: Pool, { hosted = false } = {}) {
   return {
     nextDelay: () => nextDelay(db),
+    deliveryState: (jobId: string) => deliveryState(db, jobId),
+    markUndelivered: (jobId: string) => markUndelivered(db, jobId),
     enqueue: (id: string, reanalyze?: boolean) =>
       transaction(db, (client) => enqueue(client, id, reanalyze)),
-    listJobs: () => listJobs(db),
-    retry: (id: string) => retry(db, id),
-    claim: (budgets: JobBudgets) => claimJob(db, budgets),
+    listJobs: () => listJobs(db, hosted),
+    retry: (id: string) => retry(db, id, hosted),
+    async claim(budgets: JobBudgets, jobId?: string) {
+      if (hosted !== (jobId !== undefined)) return null
+      return claimJob(db, budgets, jobId)
+    },
     hasActiveLease: (job: ClaimedJob) => hasActiveLease(db, job),
     finish: (job: ClaimedJob, attempt: Parameters<typeof finishJob>[2]) =>
       finishJob(db, job, attempt),

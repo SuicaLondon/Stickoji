@@ -48,6 +48,7 @@ jobs:
         env:
           VITE_DASHBOARD_MEDIA: 'true'
           VITE_CATALOG_EDITS: 'true'
+          VITE_STICKER_ANALYSIS: 'true'
           # Telegram includes credentials in outbound request paths.
           VERCEL_TRACING_DISABLE_AUTOMATIC_FETCH_INSTRUMENTATION: '1'
         run: |
@@ -58,6 +59,9 @@ jobs:
             settings: {nodeVersion: "22.x", framework: null, createdAt: 1780000000000}}' > .vercel/project.json
           vercel build --prod --standalone
           jq -e '.shouldDisableAutomaticFetchInstrumentation == true' .vercel/output/functions/api/index.func/.vc-config.json >/dev/null
+          jq -e '.shouldDisableAutomaticFetchInstrumentation == true and
+            any(.triggers[]; .type == "queue/v2beta" and .topic == "sticko-sticker-analysis")' \
+            .vercel/output/functions/api/analysis.func/.vc-config.json >/dev/null
           test -f .vercel/output/static/index.html
           jq -e '.target == "production"' .vercel/output/builds.json >/dev/null
       - name: Check that this commit is still current

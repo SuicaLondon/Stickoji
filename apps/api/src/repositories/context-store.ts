@@ -30,6 +30,7 @@ export function contextInProgress(client: Pool | PoolClient) {
       and(
         eq(setStickers.sticker_id, jobs.sticker_id),
         eq(stickerSets.context_source, 'pending'),
+        eq(running.hosted, false),
         eq(running.state, 'running'),
         eq(running.stage, 'analysis'),
       ),
@@ -42,7 +43,13 @@ async function referenceDigests(db: Pool, setId: string, stickerId: string) {
   const approvedJob = query
     .select({ id: jobs.id })
     .from(jobs)
-    .where(and(eq(jobs.sticker_id, stickers.id), inArray(jobs.state, ['queued', 'running'])))
+    .where(
+      and(
+        eq(jobs.hosted, false),
+        eq(jobs.sticker_id, stickers.id),
+        inArray(jobs.state, ['queued', 'running']),
+      ),
+    )
   return query
     .select({ digest: stickers.digest })
     .from(setStickers)

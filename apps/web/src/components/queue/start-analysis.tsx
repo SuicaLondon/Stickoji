@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
-import { hostedDashboard } from '../../dashboard'
+import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
+import type { Sticker } from '../../types/api'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisCounts, AnalysisScope } from '../../utils/queue/analysis-counts'
 import { cn } from '../../utils/shared/cn'
@@ -11,20 +12,24 @@ export function StartAnalysis({
   scope,
   name,
   counts,
+  sticker,
   size = 'sm',
 }: {
   scope: AnalysisScope
   // What the admin is about to analyze, for the dialog and the accessible name.
   name: string
   counts: AnalysisCounts | undefined
+  sticker?: Sticker
   size?: 'sm' | 'md'
 }) {
   const { messages, t } = useI18n()
   const m = messages.analysisBatch
   const [selection, setSelection] = useState<AnalysisScope>()
   const [queued, setQueued] = useState<number>()
-  if (hostedDashboard || counts === undefined) return null
+  if (!counts) return null
+  if (hostedDashboard && (scope.type !== 'sticker' || !canAnalyzeSticker(sticker))) return null
   const ready = counts.ready > 0
+  if (hostedDashboard && !selection && !ready && !counts.analyzed) return null
   let hint: string | undefined
   if (!ready) hint = m.nothingReady
   let result = ''

@@ -1,3 +1,12 @@
+import { eq } from 'drizzle-orm'
+import { orm } from '../platform/db.js'
+import {
+  jobs,
+  stickers,
+  stickerSets,
+  setStickers,
+  telegramStickerFiles,
+} from '../platform/schema.js'
 import { createReviewService } from '../services/reviews.js'
 import { createReviewRepository } from '../repositories/review-store.js'
 import { testDatabase } from '../testing/test-db.js'
@@ -439,4 +448,169 @@ test('a manual correction wins even when automatic context is already in flight'
     rows: [current],
   } = await db.query('SELECT context,context_source FROM sticker_sets WHERE id=$1', [set.id])
   expect(current).toEqual({ context: 'Penguin', context_source: 'manual' })
+})
+
+async function telegramJob(digest: string, { moving = false, hosted = true } = {}) {
+  const store = orm(db)
+  const [item] = await store.insert(stickers).values({ digest, moving, format: 'webp' }).returning()
+  await store
+    .insert(telegramStickerFiles)
+    .values({ sticker_id: item.id, file_id: digest, file_unique_id: digest })
+  const [job] = await store.insert(jobs).values({ sticker_id: item.id, hosted }).returning()
+  return job
+}
+
+test('a hosted delivery may claim only the selected still and never sends sibling images', async () => {
+  const repository = createJobRepository(db, { hosted: true })
+  const ai = provider()
+  const read = vi.fn(frames)
+  const worker = createJobService(repository, createContextRepository(db), ai, read)
+  const sibling = await telegramJob('sibling')
+  const chosen = await telegramJob('chosen')
+  const animated = await telegramJob('animated', { moving: true })
+  const store = orm(db)
+  const [legacy] = await store
+    .insert(stickers)
+    .values({ digest: 'local', moving: false, format: 'webp' })
+    .returning()
+  const [localJob] = await store
+    .insert(jobs)
+    .values({ sticker_id: legacy.id, hosted: true })
+    .returning()
+  const [set] = await store.insert(stickerSets).values({ name: 'Commuters' }).returning()
+  await store
+    .insert(setStickers)
+    .values([chosen, sibling].map(({ sticker_id }) => ({ set_id: set.id, sticker_id })))
+
+  expect(await worker.runNext()).toBe(false)
+  expect(await worker.runNext(localJob.id)).toBe(false)
+  expect(await worker.runNext(animated.id)).toBe(false)
+  expect(await repository.deliveryState(animated.id)).toEqual({ state: 'done' })
+  await store.update(jobs).set({ state: 'failed' }).where(eq(jobs.id, animated.id))
+  expect(await worker.retry(animated.id)).toEqual(failure('conflict'))
+  expect(await worker.runNext(chosen.id)).toBe(true)
+  expect(read).toHaveBeenCalledExactlyOnceWith('chosen')
+  expect(ai.analyze).toHaveBeenCalledExactlyOnceWith(expect.any(Array), {
+    sets: [{ name: 'Commuters', context: '', source: 'pending' }],
+    collections: [],
+  })
+  expect(await repository.deliveryState(chosen.id)).toEqual({ state: 'queued', delaySeconds: 0 })
+  expect(await worker.runNext(chosen.id)).toBe(true)
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect(ai.embed).toHaveBeenCalledOnce()
+  expect(await repository.deliveryState(chosen.id)).toEqual({ state: 'done' })
+  expect(await repository.deliveryState(sibling.id)).toEqual({ state: 'queued', delaySeconds: 0 })
+})
+
+test('a held or paused hosted delivery cannot affect another job or trigger a second charge', async () => {
+  const repository = createJobRepository(db, { hosted: true })
+  const ai = provider()
+  const worker = createJobService(repository, createContextRepository(db), ai, frames)
+  const waiting = await telegramJob('waiting')
+  const chosen = await telegramJob('chosen')
+  ai.analyze.mockRejectedValueOnce(Object.assign(new Error('No key'), { name: 'NoUsableKey' }))
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect(await repository.deliveryState(chosen.id)).toEqual({ state: 'done' })
+  expect(await repository.deliveryState(waiting.id)).toMatchObject({ state: 'queued' })
+  expect(ai.analyze).toHaveBeenCalledOnce()
+
+  valueOf(await worker.retry(chosen.id))
+  // Simulate the worker disappearing after reservation but before settlement.
+  const cost = { model: 'mock', reserved: analysisEstimate }
+  await repository.claim({ analysis: cost, embedding: cost }, chosen.id)
+  await repository.markUndelivered(chosen.id)
+  const lease = await repository.deliveryState(chosen.id)
+  expect(lease.state).toBe('running')
+  expect(lease.delaySeconds).toBeGreaterThan(170)
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  await orm(db)
+    .update(jobs)
+    .set({ lease_until: new Date(0) })
+    .where(eq(jobs.id, chosen.id))
+  expect(await repository.deliveryState(chosen.id)).toEqual({ state: 'running', delaySeconds: 0 })
+  expect(await queue.runNext()).toBe(false)
+  expect(await createJobRepository(db).nextDelay()).toBeNull()
+  expect(await worker.runNext(waiting.id)).toBe(true)
+  expect(await repository.deliveryState(chosen.id)).toMatchObject({ state: 'running' })
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect((await ledger.usage()).held).toHaveLength(1)
+  expect(ai.analyze).toHaveBeenCalledTimes(2)
+})
+
+test('local and hosted claims stay separate until an explicit retry transfers ownership', async () => {
+  const hosted = createJobRepository(db, { hosted: true })
+  const local = createJobRepository(db)
+  const waiting = await telegramJob('hosted')
+  expect(await local.nextDelay()).toBeNull()
+  expect(await queue.runNext(waiting.id)).toBe(false)
+  expect(await queue.runNext()).toBe(false)
+
+  const original = await telegramJob('local', { hosted: false })
+  const ai = provider()
+  const cloud = createJobService(hosted, createContextRepository(db), ai, frames)
+  expect(await cloud.runNext(original.id)).toBe(false)
+  await hosted.markUndelivered(original.id)
+  ai.analyze.mockRejectedValueOnce(Object.assign(new Error('No key'), { name: 'NoUsableKey' }))
+  expect(await runNext(ai, frames)).toBe(false)
+  expect(await hosted.deliveryState(waiting.id)).toMatchObject({ state: 'queued' })
+  expect(await cloud.retry(original.id)).toMatchObject({ ok: true })
+  expect(await queue.runNext()).toBe(false)
+  expect(await cloud.runNext(original.id)).toBe(true)
+
+  await hosted.markUndelivered(waiting.id)
+  valueOf(await queue.retry(waiting.id))
+  expect(await cloud.runNext(waiting.id)).toBe(false)
+  expect(await queue.runNext()).toBe(true)
+  expect((await local.listJobs()).find((row) => row.id === waiting.id)).toMatchObject({
+    stage: 'embedding',
+  })
+})
+
+test('manual redelivery only rescues stalled hosted jobs and retains attempts and charges', async () => {
+  const hosted = createJobRepository(db, { hosted: true })
+  const send = vi.fn(async () => {})
+  const ai = provider()
+  const worker = createJobService(hosted, createContextRepository(db), ai, frames, undefined, send)
+  const local = await telegramJob('local', { hosted: false })
+  const chosen = await telegramJob('approved')
+  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  const store = orm(db)
+  await store.update(jobs).set({ available_at: new Date(0), attempts: 2 })
+  const list = async (id: string) => (await worker.listJobs()).find((row) => row.id === id)
+  expect(await list(local.id)).toMatchObject({ redeliverable: false })
+  expect(await list(chosen.id)).toMatchObject({ redeliverable: true })
+  expect(await worker.retry(local.id)).toEqual(failure('conflict'))
+  expect(await queue.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(valueOf(await worker.retry(chosen.id))).toMatchObject({ state: 'queued', attempts: 2 })
+  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await list(chosen.id)).toMatchObject({ redeliverable: false })
+  expect(send).toHaveBeenCalledExactlyOnceWith(chosen.id)
+  await hosted.markUndelivered(chosen.id)
+  expect(await list(chosen.id)).toMatchObject({ state: 'failed', attempts: 2 })
+  valueOf(await worker.retry(chosen.id))
+
+  const cost = { model: 'mock', reserved: analysisEstimate }
+  const lease = await hosted.claim({ analysis: cost, embedding: cost }, chosen.id)
+  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  await store
+    .update(jobs)
+    .set({ lease_until: new Date(0) })
+    .where(eq(jobs.id, chosen.id))
+  expect(await list(chosen.id)).toMatchObject({ redeliverable: true })
+  expect(valueOf(await worker.retry(chosen.id))).toMatchObject({
+    state: 'held',
+    attempt_id: lease?.attempt_id,
+    attempts: 1,
+  })
+  expect(await list(chosen.id)).toMatchObject({ redeliverable: false })
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.runNext(chosen.id)).toBe(false)
+  expect(ai.analyze).not.toHaveBeenCalled()
+  expect((await ledger.usage()).held).toMatchObject([
+    { id: lease?.attempt_id, reserved: analysisEstimate },
+  ])
 })

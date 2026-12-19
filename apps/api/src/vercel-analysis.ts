@@ -1,0 +1,73 @@
+import type { Pool } from 'pg'
+import { createAssets } from './catalog/sticker-assets.js'
+import { AssetUnavailable } from './contracts/asset-storage.js'
+import { createContextRepository } from './repositories/context-store.js'
+import { createJobRepository } from './repositories/job-store.js'
+import { createFileLookup } from './repositories/media-store.js'
+import { createJobService, type AnalysisProvider } from './services/jobs.js'
+import type { Dispatch } from './services/openai-dispatch.js'
+import { createTelegramAssetStorage } from './services/telegram-assets.js'
+import type { TelegramIntakeOptions } from './services/telegram-imports.js'
+import { handleCallback } from '@vercel/queue'
+import { z } from 'zod'
+import { analysisTopic } from './platform/analysis-queue.js'
+import { hostedDashboardAccess } from './platform/dashboard-access.js'
+import { createRuntimePool } from './platform/db.js'
+import { analyze } from './platform/openai/analysis.js'
+import { embedText } from './platform/openai/embedding.js'
+import { createOpenAIKeyRepository } from './repositories/openai-key-store.js'
+import { createJobConsumer, RetryDelivery } from './services/hosted-analysis.js'
+import { createOpenAIAccounts } from './services/openai-dispatch.js'
+
+export function createHostedAnalysisWorker(
+  db: Pool,
+  client: TelegramIntakeOptions['client'],
+  provider: AnalysisProvider,
+  dispatch?: Dispatch,
+) {
+  const source = createTelegramAssetStorage(createFileLookup(db), client, {
+    async read() {
+      throw new AssetUnavailable('Only published Telegram stickers can be analyzed.')
+    },
+  })
+  const repository = createJobRepository(db, { hosted: true })
+  const jobs = createJobService(
+    repository,
+    createContextRepository(db),
+    provider,
+    createAssets(source).frames,
+    dispatch,
+  )
+
+  return createJobConsumer(jobs, repository)
+}
+
+const message = z.strictObject({ jobId: z.uuid() })
+
+function createWorker(env: NodeJS.ProcessEnv) {
+  const { telegram } = hostedDashboardAccess(env)
+  if (!telegram || !env.OPENAI_API_KEY?.trim()) throw new Error('Analysis is not configured.')
+  const db = createRuntimePool(env)
+  const { dispatch } = createOpenAIAccounts(createOpenAIKeyRepository(db), env)
+  return createHostedAnalysisWorker(db, telegram.client, { analyze, embed: embedText }, dispatch)
+}
+
+let work: ReturnType<typeof createWorker> | undefined
+
+export default {
+  fetch: handleCallback<unknown>(
+    async (payload, metadata) => {
+      if (process.env.VERCEL_ENV !== 'production' || metadata.topicName !== analysisTopic) return
+      const parsed = message.safeParse(payload)
+      if (!parsed.success) return
+      work ??= createWorker(process.env)
+      await work(parsed.data.jobId)
+    },
+    {
+      retry(error) {
+        if (error instanceof RetryDelivery) return { afterSeconds: error.delaySeconds }
+        return { afterSeconds: 30 }
+      },
+    },
+  ),
+}

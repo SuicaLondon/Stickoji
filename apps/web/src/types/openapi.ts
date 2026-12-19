@@ -2840,6 +2840,7 @@ export interface paths {
                             /** Format: uuid */
                             active_revision: string | null;
                             manual_tags: string[];
+                            telegramBacked?: boolean;
                             summary?: {
                                 text: string;
                                 description: string;
@@ -3816,6 +3817,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            redeliverable?: boolean;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -4424,6 +4426,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            redeliverable?: boolean;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -4584,6 +4587,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            redeliverable?: boolean;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -4688,6 +4692,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            redeliverable?: boolean;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */
@@ -4803,6 +4808,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            redeliverable?: boolean;
                             /** Format: uuid */
                             id: string;
                             /** Format: uuid */

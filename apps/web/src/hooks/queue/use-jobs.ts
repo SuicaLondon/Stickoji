@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutationState, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { get, jobEventsUrl, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
-import { hostedDashboard } from '../../dashboard'
-import type { Job } from '../../types/api'
+import { hostedDashboard, hostedStickerAnalysis } from '../../dashboard'
+import type { Job, Sticker } from '../../types/api'
 import { hasPendingJobs, latestJobs } from '../../utils/queue/jobs'
+import { pendingDeadlines } from '../../utils/queue/hosted-progress'
 import { useAction } from '../app/use-action'
 
 export function useJobs() {
@@ -28,8 +29,9 @@ export function useStickerJobs(ids: readonly string[]) {
   return ids.flatMap((id) => latest.get(id) ?? [])
 }
 
+const retryKey = ['retry-job'] as const
 export const useRetryJob = () =>
-  useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage])
+  useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage], retryKey)
 
 // Refreshes the given queries whenever the count changes after its first known value.
 function useRefreshOnChange(count: number | undefined, queryKeys: readonly QueryKey[]) {
@@ -62,8 +64,27 @@ const inState = (jobs: Job[] | undefined, state: Job['state']) =>
 // When a job finishes, refresh the stickers whose active revision may have changed. A job that
 // becomes held adds a held charge, and one that leaves held settled it. A reanalysis that ends
 // in review adds a proposal, and a decision takes one away.
-export function useQueueSync(jobs: Job[] | undefined) {
+export function useQueueSync(jobs: Job[] | undefined, stickers: Sticker[] | undefined) {
   const client = useQueryClient()
+  const retries = useMutationState({
+    filters: { mutationKey: retryKey, status: 'success' },
+    select: ({ state }) => ({ jobId: String(state.variables), submittedAt: state.submittedAt }),
+  })
+  const deadlines = useRef<Map<string, number> | undefined>(undefined)
+  useEffect(() => {
+    if (!hostedStickerAnalysis || !jobs || !stickers) return
+    const now = Date.now()
+    deadlines.current = pendingDeadlines(jobs, stickers, deadlines.current, now, retries)
+    const until = Math.max(...deadlines.current.values())
+    if (until <= now) return
+    const timer = window.setInterval(() => {
+      if (Date.now() >= until) return window.clearInterval(timer)
+      if (document.hidden) return
+      void client.refetchQueries({ queryKey: keys.jobs, type: 'active' }, { cancelRefetch: false })
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [client, jobs, stickers, retries])
+
   useEffect(() => {
     if (hostedDashboard) return
     // One stream per dashboard. The server sends a refresh on every connection, including

@@ -4,9 +4,11 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 export function useAction<Input, Output>(
   run: (input: Input) => Promise<Output>,
   invalidate: readonly QueryKey[],
+  mutationKey?: QueryKey,
 ) {
   const client = useQueryClient()
   return useMutation({
+    mutationKey,
     mutationFn: run,
     onSettled: () =>
       Promise.all(invalidate.map((queryKey) => client.invalidateQueries({ queryKey }))),

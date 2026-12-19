@@ -1,5 +1,10 @@
 import type { ComponentType } from 'react'
-import { canEditCatalog, hostedDashboard, stickerMediaEnabled } from './dashboard'
+import {
+  canEditCatalog,
+  hostedDashboard,
+  hostedStickerAnalysis,
+  stickerMediaEnabled,
+} from './dashboard'
 import { useI18n } from './hooks/app/use-i18n'
 import { SessionGate, type Owner } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
@@ -46,7 +51,7 @@ function Dashboard({ owner }: { owner?: Owner }) {
     page === 'library' &&
     selectedId !== null &&
     stickers.data?.some((sticker) => sticker.id === selectedId)
-  useQueueSync(jobs.data)
+  useQueueSync(jobs.data, stickers.data)
   const View = views[page]
   return (
     <div className="flex h-screen flex-col lg:grid lg:grid-cols-shell">
@@ -66,7 +71,8 @@ function Dashboard({ owner }: { owner?: Owner }) {
       >
         {hostedDashboard && (
           <p className="bg-warn-soft px-5 py-2 text-small text-warn lg:px-8">
-            {canEditCatalog && messages.app.catalog}
+            {hostedStickerAnalysis && messages.app.singleAnalysis}
+            {canEditCatalog && !hostedStickerAnalysis && messages.app.catalog}
             {!canEditCatalog && messages.app.preview}
             {!stickerMediaEnabled && <> {messages.app.previewNoMedia}</>}
           </p>

@@ -116,6 +116,7 @@ export const telegramUpdates = pgTable('telegram_updates', {
 })
 export const jobs = pgTable('jobs', {
   id: id(),
+  hosted: boolean().notNull().default(false),
   sticker_id: uuid().notNull(),
   created_at: createdAt(),
   stage: text({ enum: ['analysis', 'embedding'] })

@@ -6,5 +6,5 @@
     "noEmit": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/vercel.ts"]
+  "include": ["src/vercel.ts", "src/vercel-analysis.ts"]
 }

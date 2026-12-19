@@ -1,5 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import { AssetUnavailable } from '../contracts/asset-storage.js'
+import { QueueUnavailable } from '../services/hosted-analysis.js'
 
 export type DatabaseError = (error: Error) => 'duplicate' | 'missing-reference' | undefined
 
@@ -25,6 +26,8 @@ export function registerMiddleware(
   })
 
   app.onError((error, c) => {
+    if (error instanceof QueueUnavailable)
+      return c.json({ error: 'Analysis queue unavailable. Check the queue before retrying.' }, 502)
     if (error instanceof AssetUnavailable) {
       return c.json({ error: 'Sticker unavailable. Try again later.' }, 502)
     }

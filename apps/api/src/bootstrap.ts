@@ -24,6 +24,7 @@ import { createUsageRepository } from './repositories/usage-store.js'
 import { createSearchService } from './services/discovery.js'
 import { createJobService } from './services/jobs.js'
 import { createJobWorker } from './services/job-worker.js'
+import { createDelivery } from './services/hosted-analysis.js'
 import { createLibraryService } from './services/library.js'
 import { createMediaService } from './services/media.js'
 import { createTelegramAssetStorage } from './services/telegram-assets.js'
@@ -64,13 +65,17 @@ export function createRuntime(
   )
   const ledger = createUsageRepository(db, { recoverPendingOnRead: !access?.hosted })
   const usage = createUsageService(ledger, dispatch)
-  const repository = createJobRepository(db)
+  const hosted = access?.hosted === 'production' && !!access.sendAnalysis
+  const repository = createJobRepository(db, { hosted })
+  let deliver
+  if (hosted && access.sendAnalysis) deliver = createDelivery(repository, access.sendAnalysis)
   const jobs = createJobService(
     repository,
     createContextRepository(db),
     provider,
     assets.frames,
     dispatch,
+    deliver,
   )
   const worker = createJobWorker(jobs.runNext, repository.nextDelay)
   const { afterChange } = worker
@@ -81,8 +86,8 @@ export function createRuntime(
     dispatch,
   )
   const library = createLibraryService(createLibraryRepository(db))
-  const reviews = createReviewService(createReviewRepository(db))
-  const batch = createAnalysisBatchService(createAnalysisBatchRepository(db))
+  const reviews = createReviewService(createReviewRepository(db, { hosted }), deliver)
+  const batch = createAnalysisBatchService(createAnalysisBatchRepository(db, { hosted }), deliver)
   const search = createSearchService(createSearchRepository(db), usage, provider)
   const app = createApp(
     {

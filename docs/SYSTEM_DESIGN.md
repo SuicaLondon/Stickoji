@@ -12,7 +12,8 @@ bot is receiving Telegram updates.
 | [Dashboard](../apps/web/src)                        | React and Vite on loopback port 5173. The browser sends requests to the same origin through the [Vite proxy](../apps/web/vite.config.ts).     |
 | [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
 | [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
-| [Vercel handler](../apps/api/src/vercel.ts) | The owner dashboard, production Telegram webhook and daily cleanup task. No persistent poller or analysis worker. |
+| [Vercel handler](../apps/api/src/vercel.ts) | The owner dashboard, production Telegram webhook and daily cleanup task. |
+| [Vercel queue consumer](../apps/api/src/vercel-analysis.ts) | Runs a confirmed static sticker job in production. It never scans for other jobs. |
 
 The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
 Development uses a pooled Neon connection. Explicit migrations use a direct connection
@@ -27,7 +28,9 @@ catalog edits. Owners can create collections, change membership and context, man
 characters and variants, review identities and edit manual tags. They can preview a
 Telegram set and confirm the import within 30 minutes. Preview samples belong to
 the initiating owner. The bot reads published changes from the shared database.
-Paid dashboard requests, analysis publication and billing changes stay local.
+Production owners can confirm one static Telegram WebP at a time, review a
+replacement and retry a failed or paused job. Batch analysis, animated
+stickers, manual corrections and billing changes stay local.
 
 ### Telegram delivery
 
@@ -119,19 +122,30 @@ identity. Explicit bindings and manual tags survive reanalysis.
 1. [Batch selection](../apps/api/src/repositories/analysis-batch-store.ts) previews the
    eligible count and estimate. Confirmation rechecks membership, open jobs and base
    revisions. PostgreSQL holds the jobs.
-2. The [worker](../apps/api/src/services/job-worker.ts) drains ready work at startup and
+2. The [local worker](../apps/api/src/services/job-worker.ts) drains ready work at startup and
    after relevant changes. When idle, it waits for a wake-up or the next deadline. A
    [server-sent event](../apps/api/src/http/routes/job-events.ts) prompts the dashboard
    to reload jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
-   also refreshes every two seconds while jobs are pending. Hosted dashboards use neither mechanism.
+   also refreshes every two seconds while jobs are pending. The production dashboard
+   checks pending jobs every four seconds for up to five minutes in a visible tab.
 3. A job uses one still or four ordered frames. [Analysis context](../apps/api/src/services/context.ts)
    adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
-   Profile photos are for display only. Generating a pending set note can include up to
-   three samples from the same set.
+   Profile photos are for display only. Only the local worker can generate a pending
+   set note with up to three samples. Hosted analysis sends just the selected image.
 4. A first analysis publishes after embedding. Reanalysis creates a [proposal](../apps/api/src/services/reviews.ts).
    The current revision stays searchable while an admin compares, keeps, accepts or
    merges fields. [Keyword-only changes](../apps/api/src/catalog/analysis-review.ts) can
    reuse the existing embedding.
+
+The production dashboard [sends](../apps/api/src/platform/analysis-queue.ts) the
+committed job ID to Vercel Queues. Each owner action has a distinct delivery key.
+The [consumer](../apps/api/src/services/hosted-analysis.ts) claims that ID in
+PostgreSQL and reserves each stage separately. The `hosted` flag keeps local
+workers from claiming cloud jobs. Redelivery can resume embedding
+from a saved draft. An uncertain charge or expired lease puts the attempt on
+hold for reconciliation. A failed send leaves unclaimed work available for
+manual retry. An owner can resume delivery after three minutes if the job is
+still queued. The queue carries no images, prompts or credentials.
 
 ## Search paths
 
