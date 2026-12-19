@@ -21,10 +21,11 @@ export function isAnalysisAction(action: AdminAction): action is AnalysisAction 
 
 const button = (text: string, action: AdminAction) => ({ text, action })
 
-function back({ setId, stickerId }: ReviewScope): AdminMenu['rows'] {
+function back({ setId, stickerId, origin }: ReviewScope): AdminMenu['rows'] {
   const rows: AdminMenu['rows'] = []
-  if (setId) rows.push([button('Back to set', { kind: 'set', id: setId })])
-  if (stickerId) rows.push([button('Back to sticker', { kind: 'sticker', id: stickerId })])
+  if (setId) rows.push([button('Back to set', origin ?? { kind: 'set', id: setId })])
+  if (stickerId)
+    rows.push([button('Back to sticker', origin ?? { kind: 'sticker', id: stickerId })])
   rows.push([button('Manage library', { kind: 'home' })])
   return rows
 }
@@ -136,12 +137,12 @@ export function createAdminAnalysis(
     }
 
     if (action.kind === 'analyze' || action.kind === 'confirm-analysis') {
-      const { type, id, reanalyze } = action
+      const { type, id, reanalyze, origin } = action
       // Encrypted menus may predate the restriction on collection-wide analysis.
       if (type !== 'set' && type !== 'sticker')
         return { text: 'Choose a sticker or a set to analyze.', rows: back({}) }
       const scope = type === 'set' ? { setId: id } : { stickerId: id }
-      const rows = back(scope)
+      const rows = back({ ...scope, origin })
       const batch = createAnalysisBatchService(
         createAnalysisBatchRepository(db, { hosted, grant }),
         deliver,
@@ -156,7 +157,15 @@ export function createAdminAnalysis(
         rows.unshift([
           {
             text: 'Confirm ' + (reanalyze ? 'reanalysis' : 'analysis'),
-            action: { kind: 'confirm-analysis', type, id, reanalyze, stickerIds, revisionIds },
+            action: {
+              kind: 'confirm-analysis',
+              type,
+              id,
+              reanalyze,
+              stickerIds,
+              revisionIds,
+              origin,
+            },
           },
         ])
         let text = `${await title(scope)}\n${verb} ${count} eligible sticker${count === 1 ? '' : 's'}?`
@@ -180,7 +189,7 @@ export function createAdminAnalysis(
 
     const scope =
       action.kind === 'reviews'
-        ? { setId: action.setId, stickerId: action.stickerId }
+        ? { setId: action.setId, stickerId: action.stickerId, origin: action.origin }
         : action.scope
     const pending = await repository.pending(scope)
     const targets = new Map(pending.map((target) => [target.reviewId, target]))

@@ -38,7 +38,7 @@ function pageMenu(
   return { text, rows }
 }
 
-function deletion(id: string, impact: CollectionImpact, final: boolean): AdminMenu {
+function deletion(id: string, impact: CollectionImpact, final: boolean, page?: number): AdminMenu {
   const heading = final ? 'Final confirmation (2/2)' : 'Review deletion (1/2)'
   return {
     text: [
@@ -57,11 +57,12 @@ function deletion(id: string, impact: CollectionImpact, final: boolean): AdminMe
       'This cannot be undone.',
     ].join('\n'),
     rows: [
-      [button('Cancel', { kind: 'collection', id })],
+      [button('Cancel', { kind: 'collection', id, page })],
       [
         button(final ? 'Delete permanently' : 'Continue to final confirmation', {
           kind: final ? 'remove' : 'confirm-delete',
           id,
+          page,
           impact,
         }),
       ],
@@ -89,7 +90,7 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
     }
     const { collectionId } = action
     let back: CatalogAction | undefined
-    if (collectionId) back = { kind: 'collection', id: collectionId }
+    if (collectionId) back = { kind: 'collection', id: collectionId, page: action.collectionPage }
     if (action.kind === 'sets') {
       const rows = await catalog.listSets(offset, limit, collectionId)
       const items = rows.map(({ id, name, included }) => {
@@ -105,7 +106,7 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
         back,
       )
     }
-    if (action.setId) back = { kind: 'set', id: action.setId, collectionId }
+    if (action.setId) back = action.origin ?? { kind: 'set', id: action.setId, collectionId }
     const rows = await catalog.listStickers(offset, limit, {
       setId: action.setId,
       collectionId: action.setId || action.all ? undefined : collectionId,
@@ -128,6 +129,7 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
   async function collection(id: string, page?: number): Promise<AdminMenu> {
     const summary = await catalog.summary(id)
     if (!summary) return missing
+    const location = { collectionId: id, collectionPage: page }
     return {
       text: [
         `Collection · ${summary.name}`,
@@ -135,11 +137,11 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
       ].join('\n'),
       rows: [
         [
-          button('Manage sets', { kind: 'sets', collectionId: id }),
-          button('Browse stickers', { kind: 'stickers', collectionId: id }),
+          button('Manage sets', { kind: 'sets', ...location }),
+          button('Browse stickers', { kind: 'stickers', ...location }),
         ],
-        [button('Add or exclude any sticker', { kind: 'stickers', collectionId: id, all: true })],
-        [button('Delete collection', { kind: 'delete', id })],
+        [button('Add or exclude any sticker', { kind: 'stickers', ...location, all: true })],
+        [button('Delete collection', { kind: 'delete', id, page })],
         [button('Back to collections', { kind: 'collections', page }), home],
       ],
     }
@@ -155,12 +157,24 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
       if (!set) return missing
       text = `Sticker set · ${set.name}\nStickers · ${set.stickers}\nLinked collections · ${set.collections}`
       rows.push(
-        [button('Browse stickers', { kind: 'stickers', setId: id, collectionId })],
+        [button('Browse stickers', { kind: 'stickers', setId: id, collectionId, origin: action })],
         [
-          button('Analyze new', { kind: 'analyze', type: kind, id, reanalyze: false }),
-          button('Reanalyze published', { kind: 'analyze', type: kind, id, reanalyze: true }),
+          button('Analyze new', {
+            kind: 'analyze',
+            type: kind,
+            id,
+            reanalyze: false,
+            origin: action,
+          }),
+          button('Reanalyze published', {
+            kind: 'analyze',
+            type: kind,
+            id,
+            reanalyze: true,
+            origin: action,
+          }),
         ],
-        [button('Pending reviews', { kind: 'reviews', setId: id })],
+        [button('Pending reviews', { kind: 'reviews', setId: id, origin: action })],
       )
     } else {
       const sticker = await catalog.sticker(id)
@@ -180,9 +194,11 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
           type: kind,
           id,
           reanalyze: !!analysis,
+          origin: action,
         }),
       ])
-      if (analysis) rows.push([button('Pending reviews', { kind: 'reviews', stickerId: id })])
+      if (analysis)
+        rows.push([button('Pending reviews', { kind: 'reviews', stickerId: id, origin: action })])
     }
     if (collectionId) {
       const current = await catalog.membership(collectionId, action)
@@ -210,7 +226,10 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
         ])
       }
     }
-    rows.push([button('Manage collections', { kind: 'collections', target: { kind, id } })])
+    // Reuse the picker when switching collections so the saved menu stays bounded.
+    const picker: List =
+      back?.kind === 'collections' ? back : { kind: 'collections', target: action }
+    rows.push([button('Manage collections', picker)])
     rows.push(back ? [button('Back', back), home] : [home])
     return { text, rows, stickerFileId }
   }
@@ -265,17 +284,25 @@ export function createAdminCatalog(db: Parameters<typeof createAdminCatalogRepos
         return detail(action.target)
       case 'delete': {
         const summary = await catalog.impact(action.id)
-        return summary ? deletion(action.id, summary, false) : missing
+        return summary ? deletion(action.id, summary, false, action.page) : missing
       }
       case 'confirm-delete':
-        return deletion(action.id, action.impact, true)
+        return deletion(action.id, action.impact, true, action.page)
       case 'remove': {
         const result = await catalog.removeCollection(action.id, action.impact, grant)
         if (result === 'missing') return missing
         if (result === 'changed')
           return {
             text: 'The impact changed. Nothing was deleted. Review the collection again.',
-            rows: [[button('Review collection', { kind: 'collection', id: action.id })]],
+            rows: [
+              [
+                button('Review collection', {
+                  kind: 'collection',
+                  id: action.id,
+                  page: action.page,
+                }),
+              ],
+            ],
           }
         return {
           text: `Deleted “${action.impact.name}”. All sticker sets, stickers and analyses remain.`,

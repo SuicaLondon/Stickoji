@@ -12,10 +12,11 @@ export type CollectionImpact = {
 }
 
 export type Target = { kind: 'set'; id: string } | { kind: 'sticker'; id: string }
+type CollectionList = { collectionId?: string; collectionPage?: number; page?: number }
 export type List =
-  | { kind: 'collections'; target?: Target; page?: number }
-  | { kind: 'sets'; collectionId?: string; page?: number }
-  | { kind: 'stickers'; setId?: string; collectionId?: string; all?: boolean; page?: number }
+  | { kind: 'collections'; target?: Detail; page?: number }
+  | ({ kind: 'sets' } & CollectionList)
+  | ({ kind: 'stickers'; setId?: string; all?: boolean; origin?: Detail } & CollectionList)
 export type Detail = Target & { collectionId?: string; back?: List }
 export type Rule = 'include' | 'exclude' | 'inherit'
 export type CatalogAction =
@@ -26,11 +27,11 @@ export type CatalogAction =
   | { kind: 'collection'; id: string; page?: number }
   | { kind: 'follow'; target: Detail; collectionId: string; follow: boolean }
   | { kind: 'membership'; target: Detail; collectionId: string; mode: Rule }
-  | { kind: 'delete'; id: string }
-  | { kind: 'confirm-delete' | 'remove'; id: string; impact: CollectionImpact }
+  | { kind: 'delete'; id: string; page?: number }
+  | { kind: 'confirm-delete' | 'remove'; id: string; impact: CollectionImpact; page?: number }
 
-export type ReviewScope = { setId?: string; stickerId?: string }
-type Request = { type: 'sticker' | 'set'; id: string; reanalyze: boolean }
+export type ReviewScope = { setId?: string; stickerId?: string; origin?: Detail }
+type Request = { type: 'sticker' | 'set'; id: string; reanalyze: boolean; origin?: Detail }
 export type Snapshot = { scope: ReviewScope; ids: string[] }
 export type Decision = Snapshot & {
   kind: 'decide'

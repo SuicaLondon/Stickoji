@@ -22,7 +22,7 @@ import { createAuditRepository } from '../repositories/audit-store.js'
 import { createLibraryRepository } from '../repositories/library-store.js'
 import { dockerFixture } from '../testing/docker-fixture.js'
 import { testDatabase } from '../testing/test-db.js'
-import { isAnalysisAction } from './telegram-admin-analysis.js'
+import { createAdminAnalysis, isAnalysisAction } from './telegram-admin-analysis.js'
 import { createAdminCatalog } from './telegram-admin-catalog.js'
 
 async function setup() {
@@ -88,21 +88,62 @@ it('paginates the entire library and offers previews without queuing analysis', 
     )
     expect(second.rows.flat().some((row) => row.text === 'Next ›')).toBe(false)
   }
-  const details = await tap(await tap(home, 'Sticker sets'), 'Unlinked · Birds')
+  const sets = await tap(home, 'Sticker sets')
+  const details = await tap(sets, 'Unlinked · Birds')
   expect(details.rows.flat().map((b) => b.action)).toContainEqual({
+    origin: next(sets, 'Unlinked · Birds'),
     kind: 'analyze',
     type: 'set',
     id: set.id,
     reanalyze: true,
   })
-  const preview = await tap(await tap(details, 'Browse stickers'), /^1\./)
+  const grid = await tap(details, 'Browse stickers')
+  const preview = await tap(grid, /^1\./)
   expect(preview.stickerFileId).toBe('preview')
   expect(preview.rows.flat().map((b) => b.action)).toContainEqual({
+    origin: next(grid, /^1\./),
     kind: 'analyze',
     type: 'sticker',
     id: sticker.id,
     reanalyze: false,
   })
+  expect(await store.select().from(jobs)).toEqual([])
+})
+
+it('returns to the same page and collection after browsing, picking, analysis or review', async () => {
+  const { store, run, tap } = await seed()
+  const names = Array.from({ length: 6 }, (_, i) => ({ name: 'A' + i }))
+  await store.insert(stickerSets).values(names)
+  await store.insert(collections).values([...names, { name: 'Bird fans' }])
+  const page = await run({ kind: 'collections', page: 1 })
+  const collection = await tap(page, 'Bird fans')
+  const warning = await tap(collection, 'Delete collection')
+  expect(await tap(await tap(warning, 'Continue to final confirmation'), 'Cancel')).toEqual(
+    collection,
+  )
+  const sets = await tap(await tap(collection, 'Manage sets'), 'Next ›')
+  const set = await tap(sets, 'Birds')
+  const stickers = await tap(set, 'Browse stickers')
+  const detail = await tap(stickers, /^1\./)
+  expect(await tap(await tap(stickers, 'Back'), 'Back')).toEqual(sets)
+  expect(await tap(await tap(sets, 'Back'), 'Back to collections')).toEqual(page)
+  const picker = await tap(detail, 'Manage collections')
+  expect(await tap(picker, 'Back')).toEqual(detail)
+  const other = await tap(picker, 'A0')
+  expect(await tap(other, 'Manage collections')).toEqual(picker)
+  const analysis = createAdminAnalysis(fixture.db, {
+    hosted: false,
+    async deliver() {
+      throw new Error('Previewing must never queue jobs.')
+    },
+  })
+  async function preview(menu: AdminMenu, label: string) {
+    const action = menu.rows.flat().find((button) => button.text === label)?.action
+    if (!action || !isAnalysisAction(action)) throw new Error('Missing ' + label)
+    return analysis(action)
+  }
+  expect(await tap(await preview(detail, 'Analyze'), 'Back to sticker')).toEqual(detail)
+  expect(await tap(await preview(set, 'Pending reviews'), 'Back to set')).toEqual(set)
   expect(await store.select().from(jobs)).toEqual([])
 })
 
