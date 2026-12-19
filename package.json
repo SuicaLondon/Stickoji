@@ -26,6 +26,7 @@
     "lint:staged": "node --import tsx node_modules/lint-staged/bin/lint-staged.js"
   },
   "dependencies": {
+    "@vercel/queue": "0.12.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
