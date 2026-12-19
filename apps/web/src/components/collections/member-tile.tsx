@@ -1,4 +1,5 @@
 import { Undo2, X, type LucideIcon } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { SetMembership } from '../../hooks/collections/use-collections'
@@ -56,6 +57,7 @@ export function MemberTile({
       </a>
       <Button
         size="corner"
+        disabled={!canEditCatalog}
         aria-label={`${name} ${catalogCode(sticker.digest)}`}
         title={name}
         busy={membership.isPending && membership.variables.stickerId === sticker.id}

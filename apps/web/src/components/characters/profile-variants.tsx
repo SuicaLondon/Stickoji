@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useDeleteVariant } from '../../hooks/characters/use-characters'
@@ -26,7 +27,7 @@ export function ProfileVariants({ entry }: { entry: CharacterEntry }) {
     <Panel as="section" className="flex flex-col gap-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-title">{m.title}</h2>
-        {!editing && (
+        {canEditCatalog && !editing && (
           <Button size="sm" onClick={() => setEditing('new')}>
             {m.add}
           </Button>
@@ -44,7 +45,7 @@ export function ProfileVariants({ entry }: { entry: CharacterEntry }) {
                 {[t(messages.characters.stickers, { count }), ...v.aliases].join(' · ')}
               </p>
             </div>
-            {!editing && (
+            {canEditCatalog && !editing && (
               <Button size="sm" onClick={() => setEditing(v)}>
                 {m.edit}
               </Button>

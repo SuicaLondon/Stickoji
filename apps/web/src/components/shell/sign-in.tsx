@@ -1,5 +1,5 @@
 import { Send } from 'lucide-react'
-import { readOnlyPreview } from '../../api/client'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { Button } from '../ui/button'
 import { ButtonLink } from '../ui/button-link'
@@ -17,7 +17,7 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
   if (expired) error = m.expired
   if (retry) {
     error = messages.app.apiDown
-    if (readOnlyPreview) error = messages.app.previewDown
+    if (hostedDashboard) error = messages.app.previewDown
   }
   return (
     <main className="grid min-h-dvh place-items-center px-5 py-8">

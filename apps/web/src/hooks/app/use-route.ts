@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { hostedDashboard } from '../../dashboard'
 
-export const pages = [
+const allPages = [
   'library',
   'import',
   'collections',
@@ -10,7 +11,8 @@ export const pages = [
   'usage',
   'management',
 ] as const
-export type Page = (typeof pages)[number]
+export type Page = (typeof allPages)[number]
+export const pages = allPages.filter((page) => !hostedDashboard || page !== 'import')
 
 type Values = Record<string, string | null>
 

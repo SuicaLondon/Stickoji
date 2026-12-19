@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { get, jobEventsUrl, post, readOnlyPreview } from '../../api/client'
+import { get, jobEventsUrl, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
+import { hostedDashboard } from '../../dashboard'
 import type { Job } from '../../types/api'
 import { hasPendingJobs, latestJobs } from '../../utils/queue/jobs'
 import { useAction } from '../app/use-action'
@@ -12,7 +13,7 @@ export function useJobs() {
     queryFn: () => get('/jobs'),
     // Keep progress moving through a temporary stream disconnect.
     refetchInterval: (query) => {
-      if (!readOnlyPreview && hasPendingJobs(query.state.data)) return 2000
+      if (!hostedDashboard && hasPendingJobs(query.state.data)) return 2000
       return false
     },
   })
@@ -64,7 +65,7 @@ const inState = (jobs: Job[] | undefined, state: Job['state']) =>
 export function useQueueSync(jobs: Job[] | undefined) {
   const client = useQueryClient()
   useEffect(() => {
-    if (readOnlyPreview) return
+    if (hostedDashboard) return
     // One stream per dashboard. The server sends a refresh on every connection, including
     // reconnects. Group bursts from a batch into one read without delaying a long batch.
     const events = new EventSource(jobEventsUrl)

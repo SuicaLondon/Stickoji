@@ -20,15 +20,18 @@ match to the right character, appearance, lettering or intent. The
 
 ## Positioning
 
-The dashboard manages the catalog shared with the bot. The search playground compares four
-retrieval methods within collections the admin chooses. Make that scope visible throughout.
+The dashboard manages the catalog shared with the bot. The search playground compares
+lettering and description searches within selected collections. Local dashboards also offer
+vector and agent searches. Make the selected collections visible throughout.
 
 ## Operating Context
 
 Local development opens without sign-in by default. Protected dashboards require an owner
 account. A bot admin invitation grants access to admin commands in private chat only.
-The hosted preview is read-only. Support desktop workspaces and narrow phone screens.
-The API handles Telegram and paid provider requests. Keep credentials on the server.
+Hosted previews are read-only. Production owners can manage collections, characters and
+existing stickers. Keep imports, AI requests, analysis decisions and account or billing changes
+on the local dashboard. Support desktop workspaces and narrow phone screens. The API handles
+Telegram and paid provider requests. Keep credentials on the server.
 
 ## Capabilities and Constraints
 

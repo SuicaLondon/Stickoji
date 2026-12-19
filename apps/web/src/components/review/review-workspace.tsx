@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisReview } from '../../hooks/review/use-analysis-review'
@@ -7,6 +8,7 @@ import { FilterChips } from '../ui/filter-chips'
 import { Notice } from '../ui/notice'
 import { RetryNotice } from '../ui/retry-notice'
 import { FieldChoice } from './field-choice'
+import { FieldComparison } from './field-comparison'
 import { FieldGroups, type FieldGroup } from './field-groups'
 import { KeptFacts } from './kept-facts'
 import { ResultPreview } from './result-preview'
@@ -28,6 +30,26 @@ export function ReviewWorkspace({ review, sticker }: { review: AnalysisReview; s
     { title: r.same, fields: review.unchanged },
   ]
   if (!proposed) groups = [{ title: r.generated, fields: review.unchanged }]
+  if (hostedDashboard)
+    return (
+      <>
+        <ReviewLegend review={review} />
+        <FieldGroups
+          groups={groups}
+          renderField={(field) => (
+            <FieldComparison
+              key={field}
+              field={field}
+              before={review.current}
+              after={review.proposal ?? review.current}
+              changed={review.changed.includes(field)}
+              labels={[r.current, r.proposal]}
+            />
+          )}
+        />
+        <KeptFacts sticker={sticker} />
+      </>
+    )
   return (
     <>
       {review.stale && <Notice tone="warn">{r.stale}</Notice>}

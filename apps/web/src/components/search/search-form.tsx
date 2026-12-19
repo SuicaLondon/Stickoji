@@ -1,5 +1,5 @@
 import { Columns4, Search } from 'lucide-react'
-import { readOnlyPreview } from '../../api/client'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { SearchSession } from '../../hooks/search/use-search-session'
 import type { Messages } from '../../locales/en'
@@ -12,7 +12,7 @@ import { ScopeSummary } from './scope-summary'
 
 // Enter searches multilingual keywords on the hosted dashboard. Locally it compares all modes.
 function submitAction(messages: Messages) {
-  if (readOnlyPreview)
+  if (hostedDashboard)
     return { mode: 'description', Icon: Search, label: messages.navShort.search } as const
   return { mode: 'compare', Icon: Columns4, label: messages.search.compare } as const
 }

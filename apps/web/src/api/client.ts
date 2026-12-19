@@ -11,9 +11,6 @@ export function abortRequests() {
 
 // The Vite proxy forwards /api to the local API with the browser's Host header.
 const base = '/api'
-export const readOnlyPreview = import.meta.env.MODE === 'preview'
-export const stickerMediaEnabled =
-  !readOnlyPreview || import.meta.env.VITE_DASHBOARD_MEDIA === 'true'
 
 export class ApiError extends Error {
   constructor(

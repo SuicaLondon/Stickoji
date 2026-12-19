@@ -1,5 +1,6 @@
 import { ChevronLeft, PenLine } from 'lucide-react'
 import { useEffect, type RefObject } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { CharacterEntry } from '../../utils/characters/character-entries'
@@ -54,13 +55,15 @@ export function ProfileHeader({
             <CharacterFacts entry={entry} />
           </div>
         </div>
-        <ButtonLink
-          href={routeHref('characters', { character: character.id, edit: 'profile' })}
-          className="max-sm:w-full"
-        >
-          <PenLine aria-hidden className="size-4" />
-          {m.edit}
-        </ButtonLink>
+        {canEditCatalog && (
+          <ButtonLink
+            href={routeHref('characters', { character: character.id, edit: 'profile' })}
+            className="max-sm:w-full"
+          >
+            <PenLine aria-hidden className="size-4" />
+            {m.edit}
+          </ButtonLink>
+        )}
       </div>
     </header>
   )

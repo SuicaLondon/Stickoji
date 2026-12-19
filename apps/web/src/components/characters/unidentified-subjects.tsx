@@ -1,4 +1,5 @@
 import { CircleHelp } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { StickerCharacters } from '../../hooks/characters/use-sticker-characters'
 import type { Sticker, Unidentified } from '../../types/api'
@@ -29,9 +30,10 @@ export function UnidentifiedSubjects({
         {m.subjectsTitle}
       </p>
       <p className="text-ink">{t(m.subjects, { subjects })}</p>
-      <p className="text-muted">{m.subjectsHint}</p>
+      {canEditCatalog && <p className="text-muted">{m.subjectsHint}</p>}
       <Button
         size="sm"
+        disabled={!canEditCatalog}
         busy={state.review.isPending}
         onClick={() =>
           state.review.mutate({ stickerId: sticker.id, revisionId: unresolved.revisionId })

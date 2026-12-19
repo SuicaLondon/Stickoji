@@ -1,4 +1,5 @@
-import { ApiError, readOnlyPreview } from '../../api/client'
+import { ApiError } from '../../api/client'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from './use-i18n'
 
 // Map API failures to localized text. Server detail is shown only for validation errors.
@@ -6,7 +7,7 @@ export function useErrorMessage() {
   const { messages, t } = useI18n()
   return (error: unknown) => {
     if (!(error instanceof ApiError)) return messages.errors[500]
-    if (readOnlyPreview && error.status === 403) return messages.app.preview
+    if (hostedDashboard && error.status === 403) return messages.app.unavailable
     if (error.status === 409 && error.message.includes('Name already exists'))
       return messages.errors.duplicateName
     if (error.status === 400) return t(messages.errors[400], { detail: error.message })

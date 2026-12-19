@@ -10,10 +10,8 @@ export function createApp(
   access?: AccessService,
 ) {
   const app = new OpenAPIHono()
-  let previewOrigin
-  if (access?.preview) previewOrigin = access.origin
-  registerMiddleware(app, databaseError, previewOrigin)
+  registerMiddleware(app, databaseError, access?.hosted && access.origin)
   registerAccessRoutes(app, services.audit, access)
-  registerRoutes(app, services, access?.preview)
+  registerRoutes(app, services, Boolean(access?.hosted))
   return app
 }

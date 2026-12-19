@@ -1,4 +1,5 @@
 import { Columns2, PenLine } from 'lucide-react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref, useRoute } from '../../hooks/app/use-route'
 import { useHistory } from '../../hooks/sticker/use-stickers'
@@ -44,7 +45,7 @@ export function StickerInspector({
   const closePanel = () => navigate('library', { sticker: sticker.id })
   const panelHref = (analysis: string) => routeHref('library', { sticker: sticker.id, analysis })
   // A correction becomes a job, and a sticker has one unfinished job at a time.
-  const correctable = sticker.active_revision !== null && !isOpen(job)
+  const correctable = !hostedDashboard && sticker.active_revision !== null && !isOpen(job)
   const comparable = (history.data?.length ?? 0) > 1
   return (
     <Drawer label={catalogCode(sticker.digest)} itemKey={sticker.id} onClose={onClose}>

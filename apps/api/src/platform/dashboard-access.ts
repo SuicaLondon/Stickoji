@@ -42,6 +42,7 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
 }
 
 export type HostedDashboardAccess = AccessOptions & {
+  hosted: NonNullable<AccessOptions['hosted']>
   downloadSticker?: (fileId: string) => Promise<Buffer>
 }
 
@@ -70,6 +71,7 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()
   return {
     ...loginOptions(env, url.origin, clientId, cookieScope),
+    hosted: env.VERCEL_ENV,
     downloadSticker: stickerDownloader(env, clientId),
     async botUsername() {
       throw new Error('Bot administration is disabled on the hosted dashboard.')

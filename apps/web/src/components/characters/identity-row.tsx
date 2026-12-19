@@ -1,5 +1,6 @@
 import { PenLine, Sparkles, Undo2, X, type LucideIcon } from 'lucide-react'
 import { useId, useState } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { StickerCharacters } from '../../hooks/characters/use-sticker-characters'
 import type { BindingMode, Sticker } from '../../types/api'
@@ -64,6 +65,7 @@ export function IdentityRow({
         </div>
         <Button
           size="icon"
+          disabled={!canEditCatalog}
           variant="ghost"
           aria-label={corner.label}
           title={corner.label}
@@ -79,19 +81,21 @@ export function IdentityRow({
         >
           <CornerIcon aria-hidden className="size-4" />
         </Button>
-        <DisclosureButton
-          look="icon"
-          open={open}
-          controls={listId}
-          label={t(m.moreIdentity, { name: character.name })}
-          onToggle={() => setOpen(!open)}
-        />
+        {canEditCatalog && (
+          <DisclosureButton
+            look="icon"
+            open={open}
+            controls={listId}
+            label={t(m.moreIdentity, { name: character.name })}
+            onToggle={() => setOpen(!open)}
+          />
+        )}
       </div>
       {!excluded && character.variants && character.variants.length > 0 && (
         <Select
           className="ml-15"
           label={messages.variants.appearance}
-          disabled={busy}
+          disabled={!canEditCatalog || busy}
           value={entry.linked.find((a) => a.sticker.id === sticker.id)?.binding.variantId ?? ''}
           onValueChange={(value) =>
             state.bind.mutate({

@@ -1,3 +1,4 @@
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { useCollectionPages } from '../../hooks/collections/use-collection-pages'
 import { useAnalysisState } from '../../hooks/queue/use-analysis-state'
@@ -16,7 +17,7 @@ export function CollectionShelf({ catalog }: { catalog: ReturnType<typeof useCol
   const { countsOf } = useAnalysisState()
   const { collections, listed, pageOf, failed } = catalog
   let hint = m.hint
-  if (listed && collections.length === 0) hint = m.empty
+  if (canEditCatalog && listed && collections.length === 0) hint = m.empty
   return (
     <>
       <PageHeader title={m.title}>
@@ -36,9 +37,11 @@ export function CollectionShelf({ catalog }: { catalog: ReturnType<typeof useCol
               />
             </li>
           ))}
-          <li>
-            <NewCollection />
-          </li>
+          {canEditCatalog && (
+            <li>
+              <NewCollection />
+            </li>
+          )}
         </ul>
       </div>
     </>

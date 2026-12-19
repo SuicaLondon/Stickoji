@@ -1,5 +1,6 @@
 import { Layers } from 'lucide-react'
 import { useRef } from 'react'
+import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { useCollectionPages } from '../../hooks/collections/use-collection-pages'
@@ -50,7 +51,7 @@ export function CollectionAlbum({
       <CollectionCharacters collection={collection} />
       {groups?.length === 0 && (
         <EmptyState icon={Layers} title={m.noMembers}>
-          {m.noMembersHint}
+          {canEditCatalog && m.noMembersHint}
         </EmptyState>
       )}
       {groups !== undefined && groups.length > 0 && <Hint>{m.pageHint}</Hint>}

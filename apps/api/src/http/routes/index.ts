@@ -38,8 +38,8 @@ export type Services = {
   telegramImports?: ReturnType<typeof createTelegramImportService>
 }
 
-export function registerRoutes(app: OpenAPIHono, services: Services, preview = false) {
-  registerDocumentation(app, preview)
+export function registerRoutes(app: OpenAPIHono, services: Services, hosted = false) {
+  registerDocumentation(app, hosted)
   registerJobEvents(app, services.subscribeToJobs)
   const routes = createJsonRoutes(app)
 

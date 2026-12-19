@@ -1,5 +1,6 @@
 import { ContactRound } from 'lucide-react'
 import { useId } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { CharacterForm } from '../../hooks/characters/use-character-form'
 import { limits } from '../../utils/characters/character-form'
@@ -23,7 +24,7 @@ export function EditorIdentification({ form }: { form: CharacterForm }) {
         </h2>
         <Hint>{m.identificationHint}</Hint>
       </div>
-      {form.character === undefined && <DraftWell form={form} />}
+      {!hostedDashboard && form.character === undefined && <DraftWell form={form} />}
       <Field label={m.visualFeatures} hint={m.visualFeaturesHint}>
         {(describedBy) => (
           <Textarea

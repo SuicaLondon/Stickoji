@@ -1,3 +1,4 @@
+import { canEditCatalog } from '../dashboard'
 import { CharacterDirectory } from '../components/characters/character-directory'
 import { CharacterEditor } from '../components/characters/character-editor'
 import { CharacterProfile } from '../components/characters/character-profile'
@@ -11,7 +12,7 @@ export function CharactersPage() {
   const { params } = useRoute()
   const catalog = useCharacterCatalog()
   const id = params.get('character')
-  if (id === 'new')
+  if (canEditCatalog && id === 'new')
     return (
       <CharacterEditor
         character={undefined}
@@ -21,7 +22,7 @@ export function CharactersPage() {
     )
   if (id === null) return <CharacterDirectory catalog={catalog} />
   const entry = catalog.entryOf(id)
-  if (entry && params.has('edit'))
+  if (canEditCatalog && entry && params.has('edit'))
     return (
       <CharacterEditor
         key={entry.character.id}

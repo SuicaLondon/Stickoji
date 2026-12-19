@@ -12,17 +12,21 @@ bot is receiving Telegram updates.
 | [Dashboard](../apps/web/src)                        | React and Vite on loopback port 5173. The browser sends requests to the same origin through the [Vite proxy](../apps/web/vite.config.ts).     |
 | [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
 | [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
-| [Vercel preview](../apps/api/src/vercel-preview.ts) | A request handler for an owner-only, read-only catalog. It starts no bot or worker.                                                           |
+| [Vercel handler](../apps/api/src/vercel-preview.ts) | An owner-only dashboard for production and PR previews. It starts no bot or worker.                                                          |
 
 The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
 Development uses a pooled Neon connection. Explicit migrations use a direct connection
 to the same endpoint and database. Docker PostgreSQL hosts the isolated integration tests
 and walkthrough. Starting the local API can resume queued work and incur charges.
 
-The [preview guard](../apps/api/src/http/routes/preview-guard.ts) allows catalog reads,
-Lettering and Description search. It blocks catalog changes, paid search and the persistent
-queue stream. Owner sign-in still writes sessions. The preview has no access to private
-artwork, bot credentials or model keys.
+The [hosted guard](../apps/api/src/http/routes/hosted-guard.ts) checks the deployment
+environment after owner authentication. Both environments support catalog reads and
+Lettering and Description search. PR previews keep the catalog read-only and have no
+bot credentials. Production can fetch imported artwork and allows a fixed set of
+catalog edits. Owners can create collections, change membership and context, manage
+characters and variants, review identities and edit manual tags. The bot reads these
+changes from the shared database. Imports, paid requests, analysis publication and
+account or billing changes stay on the local dashboard.
 
 ### Where to change behavior
 
@@ -96,7 +100,7 @@ identity. Explicit bindings and manual tags survive reanalysis.
    after relevant changes. When idle, it waits for a wake-up or the next deadline. A
    [server-sent event](../apps/api/src/http/routes/job-events.ts) prompts the dashboard
    to reload jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
-   also refreshes every two seconds while jobs are pending. The preview uses neither mechanism.
+   also refreshes every two seconds while jobs are pending. Hosted dashboards use neither mechanism.
 3. A job uses one still or four ordered frames. [Analysis context](../apps/api/src/services/context.ts)
    adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
    Profile photos are for display only. Generating a pending set note can include up to

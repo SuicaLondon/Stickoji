@@ -1,4 +1,5 @@
 import { ImagePlus } from 'lucide-react'
+import { canEditCatalog, hostedDashboard } from '../dashboard'
 import { StickerInspector } from '../components/inspector/sticker-inspector'
 import { LibraryFilters } from '../components/library/library-filters'
 import { LibraryResults } from '../components/library/library-results'
@@ -29,10 +30,12 @@ export function LibraryPage() {
             onValueChange={library.setText}
             className="w-80 max-md:w-full"
           />
-          <Button variant="primary" onClick={() => navigate('import')}>
-            <ImagePlus aria-hidden className="size-4" />
-            {m.importAction}
-          </Button>
+          {!hostedDashboard && (
+            <Button variant="primary" onClick={() => navigate('import')}>
+              <ImagePlus aria-hidden className="size-4" />
+              {m.importAction}
+            </Button>
+          )}
         </PageHeader>
       </div>
       <div className={cn('grid min-h-0 flex-1', selected && 'xl:grid-cols-inspector')}>
@@ -49,7 +52,7 @@ export function LibraryPage() {
               onChange={library.setFilter}
             />
           )}
-          {library.filter === 'unidentified' && <Hint>{m.unidentifiedHint}</Hint>}
+          {canEditCatalog && library.filter === 'unidentified' && <Hint>{m.unidentifiedHint}</Hint>}
           {library.all.length > 0 && selected === undefined && (
             <Hint tone="faint" className="max-xl:hidden">
               {m.selectHint}

@@ -3,6 +3,7 @@ import { Mail, RefreshCw, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError, get, post } from '../../../api/client'
 import { keys } from '../../../api/query-keys'
+import { hostedDashboard } from '../../../dashboard'
 import { useAction } from '../../../hooks/app/use-action'
 import { useErrorMessage } from '../../../hooks/app/use-error-message'
 import { useI18n } from '../../../hooks/app/use-i18n'
@@ -100,7 +101,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
               )}
               <span className="max-sm:hidden">{m.refresh}</span>
             </Button>
-            <Button variant="primary" onClick={invite} busy={creating}>
+            <Button variant="primary" disabled={hostedDashboard} onClick={invite} busy={creating}>
               {!creating && <UserPlus aria-hidden className="size-4" />}
               {m.invite}
             </Button>
@@ -130,7 +131,12 @@ export function AdminsPanel({ userId }: { userId: string }) {
                   <span className="text-small text-muted">Telegram ID</span>
                   <span className="font-mono text-body">{id}</span>
                 </span>
-                <Button variant="danger" size="sm" onClick={() => setTarget({ kind: 'admin', id })}>
+                <Button
+                  variant="danger"
+                  disabled={hostedDashboard}
+                  size="sm"
+                  onClick={() => setTarget({ kind: 'admin', id })}
+                >
                   {m.remove}
                 </Button>
               </li>
@@ -162,6 +168,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
                 </div>
                 <Button
                   variant="danger"
+                  disabled={hostedDashboard}
                   size="sm"
                   onClick={() => setTarget({ kind: 'invitation', id })}
                 >

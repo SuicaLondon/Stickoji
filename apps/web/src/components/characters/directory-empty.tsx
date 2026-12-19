@@ -1,4 +1,5 @@
 import { BookUser } from 'lucide-react'
+import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { EmptyState } from '../ui/empty-state'
 
@@ -8,7 +9,7 @@ export function DirectoryEmpty() {
   const m = messages.characters
   return (
     <EmptyState icon={BookUser} title={m.emptyTitle}>
-      {m.emptyBody}
+      {canEditCatalog && m.emptyBody}
     </EmptyState>
   )
 }

@@ -6,13 +6,13 @@ export type DatabaseError = (error: Error) => 'duplicate' | 'missing-reference' 
 export function registerMiddleware(
   app: OpenAPIHono,
   databaseError: DatabaseError,
-  previewOrigin?: string,
+  hostedOrigin?: string,
 ) {
   app.use('*', async (c, next) => {
     const url = new URL(c.req.url)
     const origin = c.req.header('origin')
     let allowed = ['127.0.0.1', 'localhost'].includes(url.hostname)
-    if (previewOrigin) allowed = url.origin === previewOrigin
+    if (hostedOrigin) allowed = url.origin === hostedOrigin
     if (!allowed || (origin && origin !== url.origin)) {
       return c.json({ error: 'Origin not allowed.' }, 403)
     }

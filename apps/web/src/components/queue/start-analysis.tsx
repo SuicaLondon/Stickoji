@@ -1,5 +1,6 @@
 import { Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisCounts, AnalysisScope } from '../../utils/queue/analysis-counts'
 import { cn } from '../../utils/shared/cn'
@@ -22,7 +23,7 @@ export function StartAnalysis({
   const m = messages.analysisBatch
   const [selection, setSelection] = useState<AnalysisScope>()
   const [queued, setQueued] = useState<number>()
-  if (counts === undefined) return null
+  if (hostedDashboard || counts === undefined) return null
   const ready = counts.ready > 0
   let hint: string | undefined
   if (!ready) hint = m.nothingReady
