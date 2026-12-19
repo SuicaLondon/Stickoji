@@ -1,6 +1,7 @@
 import { z, type OpenAPIHono } from '@hono/zod-openapi'
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie'
 import { telegramUserId as userId } from '../../platform/telegram/owners.js'
+import { TelegramLoginError } from '../../platform/telegram/login.js'
 import { auditActor } from '../../platform/audit-actor.js'
 import type { AuditService } from '../../services/audit.js'
 import { registerAuditRoutes } from './audit-routes.js'
@@ -110,11 +111,18 @@ export function registerAccessRoutes(
       !parsed.success ||
       state !== parsed.data.state ||
       Date.now() >= parsed.data.expiresAt
-    )
+    ) {
+      if (access.preview) console.warn('Dashboard login failed: challenge')
       return loginFailure(400, 'Sign-in expired or invalid. Start again.')
+    }
     // An older tab must not clear the proof for a newer sign-in attempt.
     deleteCookie(c, loginCookie, cookie)
-    const token = await access.finish(code, parsed.data).catch(() => undefined)
+    const token = await access.finish(code, parsed.data).catch((error) => {
+      if (!access.preview) return
+      let stage = 'session'
+      if (error instanceof TelegramLoginError) stage = error.stage
+      console.warn('Dashboard login failed: ' + stage)
+    })
     if (token === undefined) return loginFailure(502, 'Sign-in failed. Try again.')
     if (!token) return loginFailure(403, 'Only owners can sign in to the dashboard.')
     setCookie(c, sessionCookie, token, { ...cookie, maxAge: sessionSeconds })

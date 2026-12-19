@@ -2,6 +2,7 @@ import type { Pool } from 'pg'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
+import { TelegramLoginError } from './platform/telegram/login.js'
 import { orm } from './platform/db.js'
 import { collections, jobs, usageEvents } from './platform/schema.js'
 import { dockerFixture } from './testing/docker-fixture.js'
@@ -82,8 +83,28 @@ function dashboard(env: typeof preview) {
     expect(session).toContain('SameSite=Lax')
     return session!.split(';')[0]
   }
-  return { handle, get, post, callback, login }
+  return { handle, get, post, callback, login, access }
 }
+
+it('keeps login errors private and logs only the failed stage', async () => {
+  const { callback, access, get } = dashboard(production)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect((await get('/auth/callback')).status).toBe(400)
+    access.login.exchange = async () => {
+      throw new TelegramLoginError('nonce')
+    }
+    const failed = await callback('private-code')
+    expect(failed.status).toBe(502)
+    expect(await failed.json()).toEqual({ error: 'Sign-in failed. Try again.' })
+    expect(warn.mock.calls).toEqual([
+      ['Dashboard login failed: challenge'],
+      ['Dashboard login failed: nonce'],
+    ])
+  } finally {
+    warn.mockRestore()
+  }
+})
 
 it('rejects unrecognized deployment environments', () => {
   for (const VERCEL_ENV of [undefined, 'development', 'custom'])
