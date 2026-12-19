@@ -31,7 +31,7 @@ export function StartAnalysis({
   if (!counts || (hostedDashboard && !counts.hosted)) return null
   if (counts.hosted?.supported === 0 && counts.total > 0 && !selection) {
     let reason = m.supportedFormats
-    if (sticker?.format === 'tgs') reason = m.localTgs
+    if (sticker && !sticker.telegramBacked) reason = m.missingTelegramFile
     return (
       <>
         <Button size={size} unavailable aria-describedby={reasonId}>
@@ -97,7 +97,7 @@ export function StartAnalysis({
         <AnalysisDialog
           scope={selection}
           name={name}
-          webm={sticker?.format === 'webm'}
+          moving={sticker?.moving}
           onQueued={setQueued}
           onClose={() => setSelection(undefined)}
         />

@@ -51,7 +51,7 @@ jobs:
           mkdir -p .vercel
           echo '{"projectId":"prj_localtest","orgId":"team_localtest","projectName":"sticko","settings":{"nodeVersion":"22.x","framework":null,"createdAt":1780000000000}}' > .vercel/project.json
           vercel build --standalone
-          node .github/scripts/verify-webm.mjs
+          node .github/scripts/verify-media.mjs
           test -f .vercel/output/functions/api/index.func/.vc-config.json
           test -f .vercel/output/static/index.html
           # The standalone server bundle contains relative pnpm symlinks.

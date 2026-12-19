@@ -60,7 +60,7 @@ jobs:
           jq -n '{projectId: env.VERCEL_PROJECT_ID, orgId: env.VERCEL_ORG_ID, projectName: "sticko",
             settings: {nodeVersion: "22.x", framework: null, createdAt: 1780000000000}}' > .vercel/project.json
           vercel build --prod --standalone
-          node .github/scripts/verify-webm.mjs
+          node .github/scripts/verify-media.mjs
           jq -e '.shouldDisableAutomaticFetchInstrumentation == true' .vercel/output/functions/api/index.func/.vc-config.json >/dev/null
           jq -e '.shouldDisableAutomaticFetchInstrumentation == true and
             any(.triggers[]; .type == "queue/v2beta" and .topic == "sticko-sticker-analysis")' \

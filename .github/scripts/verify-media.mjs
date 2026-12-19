@@ -3,9 +3,14 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 const root = resolve('.vercel/output/functions/api')
 assert.equal(existsSync(resolve(root, 'index.func/apps/api/dist/ffmpeg')), false)
+assert.equal(
+  existsSync(resolve(root, 'index.func/apps/api/dist/api/src/catalog/tgs-worker.js')),
+  false,
+)
 process.chdir(resolve(root, 'analysis.func'))
 const config = JSON.parse(readFileSync('.vc-config.json', 'utf8'))
 const architectures = { x64: 'x86_64', arm64: 'arm64' }
@@ -57,20 +62,42 @@ const video = execFileSync(
   { input: pixels },
 )
 
+// A self-contained TGS with a nonzero in-point and the same transparent right half.
+const layers = colors.map((rgb, i) => ({
+  ty: 1,
+  ind: i + 1,
+  ip: i + 3,
+  op: i + 4,
+  sw: 16,
+  sh: 32,
+  sc: '#' + Buffer.from(rgb).toString('hex'),
+  ks: {},
+}))
+const tgs = gzipSync(JSON.stringify({ layers, fr: 30, ip: 3, op: 7, w: 32, h: 32 }))
+
 // Exercise the exact code, native libraries and executable that Vercel receives.
-const sharp = createRequire(resolve('apps/api/package.json'))('sharp')
+const require = createRequire(resolve('apps/api/package.json'))
+// A dependency resolved from the parent checkout would be missing at runtime.
+for (const name of ['sharp', 'lottie.js']) {
+  assert.ok(require.resolve(name).startsWith(process.cwd() + '/'), `Missing bundled ${name}`)
+}
+const sharp = require('sharp')
 const catalog = resolve('apps/api/dist/api/src/catalog')
 const { hostedFrames } = await import(`${catalog}/hosted-frames.js`)
 const { createAssets, inspectAsset } = await import(`${catalog}/sticker-assets.js`)
-const { digest } = await inspectAsset(video)
-const assets = createAssets({ read: async () => video }, hostedFrames)
-const frames = await assets.frames(digest)
-assert.equal(frames.length, 4)
-for (const [i, frame] of frames.entries()) {
-  const { data, info } = await sharp(frame).raw().toBuffer({ resolveWithObject: true })
-  assert.equal(info.channels, 4)
-  assert.ok(colors[i].every((value, channel) => Math.abs(data[channel] - value) < 16))
-  assert.equal(data[3], 255)
-  assert.equal(data[info.width * 4 - 1], 0)
+for (const bytes of [video, tgs]) {
+  const { digest } = await inspectAsset(bytes)
+  const assets = createAssets({ read: async () => bytes }, hostedFrames)
+  const frames = await assets.frames(digest)
+  assert.equal(frames.length, 4)
+  for (const [i, frame] of frames.entries()) {
+    const { data, info } = await sharp(frame).raw().toBuffer({ resolveWithObject: true })
+    assert.equal(info.channels, 4)
+    assert.ok(colors[i].every((value, channel) => Math.abs(data[channel] - value) < 16))
+    assert.equal(data[3], 255)
+    assert.equal(data[info.width * 4 - 1], 0)
+  }
 }
-console.log(`Analysis function ${size} bytes. Four VP9 frames in order with transparency.`)
+console.log(
+  `Analysis function ${size} bytes. Both WebM and TGS produced four ordered frames with transparency.`,
+)

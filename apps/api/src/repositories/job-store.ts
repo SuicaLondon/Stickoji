@@ -56,7 +56,7 @@ export async function enqueue(client: PoolClient, stickerId: string, reanalyze =
 export function hostedSticker(store: ReturnType<typeof orm>) {
   const still = and(eq(stickers.format, 'webp'), eq(stickers.moving, false))
   const video = and(eq(stickers.format, 'webm'), eq(stickers.moving, true))
-  return and(hasTelegramFile(store), or(still, video))
+  return and(hasTelegramFile(store), or(still, video, eq(stickers.format, 'tgs')))
 }
 
 function hostedMedia(store: ReturnType<typeof orm>) {

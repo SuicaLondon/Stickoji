@@ -13,7 +13,7 @@ bot is receiving Telegram updates.
 | [Local API](../apps/api/src/server.ts)              | Hono on loopback port 4310 and one analysis worker in the same process.                                                                       |
 | [Telegram bot](../apps/api/src/telegram-bot.ts)     | One long poller per bot token. It handles inline queries, private search, subscriptions and admin imports independently of the HTTP listener. |
 | [Vercel handler](../apps/api/src/vercel.ts) | The owner dashboard, production Telegram webhook and daily cleanup task. |
-| [Vercel queue consumer](../apps/api/src/vercel-analysis.ts) | Runs a confirmed WebP or WebM sticker job in production. It never scans for other jobs. |
+| [Vercel queue consumer](../apps/api/src/vercel-analysis.ts) | Runs a confirmed WebP, WebM or TGS sticker job in production. It never scans for other jobs. |
 
 The API and bot check the [database](../apps/api/src/platform/db.ts) on startup.
 Development uses a pooled Neon connection. Explicit migrations use a direct connection
@@ -28,9 +28,9 @@ catalog edits. Owners can create collections, change membership and context, man
 characters and variants, review identities and edit manual tags. They can preview a
 Telegram set and confirm the import within 30 minutes. Preview samples belong to
 the initiating owner. The bot reads published changes from the shared database.
-Production owners can confirm analysis of static WebP and WebM stickers from Telegram by
+Production owners can confirm analysis of static WebP, WebM and TGS stickers from Telegram by
 sticker, set or collection, review replacements and retry failed or paused jobs.
-TGS analysis, manual corrections and billing changes stay local.
+Manual corrections and billing changes stay local.
 
 ### Telegram delivery
 
@@ -132,10 +132,11 @@ identity. Explicit bindings and manual tags survive reanalysis.
 3. A job uses one still or four ordered frames. [Analysis context](../apps/api/src/services/context.ts)
    adds set and collection notes and candidate profiles to the [versioned prompts](../apps/api/src/prompts).
    Profile photos are for display only. Only the local worker can generate a pending
-   set note with up to three samples. Hosted analysis sends the selected still or
-   four frames from the selected WebM. The [decoder](../apps/api/src/catalog/ffmpeg.ts)
-   processes VP9 in a temporary directory and cleans up even on failure. A decoding
-   failure releases the reservation before any model request.
+   set note with up to three samples. In production, [FFmpeg](../apps/api/src/catalog/ffmpeg.ts)
+   decodes WebM in a temporary directory and cleans up even on failure. A separate
+   [worker thread](../apps/api/src/catalog/tgs-worker.ts) renders self-contained TGS
+   animations in memory. The worker has a 15-second deadline and an empty environment.
+   Decoding failures and fully transparent TGS samples release the reservation before any model request.
 4. A first analysis publishes after embedding. Reanalysis creates a [proposal](../apps/api/src/services/reviews.ts).
    The current revision stays searchable while an admin compares, keeps, accepts or
    merges fields. [Keyword-only changes](../apps/api/src/catalog/analysis-review.ts) can

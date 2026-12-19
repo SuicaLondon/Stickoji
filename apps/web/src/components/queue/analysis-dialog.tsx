@@ -17,13 +17,13 @@ import { RetryNotice } from '../ui/retry-notice'
 export function AnalysisDialog({
   scope,
   name,
-  webm,
+  moving,
   onQueued,
   onClose,
 }: {
   scope: AnalysisScope
   name: string
-  webm: boolean
+  moving?: boolean
   onQueued: (count: number) => void
   onClose: () => void
 }) {
@@ -52,6 +52,9 @@ export function AnalysisDialog({
   const stickerIds = preview.data?.stickerIds ?? []
   const count = stickerIds.length
   const batch = scope.type !== 'sticker'
+  let frameHint = m.batchFrames
+  if (moving === true) frameHint = m.animationFrames
+  if (moving === false) frameHint = m.stillFrame
   const deliveryUncertain = isQueueUnavailable(confirm.error)
   let failure = ''
   if (confirm.isError) failure = errorMessage(confirm.error)
@@ -89,8 +92,7 @@ export function AnalysisDialog({
         </p>
       )}
       {count > 0 && scope.type === 'set' && <p>{m.wholeSet}</p>}
-      {count > 0 && batch && hostedStickerAnalysis && <p>{m.supportedFormats}</p>}
-      {count > 0 && (batch || webm) && hostedStickerAnalysis && <p>{m.webmFrames}</p>}
+      {count > 0 && hostedStickerAnalysis && <p>{frameHint}</p>}
       {count > 0 && scope.reanalyze && <p>{m.repeatHint}</p>}
       {count > 0 && !scope.reanalyze && batch && <p>{m.skipped}</p>}
       {failure && <Notice tone="danger">{failure}</Notice>}

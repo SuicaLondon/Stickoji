@@ -102,7 +102,14 @@ async function holdJobSnapshot(page: Page) {
   const jobs = await page.request.get(`${api}/jobs`)
   expect(jobs.ok()).toBe(true)
   const json = await jobs.json()
-  await page.route('**/api/jobs', (route) => route.fulfill({ json }))
+  let held = true
+  await page.route('**/api/jobs', (route) => {
+    if (held) return route.fulfill({ json })
+    return route.continue()
+  })
+  return () => {
+    held = false
+  }
 }
 
 // A reanalysis as the inspector's confirmation sends it, on the simulated provider.
@@ -498,11 +505,18 @@ test('a decision from a stale tab is refused and the review reloads', async ({ p
 
   // Hold the stale snapshot through the click. A late event stream refresh would
   // otherwise dismiss the review before the conflicting decision reaches the API.
-  await holdJobSnapshot(page)
+  const release = await holdJobSnapshot(page)
   expect(await decideReviews(page, 'keep')).toBe(1)
   const before = await historyOf(page, cat.id)
+  // Release the snapshot before the conflict response triggers a refresh. Waiting
+  // for click() to finish can leave the refresh reading the stale job again.
+  const decisionPath = '/api/stickers/reviews/decide'
+  page.on('request', (request) => {
+    if (request.url().endsWith(decisionPath)) release()
+  })
+  const decision = page.waitForResponse(`**${decisionPath}`)
   await publish.click()
-  await page.unroute('**/api/jobs')
+  expect((await decision).status()).toBe(409)
   const sheet = page.getByRole('dialog', { name: 'Correct analysis' })
   await expect(sheet).toContainText('Nothing was saved because this sticker changed')
   await expect(sheet).toContainText('No proposal is waiting for review.')
