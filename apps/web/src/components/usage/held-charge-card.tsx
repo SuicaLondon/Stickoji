@@ -1,5 +1,6 @@
 import { useId } from 'react'
-import { hostedDashboard } from '../../dashboard'
+import { canAnalyzeSticker } from '../../dashboard'
+import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import { useJobs } from '../../hooks/queue/use-jobs'
@@ -41,6 +42,7 @@ function ChargeCard({
   onRecorded,
   onDismiss,
 }: Props & { job?: Job; sticker?: Sticker }) {
+  const { canEditUsage } = useAccess()
   const { messages, locale, t } = useI18n()
   const m = messages.usage
   const titleId = useId()
@@ -53,7 +55,8 @@ function ChargeCard({
   let status = job?.state
   if (!status && row.recorded === undefined) status = 'held'
   let retryJobId
-  if (job?.state === 'failed' && job.attempt_id === charge.id) retryJobId = job.id
+  if (job?.state === 'failed' && job.attempt_id === charge.id && canAnalyzeSticker(sticker))
+    retryJobId = job.id
   return (
     <li>
       <Panel
@@ -95,7 +98,7 @@ function ChargeCard({
             </p>
           </div>
         </div>
-        {!hostedDashboard && row.recorded === undefined && (
+        {canEditUsage && row.recorded === undefined && (
           <ReconcileSteps charge={charge} onRecorded={(cost) => onRecorded(charge, cost)} />
         )}
         {row.recorded !== undefined && (

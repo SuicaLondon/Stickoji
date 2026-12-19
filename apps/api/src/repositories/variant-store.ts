@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { Variant, VariantInput } from '../catalog/characters.js'
+import { lockAdminGrant } from './admin-grant.js'
 import { orm, transaction } from '../platform/db.js'
 import { characterVariants as variants, stickerCharacters as links } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
@@ -39,6 +40,7 @@ export function variantStore(db: Pool) {
   function saveVariant({ id, characterId, ...fields }: VariantInput) {
     return transaction(db, async (client) => {
       const tx = orm(client)
+      await lockAdminGrant(tx)
       let action = 'variant.create'
       let rows
       if (id) {
@@ -67,6 +69,7 @@ export function variantStore(db: Pool) {
   }
   function removeVariant(id: string) {
     return transaction(db, async (client) => {
+      await lockAdminGrant(orm(client))
       const [deleted] = await orm(client)
         .delete(variants)
         .where(eq(variants.id, id))

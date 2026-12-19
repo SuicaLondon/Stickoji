@@ -22,6 +22,7 @@ import {
 } from '../../utils/shared/combined-retry'
 import { toggled } from '../../utils/shared/list'
 import { isAnalyzed } from '../../utils/sticker/analysis'
+import { useAccess } from '../app/use-access'
 import { useAction } from '../app/use-action'
 import { useRoute } from '../app/use-route'
 import {
@@ -88,6 +89,7 @@ function runningMode(searching: { isPending: boolean; variables: SearchRequest |
 // mention without choosing one, or the species and stickers of characters in the scope. A
 // character only narrows the scope: every result must show it. Nothing ever reruns on its own.
 export function useSearchSession() {
+  const { canUseAiSearchAndDrafts: canUseAi } = useAccess()
   const { params, navigate } = useRoute()
   const collections = useCollections()
   const list = collections.data ?? []
@@ -133,8 +135,13 @@ export function useSearchSession() {
     navigate('search', { in: selected.join(','), q: text, ch: '' })
   }
 
+  function canRun(mode: SearchRequestMode) {
+    if (!canUseAi && mode !== 'text' && mode !== 'description') return false
+    return ready && (running === null || running === mode)
+  }
+
   function search(mode: SearchRequestMode) {
-    if (!ready || running !== null) return
+    if (!canRun(mode) || running !== null) return
     navigate('search', { in: selected.join(','), q: text, ch: chosen.join(',') })
     searching.mutate(searchRequest(selected, text, mode, chosen), {
       onSuccess: (response) => {
@@ -164,12 +171,13 @@ export function useSearchSession() {
     query,
     setQuery,
     ready,
+    canUseAi,
     search,
     running,
     isRunning: (mode: SearchMode) => running === 'compare' || running === mode,
     // Whether a run button can act. The button of the run in flight stays enabled but busy, so
     // it keeps keyboard focus; the others wait for it.
-    canRun: (mode: SearchRequestMode) => ready && (running === null || running === mode),
+    canRun,
     run,
     // Which modes found each sticker, so a result can show where the others agree.
     found: foundBy(run),

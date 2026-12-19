@@ -1,4 +1,3 @@
-import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useAnalysisReview } from '../../hooks/review/use-analysis-review'
 import type { Job, Sticker } from '../../types/api'
@@ -23,7 +22,7 @@ export function AnalysisReview({
   const r = messages.review
   const review = useAnalysisReview(sticker, job)
   let title = r.reviewTitle
-  if (!hostedDashboard && review.phase === 'correct') title = r.correctTitle
+  if (!review.readOnly && review.phase === 'correct') title = r.correctTitle
   return (
     <SheetDialog
       title={title}

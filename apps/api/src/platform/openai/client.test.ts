@@ -80,7 +80,7 @@ it('stops before sending on a key selection error', async () => {
   source.select.mockRejectedValueOnce(new Error('sensitive diagnostic'))
   await expect(embed()).rejects.toMatchObject({ name: 'NoUsableKey' })
   expect(source.select).toHaveBeenCalledTimes(1)
-  expect(source.report).toHaveBeenCalledWith('first', 'unavailable')
+  expect(source.report).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
 })
 

@@ -21,7 +21,7 @@ match to the right character, appearance, lettering or intent. The
 ## Positioning
 
 The dashboard manages the catalog shared with the bot. The search playground compares
-lettering and description searches within selected collections. Local dashboards also offer
+lettering and description searches within selected collections. Local dashboards and production owners can also use
 vector and agent searches. Make the selected collections visible throughout.
 
 ## Operating Context
@@ -38,8 +38,8 @@ sticker or four ordered frames for an animation. Show the eligible count, estima
 cost and sampling details before confirmation. Explain format restrictions beside
 disabled actions. Both roles can retry failed or paused jobs, resume a stalled delivery
 and decide on proposed versions.
-Keep manual corrections and key or billing changes
-on the local dashboard. Support desktop workspaces and narrow phone screens. The API handles
+Let both roles correct and merge analysis fields. Only owners can manage API keys,
+set the shared budget and reconcile charges in production. Support desktop workspaces and narrow phone screens. The API handles
 Telegram and paid provider requests. Keep credentials on the server.
 
 ## Capabilities and Constraints

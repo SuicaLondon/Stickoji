@@ -5,6 +5,8 @@ export const keyPanelEn = {
   managed: 'The server’s OPENAI_API_KEY is inactive. Sticko tries lower priority numbers first.',
   setup:
     'Read only. Set OPENAI_KEY_ENCRYPTION_KEY on the API server and bot, then restart both to manage keys.',
+  hostedSetup:
+    'Read only. Set OPENAI_KEY_ENCRYPTION_KEY in the production environment and redeploy to manage keys.',
   empty: 'No managed keys',
   start: 'Add a key to manage access to OpenAI here.',
   paused: 'AI work is paused. Enable or add a key to resume. Keyword search still works.',
@@ -57,6 +59,8 @@ export const keyPanelZh = {
   managed: '伺服器的 OPENAI_API_KEY 已停用。Sticko 會優先使用順位數字較小的金鑰。',
   setup:
     '目前僅供檢視。請在 API 伺服器和機器人設定 OPENAI_KEY_ENCRYPTION_KEY，並重新啟動兩者，才能管理金鑰。',
+  hostedSetup:
+    '目前僅供檢視。請在正式環境設定 OPENAI_KEY_ENCRYPTION_KEY 並重新部署，才能管理金鑰。',
   empty: '尚未加入任何金鑰',
   start: '新增金鑰後，即可在這裡管理 OpenAI 存取權。',
   paused: 'AI 工作已暫停。請啟用或新增金鑰以繼續。關鍵字搜尋仍可使用。',

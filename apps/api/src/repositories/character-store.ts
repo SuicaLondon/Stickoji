@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { Assignment, ProfileInput, DraftRequest } from '../catalog/characters.js'
 import { recordAudit } from './audit-store.js'
 import { effectiveVariant, variantStore, withVariants } from './variant-store.js'
+import { lockAdminGrant } from './admin-grant.js'
 import { orm, transaction } from '../platform/db.js'
 import {
   characters,
@@ -51,6 +52,7 @@ async function profiles(store: ReturnType<typeof orm>, id?: string) {
 async function save(db: Pool, input: ProfileInput) {
   return transaction(db, async (client) => {
     const store = orm(client)
+    await lockAdminGrant(store)
     const { referenceStickerIds, collectionIds, ...fields } = input
     let characterId: string
     let action = 'character.create'
@@ -154,6 +156,7 @@ export function createCharacterRepository(db: Pool) {
   function assign({ characterId, stickerIds, mode, variantId }: Assignment) {
     return transaction(db, async (client) => {
       const tx = orm(client)
+      await lockAdminGrant(tx)
       let restored: Set<string> | undefined
       if (mode === 'inherit') {
         const rows = await tx
@@ -190,6 +193,7 @@ export function createCharacterRepository(db: Pool) {
   function collection(characterId: string, collectionId: string, add: boolean) {
     return transaction(db, async (client) => {
       const tx = orm(client)
+      await lockAdminGrant(tx)
       let result
       if (add)
         result = await tx.insert(groups).values({ characterId, collectionId }).onConflictDoNothing()
@@ -233,6 +237,7 @@ export function createCharacterRepository(db: Pool) {
   function review(stickerId: string, revisionId: string) {
     return transaction(db, async (client) => {
       const tx = orm(client)
+      await lockAdminGrant(tx)
       const [row] = await tx
         .select({ id: stickers.id })
         .from(stickers)
@@ -260,6 +265,7 @@ export function createCharacterRepository(db: Pool) {
   }
   function remove(id: string) {
     return transaction(db, async (client) => {
+      await lockAdminGrant(orm(client))
       const result = await orm(client).delete(characters).where(eq(characters.id, id))
       if (!result.rowCount) return false
       await recordAudit(client, {

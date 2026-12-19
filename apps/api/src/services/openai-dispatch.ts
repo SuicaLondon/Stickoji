@@ -5,11 +5,26 @@ import type { OpenAIKeyRepository } from '../repositories/openai-key-store.js'
 import { createOpenAIKeyService } from './openai-keys.js'
 
 export type Dispatch = <T>(attemptId: string, call: () => Promise<T>) => Promise<T>
+export type OpenAIConfig = {
+  OPENAI_API_KEY?: string
+  OPENAI_KEY_ENCRYPTION_KEY?: string
+}
+
+export function hostedOpenAIConfig(env: NodeJS.ProcessEnv): OpenAIConfig {
+  const { OPENAI_API_KEY, OPENAI_KEY_ENCRYPTION_KEY } = env
+  // A malformed master must not take down sign-in, imports or keyword search.
+  try {
+    createKeyVault(OPENAI_KEY_ENCRYPTION_KEY)
+    return { OPENAI_API_KEY, OPENAI_KEY_ENCRYPTION_KEY }
+  } catch {
+    return { OPENAI_API_KEY }
+  }
+}
 
 // Standalone tests and the isolated live benchmark supply their own provider.
 export const direct: Dispatch = (_, call) => call()
 
-export function createOpenAIAccounts(store: OpenAIKeyRepository, env: NodeJS.ProcessEnv) {
+export function createOpenAIAccounts(store: OpenAIKeyRepository, env: OpenAIConfig) {
   const vault = createKeyVault(env.OPENAI_KEY_ENCRYPTION_KEY)
   const legacy = env.OPENAI_API_KEY?.trim()
 

@@ -1,17 +1,27 @@
 import { and, count, eq, exists, isNotNull, isNull, notExists, sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import type { KeyError, KeySummary } from '../contracts/openai-keys.js'
 import { orm, transaction } from '../platform/db.js'
 import { openAIKeys as keys, usageEvents as usage } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
 
 type NewKey = Pick<KeySummary, 'id' | 'suffix' | 'priority' | 'enabled'> & { encrypted: string }
+export type StoredKey = Pick<NewKey, 'id' | 'encrypted'>
 type KeyPatch = Partial<Pick<KeySummary, 'priority' | 'enabled'>>
 
 const targetType = 'openai-key'
 const current = (id: string) => and(eq(keys.id, id), isNull(keys.deletedAt))
 const total = (column: PgColumn) => sql`coalesce(sum(${column}), 0)`.mapWith(Number)
+
+async function readKey(client: Pool | PoolClient, id?: string): Promise<StoredKey | undefined> {
+  const [row] = await orm(client)
+    .select({ id: keys.id, encrypted: keys.encrypted })
+    .from(keys)
+    .where(id === undefined ? isNull(keys.deletedAt) : current(id))
+    .limit(1)
+  if (row?.encrypted != null) return { id: row.id, encrypted: row.encrypted }
+}
 
 export function createOpenAIKeyRepository(db: Pool) {
   const store = orm(db)
@@ -56,16 +66,16 @@ export function createOpenAIKeyRepository(db: Pool) {
     return active
   }
 
-  async function find(id: string) {
-    const [row] = await store
-      .select({ id: keys.id, encrypted: keys.encrypted })
-      .from(keys)
-      .where(current(id))
-    if (row?.encrypted) return { id: row.id, encrypted: row.encrypted }
+  function find(id: string) {
+    return readKey(db, id)
   }
 
-  function add(input: NewKey) {
+  function add(input: NewKey, canOpen: (key: StoredKey) => boolean) {
     return transaction(db, async (client) => {
+      // Serialize first writes across deployments, including when the table is empty.
+      await client.query('LOCK TABLE openai_keys IN SHARE ROW EXCLUSIVE MODE')
+      const existing = await readKey(client)
+      if (existing && !canOpen(existing)) return false
       await orm(client).insert(keys).values(input)
       await recordAudit(client, {
         action: 'openai-key.add',
@@ -73,6 +83,7 @@ export function createOpenAIKeyRepository(db: Pool) {
         targetId: input.id,
         changes: { priority: input.priority, enabled: input.enabled },
       })
+      return true
     })
   }
 

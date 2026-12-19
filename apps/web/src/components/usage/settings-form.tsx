@@ -1,4 +1,4 @@
-import { hostedDashboard } from '../../dashboard'
+import { useAccess } from '../../hooks/app/use-access'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { maxDollars } from '../../hooks/usage/amount'
@@ -56,6 +56,7 @@ function Setting({
 }
 
 export function SettingsForm({ current }: { current: Settings }) {
+  const { canEditUsage } = useAccess()
   const { messages } = useI18n()
   const errorMessage = useErrorMessage()
   const m = messages.usage
@@ -67,12 +68,12 @@ export function SettingsForm({ current }: { current: Settings }) {
       className="flex flex-col gap-4 p-5"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!hostedDashboard) form.submit()
+        if (canEditUsage) form.submit()
       }}
     >
       <h2 className="font-display text-heading">{m.settings}</h2>
       <fieldset
-        disabled={hostedDashboard || save.isPending}
+        disabled={!canEditUsage || save.isPending}
         className="grid min-w-0 gap-4 md:grid-cols-3"
       >
         <Setting
@@ -101,7 +102,7 @@ export function SettingsForm({ current }: { current: Settings }) {
           max={50}
         />
       </fieldset>
-      {!hostedDashboard && (
+      {canEditUsage && (
         <div className="flex items-center gap-3">
           <Button
             type="submit"

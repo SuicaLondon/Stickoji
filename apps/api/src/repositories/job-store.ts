@@ -5,6 +5,7 @@ import { publishCharacters } from './character-store.js'
 import { recordAudit } from './audit-store.js'
 import { hasTelegramFile } from './media-store.js'
 import { contextInProgress } from './context-store.js'
+import { lockAdminGrant } from './admin-grant.js'
 import { orm, transaction } from '../platform/db.js'
 import { jobs, stickers, stickerSets, usageEvents } from '../platform/schema.js'
 import type { Analysis } from '../contracts/inference.js'
@@ -120,6 +121,7 @@ async function holdExpired(store: ReturnType<typeof orm>, target: SQL | undefine
 function retry(db: Pool, jobId: string, hosted: boolean) {
   return transaction(db, async (client) => {
     const store = orm(client)
+    await lockAdminGrant(store)
     const retryable = inArray(jobs.state, ['failed', 'paused'])
     let eligible: SQL | undefined = retryable
     if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled(store)))

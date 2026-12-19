@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { get } from '../../../api/client'
 import { keys } from '../../../api/query-keys'
 import { hostedDashboard } from '../../../dashboard'
+import { useAccess } from '../../../hooks/app/use-access'
 import { useI18n } from '../../../hooks/app/use-i18n'
 import { Button } from '../../ui/button'
 import { Hint } from '../../ui/hint'
@@ -16,6 +17,7 @@ import { KeyRow } from './key-row'
 import { useKeyActions } from './use-key-actions'
 
 export function KeyPanel() {
+  const { owner, canEditUsage } = useAccess()
   const { messages, t } = useI18n()
   const m = messages.keyPanel
   const query = useQuery({
@@ -42,7 +44,7 @@ export function KeyPanel() {
   const current = items.filter((item) => !item.deleted).sort((a, b) => a.priority - b.priority)
   const removed = items.filter((item) => item.deleted)
   const enabled = current.filter((item) => item.enabled).length
-  const editable = !hostedDashboard && encryptionReady && feedback?.message !== 'setup'
+  const editable = owner && canEditUsage && encryptionReady && feedback?.message !== 'setup'
   let controls: typeof actions | undefined
   if (editable) controls = actions
 
@@ -83,9 +85,10 @@ export function KeyPanel() {
           </Hint>
           {editable && current.length > 0 && <Hint>{m.scope}</Hint>}
         </div>
-        {!hostedDashboard && !editable && (
+        {owner && canEditUsage && !editable && (
           <Notice tone="warn" className="wrap-anywhere">
-            {m.setup}
+            {hostedDashboard && m.hostedSetup}
+            {!hostedDashboard && m.setup}
           </Notice>
         )}
         {editable && !environmentActive && enabled === 0 && <Notice tone="warn">{m.paused}</Notice>}

@@ -13,6 +13,8 @@ export function dashboardRole() {
   if (actor?.source === 'dashboard') return actor.role
 }
 
+export class RevokedGrant extends Error {}
+
 export function dashboardGrant() {
   const actor = auditActor.getStore()
   if (actor?.source === 'dashboard' && actor.role === 'admin')

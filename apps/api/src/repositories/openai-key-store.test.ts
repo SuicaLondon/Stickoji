@@ -38,8 +38,8 @@ const second = {
 it('orders enabled keys, lets owners test disabled keys and erases deleted ciphertext', async () => {
   const { db } = fixture
   const keys = createOpenAIKeyRepository(db)
-  await keys.add(second)
-  await keys.add(first)
+  await keys.add(second, () => true)
+  await keys.add(first, () => true)
   expect(await keys.candidates()).toEqual([
     { id: first.id, encrypted: first.encrypted },
     { id: second.id, encrypted: second.encrypted },
@@ -89,8 +89,8 @@ it('attributes a pending attempt to its final key and keeps totals after removal
     .returning()
   expect(await keys.candidates()).toBeNull()
   expect(await keys.attribute(id, 'environment')).toBe(true)
-  await keys.add(first)
-  await keys.add(second)
+  await keys.add(first, () => true)
+  await keys.add(second, () => true)
   expect(await keys.attribute(id, 'environment')).toBe(false)
   expect(await keys.attribute(id, first.id)).toBe(true)
   await keys.report(first.id, 'quota')

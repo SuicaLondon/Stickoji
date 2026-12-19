@@ -276,3 +276,86 @@ test('a missing key and a spent budget have separate remedies', async ({ page })
   )
   await expect(page.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#/usage')
 })
+
+test('owners manage a masked key and confirm disabling or removing the last one', async ({
+  page,
+}) => {
+  const apiKey = 'sk-synthetic-test-1234'
+  const id = crypto.randomUUID()
+  const key = {
+    id,
+    suffix: '1234',
+    priority: 100,
+    enabled: true,
+    deleted: false,
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cost: 0,
+    reserved: 0,
+    lastError: null,
+    lastErrorAt: null,
+  }
+  const actions: unknown[] = []
+  await page.route(api + '/auth/session', (route) => route.fulfill({ json: owner }))
+  await page.route(api + '/openai-keys', (route) =>
+    route.fulfill({
+      json: {
+        items: [key].slice(0, actions.length),
+        environmentActive: actions.length === 0,
+        encryptionReady: true,
+      },
+    }),
+  )
+  await page.route(api + '/openai-keys/*', (route) => {
+    const request = route.request()
+    const action = request.url().split('/').at(-1)
+    const body = request.postDataJSON()
+    actions.push([action, body])
+    if (action === 'add') return route.fulfill({ json: { id } })
+    if (action === 'update') Object.assign(key, body)
+    if (action === 'delete') Object.assign(key, { enabled: false, deleted: true })
+    return route.fulfill({ json: { ok: true, error: null } })
+  })
+
+  await page.goto('/#/management?tab=keys')
+  const dialog = page.getByRole('dialog')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Add key').click()
+  await expect(dialog).toContainText('permanently turns off the server key')
+  const password = dialog.getByLabel('OpenAI API key')
+  await expect(password).toHaveAttribute('type', 'password')
+  await password.fill(apiKey)
+  await dialog.getByRole('button', { name: 'Add key' }).click()
+  const masked = page.getByRole('heading', { name: '•••• 1234' })
+  await expect(masked).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.content()).not.toContain(apiKey)
+  await button('Check').click()
+  await expect(page.getByText('Key •••• 1234 can access the model list.')).toBeVisible()
+  await button('Disable').click()
+  await expect(dialog).toContainText('last enabled key')
+  expect(actions).toHaveLength(2)
+  await dialog.getByRole('button', { name: 'Disable' }).click()
+  await button('Enable').click()
+  await expect(button('Disable')).toBeEnabled()
+  await button('Details •••• 1234').click()
+  await page.getByLabel('Priority').fill('2')
+  await button('Save').click()
+  await expect(page.getByText('Priority 2')).toBeVisible()
+  await button('Remove').click()
+  await expect(dialog).toContainText('keep its usage history')
+  expect(actions).toHaveLength(5)
+  await dialog.getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByRole('heading', { name: 'Removed keys' })).toBeVisible()
+  await expect(masked).toBeVisible()
+  await expect(button('Check')).toHaveCount(0)
+  expect(actions).toEqual([
+    ['add', { apiKey, priority: 100, enabled: true }],
+    ['test', { id }],
+    ['update', { id, enabled: false }],
+    ['update', { id, enabled: true }],
+    ['update', { id, priority: 2 }],
+    ['delete', { id }],
+  ])
+})

@@ -12,8 +12,7 @@ export const zhTW: Messages = {
   app: {
     name: 'Sticko',
     preview: '唯讀管理介面。可搜尋圖中文字和描述，匯入、資料變更及 AI 功能均已停用。',
-    catalog:
-      '可匯入 Telegram 貼圖組，並編輯收藏集、角色與貼圖標籤。AI 工具與管理設定請在本機使用。',
+    catalog: '可匯入 Telegram 貼圖組，並編輯收藏集、角色與貼圖標籤。線上分析已停用。',
     hostedAnalysis: '線上分析支援 Telegram 的靜態 WebP、WebM 影片和 TGS 貼圖。',
     unavailable: '線上管理介面不支援這項操作。',
     previewNoMedia: '目前無法顯示貼圖。',
@@ -595,6 +594,7 @@ export const zhTW: Messages = {
     resumeDelivery: '重新投遞',
     checkStalled: '檢查停滯的工作',
     pausedBanner: '{count} 個工作已暫停：本月 AI 預算已用完，提高預算後會自動繼續。',
+    hostedPausedBanner: '{count} 個工作已暫停。本月 AI 預算已用完，請提高預算後回到佇列重試。',
     keyBanner: '{count} 個工作已暫停，沒有可用的 OpenAI 金鑰。請確認金鑰設定後再重試。',
     keyLocal: '{count} 個工作已暫停，沒有可用的 OpenAI 金鑰。請確認伺服器設定後再重試。',
     heldBanner:
@@ -610,6 +610,9 @@ export const zhTW: Messages = {
     noCollections: '請先建立收藏集。搜尋永遠不會涵蓋整個貼圖庫。',
     selectPrompt: '請至少選擇一個收藏集。搜尋永遠不會涵蓋整個貼圖庫。',
     compare: '比較四種方式',
+    searchDescriptions: '搜尋描述',
+    paidCompare: '比較四種方式（付費）',
+    paidRun: '執行（付費）',
     runMode: '執行',
     scopeSize: '範圍內有 {count} 張貼圖，已分析 {analyzed} 張',
     modes: {

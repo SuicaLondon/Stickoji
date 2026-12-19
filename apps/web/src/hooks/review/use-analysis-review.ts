@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
+import { canAnalyzeSticker } from '../../dashboard'
 import { useI18n } from '../app/use-i18n'
 import { formatList } from '../../utils/i18n/format'
 import type { Analysis, Job, Revision, Sticker } from '../../types/api'
@@ -121,7 +121,6 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
   // The request as sent: corrected characters carry their profiles' current names.
   const bodyOf = (chosen: Decision): Decision => {
     if (chosen.action !== 'merge') return chosen
-    if (hostedDashboard) return { action: 'merge', fromCandidate: chosen.fromCandidate }
     if (chosen.edits === undefined) return chosen
     return { ...chosen, edits: withProfileNames(chosen.edits, nameOf) }
   }
@@ -161,7 +160,7 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
 
   return {
     phase,
-    readOnly: hostedDashboard && (phase !== 'review' || !canAnalyzeSticker(sticker)),
+    readOnly: !canAnalyzeSticker(sticker),
     failed,
     base,
     baseNumber: revisions.length - revisions.findIndex((revision) => revision === base),

@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi'
+import { RevokedGrant } from '../platform/audit-actor.js'
 import { AssetUnavailable } from '../contracts/asset-storage.js'
 import { QueueUnavailable } from '../services/hosted-analysis.js'
 
@@ -26,6 +27,7 @@ export function registerMiddleware(
   })
 
   app.onError((error, c) => {
+    if (error instanceof RevokedGrant) return c.json({ error: 'Access revoked.' }, 403)
     if (error instanceof QueueUnavailable)
       return c.json({ error: 'Analysis queue unavailable. Check the queue before retrying.' }, 502)
     if (error instanceof AssetUnavailable) {
