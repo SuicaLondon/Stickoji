@@ -29,7 +29,7 @@ const search: SearchInput = {
 }
 const prompt: ImportState = {
   sender: { chatId: 12345, updateId: 2, grant: { userId: '12345', grantId: 'synthetic-grant' } },
-  stage: 'waiting',
+  stage: 'batch',
   messageId: 3,
   collection: { id: 'one', name: 'Private collection' },
 }

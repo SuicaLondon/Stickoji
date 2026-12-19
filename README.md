@@ -153,8 +153,11 @@ In **Management**, signed-in owners can manage OpenAI keys, review the audit log
 and invite or remove bot admins. An invitation works once, expires after 24 hours
 and grants no dashboard access.
 
-Owners and bot admins can send `/import` in private chat, choose a collection if
-prompted and send one sticker to add its entire set.
+Owners and bot admins can send `/import` in private chat. Choose a collection
+if prompted, then send one sticker from each set you want to add. Each sticker
+imports its entire set into the same collection. Tap **Change collection** to
+switch, or **Done** to finish. Sending `/cancel` or leaving the import idle for
+10 minutes also stops it. Sets already added stay in the collection.
 
 ### API and dashboard types
 

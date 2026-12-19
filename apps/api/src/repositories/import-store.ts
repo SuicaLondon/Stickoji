@@ -173,6 +173,13 @@ function importTransaction(client: PoolClient, scope?: string) {
 
 export type ImportTransaction = ReturnType<typeof importTransaction>
 
+export function listImportCollections(db: Pool) {
+  return orm(db)
+    .select({ id: collections.id, name: collections.name })
+    .from(collections)
+    .orderBy(collections.name)
+}
+
 export function createImportRepository(db: Pool, previewScope?: () => string) {
   const store = orm(db)
 

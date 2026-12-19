@@ -15,6 +15,5 @@ export type ImportState = {
   sender: { chatId: number; updateId: number; grant?: { userId: string; grantId: string } }
 } & (
   | { stage: 'picking'; messageId: number; collections: Collection[] }
-  | { stage: 'waiting'; messageId: number; collection: Collection }
-  | { stage: 'selected'; collection: Collection }
+  | { stage: 'batch'; messageId: number; collection: Collection }
 )

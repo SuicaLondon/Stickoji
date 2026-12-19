@@ -85,8 +85,11 @@ requires an owner session.
 
 1. [Telegram intake](../apps/api/src/services/telegram-imports.ts) previews up to three
    samples from a regular set. A dashboard confirmation imports the set. An admin using
-   [private import](../apps/api/src/services/telegram-bot-import.ts) sends one sticker to
-   import its entire set into the selected collection.
+   [private import](../apps/api/src/services/telegram-bot-import.ts) can send one sticker
+   per set after choosing a collection. Each `/import` loads all collections regardless
+   of subscriptions. Each sticker renews the ten-minute timeout and rechecks the grant
+   and destination. Removing the destination requires a new choice. **Done** and
+   `/cancel` stop future imports without undoing previous ones.
 2. The service validates files in memory. The [import repository](../apps/api/src/repositories/import-store.ts)
    saves file IDs, format, motion and a content digest. Identical artwork can belong to
    several sets. Reimporting reuses the saved snapshot. Neither path starts analysis.
