@@ -98,6 +98,13 @@ async function collection(page: Page, name: string, stickerId?: string) {
 
 const unavailable = { status: 503, contentType: 'application/json', body: '{"error":"Down."}' }
 
+async function holdJobSnapshot(page: Page) {
+  const jobs = await page.request.get(`${api}/jobs`)
+  expect(jobs.ok()).toBe(true)
+  const json = await jobs.json()
+  await page.route('**/api/jobs', (route) => route.fulfill({ json }))
+}
+
 // A reanalysis as the inspector's confirmation sends it, on the simulated provider.
 async function reanalyze(page: Page, id: string) {
   const scope = { type: 'sticker', id, reanalyze: true }
@@ -491,10 +498,7 @@ test('a decision from a stale tab is refused and the review reloads', async ({ p
 
   // Hold the stale snapshot through the click. A late event stream refresh would
   // otherwise dismiss the review before the conflicting decision reaches the API.
-  const jobs = await (await page.request.get(`${api}/jobs`)).text()
-  await page.route('**/api/jobs', (route) =>
-    route.fulfill({ contentType: 'application/json', body: jobs }),
-  )
+  await holdJobSnapshot(page)
   expect(await decideReviews(page, 'keep')).toBe(1)
   const before = await historyOf(page, cat.id)
   await publish.click()
@@ -734,8 +738,18 @@ test('a retried lookup reaches a collection that listed the sticker meanwhile', 
   const sticker = await another(page)
   // The collection exists before the review opens, without the sticker.
   const collectionId = await collection(page, 'Shared space')
-  await keywordProposal(page, sticker.id, 'shared')
-  await page.route('**/api/scope', (route) => route.fulfill(unavailable))
+  async function prepareRetry(term: string) {
+    await keywordProposal(page, sticker.id, term)
+    // A completed job triggers a background scope refresh. Only the manual retry
+    // should discover the new membership in this test.
+    await holdJobSnapshot(page)
+    await page.route('**/api/scope', (route) => {
+      if (route.request().postDataJSON().collections.includes(collectionId))
+        return route.fulfill(unavailable)
+      return route.continue()
+    })
+  }
+  await prepareRetry('shared')
   await page.goto(`/#/library?sticker=${sticker.id}&analysis=review`)
   const review = page.getByRole('dialog', { name: 'Review analysis' })
   await expect(review).toContainText('it is unknown whose search changes')
@@ -758,14 +772,14 @@ test('a retried lookup reaches a collection that listed the sticker meanwhile', 
   expect((await (await retried).json()).stickerIds).toContain(sticker.id)
   await expect(review).toContainText(/Search in .*Shared space.* now uses the new version\./)
   await expect(review).not.toContainText('in no collection')
+  await page.unroute('**/api/jobs')
 
   // Taken out again, the next publication says so once its lookup succeeds.
   const removed = await page.request.post(`${api}/collections/sticker`, {
     data: { collectionId, stickerId: sticker.id, mode: 'exclude' },
   })
   expect(removed.ok()).toBe(true)
-  await keywordProposal(page, sticker.id, 'shared again')
-  await page.route('**/api/scope', (route) => route.fulfill(unavailable))
+  await prepareRetry('shared again')
   await page.goto(`/#/library?sticker=${sticker.id}&analysis=review`)
   await page.reload()
   await review.getByRole('button', { name: 'Publish proposal' }).click()
