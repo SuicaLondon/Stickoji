@@ -4,7 +4,12 @@ import { createTelegramLogin } from './telegram/login.js'
 import { telegramOwnerIds } from './telegram/owners.js'
 import type { AccessOptions } from '../services/access.js'
 
-function loginOptions(env: NodeJS.ProcessEnv, origin: string, clientId?: string) {
+function loginOptions(
+  env: NodeJS.ProcessEnv,
+  origin: string,
+  clientId?: string,
+  cookieScope = 'dashboard-login',
+) {
   const clientSecret = env.TELEGRAM_LOGIN_SECRET?.trim()
   const ownerIds = telegramOwnerIds(env)
   if (!clientSecret || !clientId || !/^[1-9]\d*$/.test(clientId) || !ownerIds.size) {
@@ -15,7 +20,7 @@ function loginOptions(env: NodeJS.ProcessEnv, origin: string, clientId?: string)
   return {
     ownerIds,
     origin,
-    cookieKey: createHmac('sha256', clientSecret).update('dashboard-login').digest('hex'),
+    cookieKey: createHmac('sha256', clientSecret).update(cookieScope).digest('hex'),
     login: createTelegramLogin({
       clientId,
       clientSecret,
@@ -36,25 +41,28 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
   }
 }
 
-// Preview sign-in only needs the public client ID and a dedicated login secret.
-export function previewAccess(env: NodeJS.ProcessEnv): AccessOptions {
+// Both hosted environments use owner sign-in without a bot token.
+export function hostedDashboardAccess(env: NodeJS.ProcessEnv): AccessOptions {
+  if (env.VERCEL_ENV !== 'preview' && env.VERCEL_ENV !== 'production')
+    throw new Error('Expected a Vercel preview or production deployment.')
   const origin = env.DASHBOARD_ORIGIN?.trim()
   const url = URL.parse(origin ?? '')
-  if (env.VERCEL_ENV !== 'preview' || !url || url.protocol !== 'https:' || url.origin !== origin)
-    throw new Error('Set a fixed HTTPS origin for the preview deployment.')
+  if (!url || url.protocol !== 'https:' || url.origin !== origin)
+    throw new Error('Set a fixed HTTPS origin for the hosted dashboard.')
   if (!env.TELEGRAM_OWNER_IDS?.trim())
-    throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the preview deployment.')
+    throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the hosted dashboard.')
   if (
     env.OPENAI_API_KEY ||
     env.OPENAI_KEY_ENCRYPTION_KEY ||
     env.TELEGRAM_BOT_TOKEN ||
     env.DATABASE_URL_UNPOOLED
   )
-    throw new Error('Remove private worker and migration credentials from the preview.')
+    throw new Error('Remove private worker and migration credentials from the hosted dashboard.')
+  const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
   return {
-    ...loginOptions(env, url.origin, env.TELEGRAM_CLIENT_ID?.trim()),
+    ...loginOptions(env, url.origin, env.TELEGRAM_CLIENT_ID?.trim(), cookieScope),
     async botUsername() {
-      throw new Error('Bot administration is disabled in preview.')
+      throw new Error('Bot administration is disabled on the hosted dashboard.')
     },
   }
 }

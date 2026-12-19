@@ -55,7 +55,8 @@ test('owner invitations are shown once and a protected 401 clears owner views', 
   await page.getByRole('button', { name: 'Invite admin' }).click()
   await expect(page.getByRole('dialog').getByLabel('Invitation link')).toHaveValue(link)
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Escape hides the native dialog before its close event unmounts the invitation.
+  await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Cancel invitation' })).toBeVisible()
   expect(creates).toBe(1)
   expect(await page.content()).not.toContain(link)

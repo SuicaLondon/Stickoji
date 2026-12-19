@@ -1,4 +1,4 @@
-import { previewAccess } from './platform/dashboard-access.js'
+import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { createRuntimePool } from './platform/db.js'
 import type { Pool } from 'pg'
 import { createRuntime } from './bootstrap.js'
@@ -7,13 +7,13 @@ import { AssetUnavailable } from './contracts/asset-storage.js'
 import type { AccessOptions } from './services/access.js'
 
 async function unavailable(): Promise<never> {
-  throw new Error('Inference is disabled in preview.')
+  throw new Error('Inference is disabled on the hosted dashboard.')
 }
 
-export function createPreview(db: Pool, access: AccessOptions) {
+export function createReadOnlyDashboard(db: Pool, access: AccessOptions) {
   const assets = createAssets({
     async read() {
-      throw new AssetUnavailable('Private media is unavailable in preview.')
+      throw new AssetUnavailable('Private media is unavailable on the hosted dashboard.')
     },
   })
   const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
@@ -27,18 +27,18 @@ export function createPreview(db: Pool, access: AccessOptions) {
   }
 }
 
-let handle: ReturnType<typeof createPreview> | undefined
+let handle: ReturnType<typeof createReadOnlyDashboard> | undefined
 
 // Reuse the pool across warm requests. Do not start the local listener, worker or bot.
 export default {
   fetch(request: Request) {
     if (!handle) {
       try {
-        const access = previewAccess(process.env)
-        handle = createPreview(createRuntimePool(process.env), access)
+        const access = hostedDashboardAccess(process.env)
+        handle = createReadOnlyDashboard(createRuntimePool(process.env), access)
       } catch {
         return Response.json(
-          { error: 'Preview configuration is incomplete.' },
+          { error: 'Dashboard configuration is incomplete.' },
           { status: 503, headers: { 'Cache-Control': 'no-store' } },
         )
       }

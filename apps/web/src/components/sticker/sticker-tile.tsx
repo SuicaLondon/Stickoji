@@ -1,3 +1,4 @@
+import { readOnlyPreview } from '../../api/client'
 import { useHoverFocus } from '../../hooks/app/use-hover-focus'
 import type { Artwork } from '../../types/api'
 import { catalogCode } from '../../utils/sticker/catalog-code'
@@ -19,6 +20,7 @@ type Props = {
 // beneath it. Hover lifts it; selection lifts it higher and rings the slot in cover red.
 export function StickerTile({ art, id, status, lettering, label, selected, onSelect }: Props) {
   const { active, bind } = useHoverFocus()
+  const showText = readOnlyPreview && lettering
   return (
     <button
       type="button"
@@ -30,9 +32,16 @@ export function StickerTile({ art, id, status, lettering, label, selected, onSel
       {...bind}
     >
       <span className="relative flex min-h-0 flex-1 items-center justify-center rounded-control slot p-3">
-        <span className="flex size-full sticker-float items-center justify-center">
-          <StickerArt art={art} animate={active} label="" />
-        </span>
+        {showText && (
+          <span className="line-clamp-3 text-center text-small font-semibold wrap-anywhere">
+            {lettering}
+          </span>
+        )}
+        {!showText && (
+          <span className="flex size-full sticker-float items-center justify-center">
+            <StickerArt art={art} animate={active} label="" />
+          </span>
+        )}
       </span>
       <span className="flex h-7 items-center gap-1.5 px-1.5">
         <span className="font-mono text-data text-muted">{catalogCode(art.digest)}</span>
@@ -41,7 +50,7 @@ export function StickerTile({ art, id, status, lettering, label, selected, onSel
         )}
         {status && <StatusMark status={status} iconOnly className="ml-auto" />}
       </span>
-      {lettering && (
+      {lettering && !readOnlyPreview && (
         <span className="pointer-events-none absolute inset-x-2.5 top-2.5 truncate rounded-full bg-ink/85 px-2.5 py-0.5 text-small font-semibold text-paper opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
           {lettering}
         </span>

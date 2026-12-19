@@ -10,9 +10,9 @@ export const en = {
   app: {
     name: 'Sticko',
     preview:
-      'Read-only preview. Use lettering or description search. Imports, private media, changes and AI requests are disabled.',
+      'Read-only dashboard. Search by lettering or description. Imports, private media, edits and AI requests are disabled.',
     language: 'Interface language',
-    previewDown: 'The preview API is unavailable. Check the deployment settings and retry.',
+    previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',
     mainNav: 'Main',

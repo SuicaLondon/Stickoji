@@ -1,0 +1,75 @@
+name: Production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sticko-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref_protected && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      HUSKY: '0'
+      VERCEL_TELEMETRY_DISABLED: '1'
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Require a merged pull request into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for delay in 0 3 10 20; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -e --arg sha "$GITHUB_SHA" 'any(.[]; .base.ref == "main" and .merged_at and .merge_commit_sha == $sha)' >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::No merged pull request found for this commit."
+          exit 1
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the read-only dashboard without deployment credentials
+        run: |
+          npm install --global pnpm@10.14.0 vercel@69.5.1
+          test -n "$VERCEL_ORG_ID" && test -n "$VERCEL_PROJECT_ID"
+          mkdir -p .vercel
+          jq -n '{projectId: env.VERCEL_PROJECT_ID, orgId: env.VERCEL_ORG_ID, projectName: "sticko",
+            settings: {nodeVersion: "22.x", framework: null, createdAt: 1780000000000}}' > .vercel/project.json
+          vercel build --prod --standalone
+          test -f .vercel/output/functions/api/index.func/.vc-config.json
+          test -f .vercel/output/static/index.html
+          jq -e '.target == "production"' .vercel/output/builds.json >/dev/null
+      - name: Check that this commit is still current
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check runtime settings and deploy to production
+        if: steps.tip.outputs.current == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          vercel api "/v10/projects/$VERCEL_PROJECT_ID/env" -q teamId="$VERCEL_ORG_ID" --raw |
+            jq -e '[.envs[] | select(.target | index("production")) | .key] as $keys |
+              (["DATABASE_URL", "DASHBOARD_ORIGIN", "TELEGRAM_CLIENT_ID", "TELEGRAM_OWNER_IDS", "TELEGRAM_LOGIN_SECRET"] - $keys == []) and
+              (["TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "OPENAI_KEY_ENCRYPTION_KEY", "DATABASE_URL_UNPOOLED"] | all(. as $key | $keys | index($key) == null))' >/dev/null
+          vercel deploy --prod --prebuilt --yes
