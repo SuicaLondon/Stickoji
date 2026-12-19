@@ -275,6 +275,73 @@ it('searches all keyword locales on the active revision while preserving rank an
   }
 }, 15000)
 
+it('keeps costume and action queries within sender subscriptions across locales', async () => {
+  const { db, dispose } = await fixture()
+  try {
+    const { store, scope, files, publish, search } = await keywordFixture(db)
+    const [shared] = await store.insert(collections).values({ name: 'Outdoors' }).returning()
+    await store.insert(collectionSubscriptions).values([
+      { collection_id: shared.id, telegram_user_id: 1n },
+      { collection_id: shared.id, telegram_user_id: 2n },
+    ])
+    await store.insert(overrides).values({
+      collection_id: shared.id,
+      sticker_id: files.partial.id,
+      mode: 'include',
+    })
+
+    const [moro] = await store
+      .insert(characters)
+      .values({ name: 'Moro', aliases: ['\u6cab\u6d1b', '\u30e2\u30ed'] })
+      .returning()
+    const [dragon] = await store
+      .insert(characterVariants)
+      .values({
+        characterId: moro.id,
+        name: 'Dragon',
+        aliases: ['\u9f8d\u88dd', '\u9f99\u88c5', '\u30c9\u30e9\u30b4\u30f3'],
+        visualFeatures: 'Green wings',
+        costume: true,
+      })
+      .returning()
+    const wearer = { characterId: moro.id, inferred: true }
+    await store.insert(stickerCharacters).values([
+      { ...wearer, stickerId: files.translated.id, inferredVariantId: dragon.id },
+      { ...wearer, stickerId: files.partial.id },
+      { ...wearer, stickerId: files.legacy.id, inferredVariantId: dragon.id },
+    ])
+    const keywords = {
+      en: ['flying a kite'],
+      'zh-TW': ['\u653e\u98a8\u7b8f'],
+      'zh-CN': ['\u653e\u98ce\u7b5d'],
+      ja: ['\u51e7\u63da\u3052'],
+    }
+    await publish(files.translated.id, { keywords })
+    await publish(files.partial.id, { keywords })
+    await publish(files.legacy.id, { description: 'Reading a map' })
+
+    const both = [scope.id, shared.id]
+    for (const query of [
+      'Moro Dragon flying a kite',
+      '\u6cab\u6d1b\u9f8d\u88dd\u653e\u98a8\u7b8f',
+      '\u6cab\u6d1b\u9f99\u88c5\u653e\u98ce\u7b5d',
+      '\u30e2\u30ed\u30c9\u30e9\u30b4\u30f3\u51e7\u63da\u3052',
+    ]) {
+      expect(await search(1, both, query, 0, 8)).toEqual([
+        { id: files.translated.id, fileId: 'translated' },
+      ])
+      expect(await search(2, both, query, 0, 8)).toEqual([])
+    }
+    expect(await search(2, both, 'Moro flying a kite', 0, 8)).toEqual([
+      { id: files.partial.id, fileId: 'partial' },
+    ])
+    expect(await search(1, both, 'Moro flying a kite', 0, 8)).toHaveLength(2)
+    expect(await search(1, both, 'Moro Dragon \u{1f6f6}', 0, 8)).toEqual([])
+  } finally {
+    await dispose()
+  }
+}, 15000)
+
 it('appends whole-phrase synonyms without changing scope, rank or page boundaries', async () => {
   const { db, dispose } = await fixture()
   try {
