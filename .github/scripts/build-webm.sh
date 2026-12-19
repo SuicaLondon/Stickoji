@@ -27,4 +27,7 @@ if readelf -d ffmpeg | grep -q NEEDED; then
   echo "::error::The WebM decoder must be statically linked."
   exit 1
 fi
+# Record the actual build configuration and license in the build log.
+./ffmpeg -version
+./ffmpeg -hide_banner -L
 install -Dm755 ffmpeg "$target"

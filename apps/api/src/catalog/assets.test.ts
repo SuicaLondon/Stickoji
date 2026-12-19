@@ -131,6 +131,60 @@ it('isolates TGS decoding, samples from its in-point and bounds output dimension
   await expect(portable.frames(long.digest)).rejects.toThrow('Unexpected animation length')
 })
 
+it('moves a layered TGS precomposition across four samples on a transparent canvas', async () => {
+  const ks = {
+    o: { a: 0, k: 100 },
+    r: { a: 0, k: 0 },
+    p: { a: 0, k: [0, 0, 0] },
+    a: { a: 0, k: [0, 0, 0] },
+    s: { a: 0, k: [100, 100, 100] },
+  }
+  const layer = { ip: 0, op: 13, st: 0, sr: 1, ks }
+  const shapes = [
+    { ty: 'el', p: { a: 0, k: [16, 16] }, s: { a: 0, k: [20, 20] }, d: 1 },
+    { ty: 'fl', c: { a: 0, k: [1, 1, 0, 1] }, o: { a: 0, k: 100 }, r: 1 },
+  ]
+  const p = {
+    a: 1,
+    k: [
+      { t: 3, s: [0, 16, 0], e: [96, 16, 0], o: { x: 0.33, y: 0.33 }, i: { x: 0.67, y: 0.67 } },
+      { t: 12, s: [96, 16, 0] },
+    ],
+  }
+  const animation = {
+    v: '5.7.4',
+    fr: 30,
+    ip: 3,
+    op: 13,
+    w: 128,
+    h: 64,
+    layers: [{ ...layer, ty: 0, ind: 1, refId: 'badge', w: 32, h: 32, ks: { ...ks, p } }],
+    assets: [
+      {
+        id: 'badge',
+        layers: [
+          { ...layer, ty: 4, ind: 1, shapes },
+          { ...layer, ty: 1, ind: 2, sw: 32, sh: 32, sc: '#00aaff' },
+        ],
+      },
+    ],
+  }
+  const bytes = gzipSync(JSON.stringify(animation))
+  const hosted = createStickerAssets(directory, hostedFrames)
+  const { digest } = await hosted.stage(bytes)
+  const frames = await hosted.frames(digest)
+  expect(frames).toHaveLength(4)
+  for (const [index, frame] of frames.entries()) {
+    const pixels = await sharp(frame).raw().toBuffer()
+    // Check the same interior colors as the local renderer, away from antialiased edges.
+    const pixel = (x: number) => pixels.readUInt32BE((32 * 128 + x) * 4)
+    for (let slot = 0; slot < 4; slot++) {
+      expect(pixel(slot * 32 + 1)).toBe(slot === index ? 0x00aaffff : 0)
+      expect(pixel(slot * 32 + 16)).toBe(slot === index ? 0xffff00ff : 0)
+    }
+  }
+})
+
 it('rejects fully transparent TGS samples before hosted inference', async () => {
   const hosted = createStickerAssets(directory, hostedFrames)
   const empty = { layers: [], fr: 30, ip: 0, op: 6, w: 32, h: 32 }

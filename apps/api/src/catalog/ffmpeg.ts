@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { maxFrames } from './media.js'
 
+const decodeSeconds = 15
+
 // Decode only local files in a per-call directory. Reject clips over the frame limit.
 export async function ffmpegFrames(
   bytes: Buffer,
@@ -23,15 +25,29 @@ export async function ffmpegFrames(
       decoder = ['-f', 'apng', '-ignore_loop', '1']
       scale = "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease"
     }
+    // The bundled Linux decoder is static. Limit its total address space to 512 MiB
+    // in addition to FFmpeg's per-allocation limit. All paths stay separate arguments.
+    let program = executable
+    const prefix: string[] = []
+    if (process.platform === 'linux' && executable !== 'ffmpeg') {
+      program = '/bin/sh'
+      prefix.push('-c', 'ulimit -v 524288 && exec "$@"', 'sticko-decoder', executable)
+    }
     await promisify(execFile)(
-      executable,
+      program,
       [
+        ...prefix,
         '-nostdin',
         '-loglevel',
         'error',
         '-xerror',
         '-protocol_whitelist',
         'file',
+        '-timelimit',
+        String(decodeSeconds),
+        // FFmpeg probes all streams before selecting the first video track.
+        '-max_streams',
+        '4',
         '-max_alloc',
         String(32 * 1024 * 1024),
         '-max_pixels',
@@ -59,7 +75,7 @@ export async function ffmpegFrames(
       ],
       {
         env: { PATH: process.env.PATH },
-        timeout: 15000,
+        timeout: decodeSeconds * 1000,
         killSignal: 'SIGKILL',
         maxBuffer: 64 * 1024,
       },
