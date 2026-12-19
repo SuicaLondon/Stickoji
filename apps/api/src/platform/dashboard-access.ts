@@ -87,9 +87,9 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
     throw new Error('Set a fixed HTTPS origin for the hosted dashboard.')
   if (!env.TELEGRAM_OWNER_IDS?.trim())
     throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the hosted dashboard.')
-  if (env.VERCEL_ENV === 'preview' && (env.TELEGRAM_OPENAI_API_KEY || env.CRON_SECRET))
+  if (env.VERCEL_ENV === 'preview' && (env.OPENAI_API_KEY || env.CRON_SECRET))
     throw new Error('Remove bot and scheduler credentials from previews.')
-  if (env.OPENAI_API_KEY || env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
+  if (env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
     throw new Error('Remove private worker and migration credentials from the hosted dashboard.')
   const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()

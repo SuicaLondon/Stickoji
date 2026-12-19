@@ -124,9 +124,9 @@ Keep the local analysis worker for manual analysis and publication.
 1. Apply the [webhook migration](apps/api/migrations/0016_telegram_webhook.sql)
    with `pnpm db:migrate`, then run `pnpm db:check` against the intended database.
 2. Set the production origin, pooled database URL, Telegram client ID, login
-   secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OPENAI_API_KEY`
-   and a random `CRON_SECRET` as sensitive, production-only variables. The bot
-   uses the dedicated OpenAI setting for private AI search. Databases that have
+   secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`
+   and a random `CRON_SECRET` as sensitive, production-only variables. On Vercel,
+   only private AI search can use the OpenAI key. Databases that have
    used managed keys need a separate key migration before enabling the webhook.
 3. Deploy the [production build](.github/workflows/production.yml). Keep the local
    poller running until the deployment is ready. Stop it before enabling delivery.

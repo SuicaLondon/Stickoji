@@ -31,7 +31,8 @@ export function checkEmbeddingInput(text: string) {
 export function openAIClient() {
   const current = keys.getStore()
   let apiKey = current?.apiKey
-  if (!current) apiKey = process.env.OPENAI_API_KEY?.trim()
+  // Standalone local tools can use the environment. Hosted calls require a budget reservation.
+  if (!current && !process.env.VERCEL_ENV) apiKey = process.env.OPENAI_API_KEY?.trim()
   if (!apiKey) throw sanitized('unavailable', 401)
   return createOpenAI({
     apiKey,

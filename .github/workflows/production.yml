@@ -76,8 +76,8 @@ jobs:
           vercel api "/v10/projects/$VERCEL_PROJECT_ID/env" -q teamId="$VERCEL_ORG_ID" --raw |
             jq -e '[.envs[] | select(.target | index("production")) | .key] as $keys |
               (["DATABASE_URL", "DASHBOARD_ORIGIN", "TELEGRAM_CLIENT_ID", "TELEGRAM_OWNER_IDS", "TELEGRAM_LOGIN_SECRET"] - $keys == []) and
-              (.envs as $envs | ["TELEGRAM_BOT_TOKEN", "TELEGRAM_OPENAI_API_KEY", "CRON_SECRET"] |
+              (.envs as $envs | ["TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "CRON_SECRET"] |
                 all(. as $key | [$envs[] | select(.key == $key)] |
                   length == 1 and .[0].type == "sensitive" and .[0].target == ["production"])) and
-              (["OPENAI_API_KEY", "OPENAI_KEY_ENCRYPTION_KEY", "DATABASE_URL_UNPOOLED"] | all(. as $key | $keys | index($key) == null))' >/dev/null
+              (["OPENAI_KEY_ENCRYPTION_KEY", "DATABASE_URL_UNPOOLED"] | all(. as $key | $keys | index($key) == null))' >/dev/null
           vercel deploy --prod --prebuilt --yes

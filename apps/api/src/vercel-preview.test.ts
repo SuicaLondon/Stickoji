@@ -34,6 +34,8 @@ const production = {
   ...preview,
   VERCEL_ENV: 'production',
   DASHBOARD_ORIGIN: 'https://sticko.example.test',
+  OPENAI_API_KEY: 'synthetic-bot-key',
+  CRON_SECRET: 'synthetic-scheduler-secret',
 }
 
 let db: Pool
@@ -281,6 +283,12 @@ it('keeps owner sessions bound to one environment and login origin', async () =>
   }
 })
 
+it('rejects production credentials in PR previews', () => {
+  for (const key of ['OPENAI_API_KEY', 'CRON_SECRET', 'TELEGRAM_BOT_TOKEN']) {
+    expect(() => hostedDashboardAccess({ ...preview, [key]: '1234:synthetic' })).toThrow()
+  }
+})
+
 describe.each([preview, production])('$VERCEL_ENV', (env) => {
   const origin = env.DASHBOARD_ORIGIN
 
@@ -296,7 +304,6 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       { TELEGRAM_OWNER_IDS: 'invalid' },
       { TELEGRAM_OWNER_IDS: undefined, TELEGRAM_ADMIN_ID: '1234' },
       { TELEGRAM_BOT_TOKEN: 'not-allowed' },
-      { OPENAI_API_KEY: 'not-allowed' },
       { OPENAI_KEY_ENCRYPTION_KEY: 'not-allowed' },
       { DATABASE_URL_UNPOOLED: 'not-allowed' },
     ])

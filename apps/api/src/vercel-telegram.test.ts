@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { orm } from './platform/db.js'
+import { openAIRequest } from './platform/openai/client.js'
 import { provider } from './platform/provider.js'
 import {
   auditLog,
@@ -31,7 +32,7 @@ const env = {
   TELEGRAM_OWNER_IDS: '123',
   TELEGRAM_CLIENT_ID: '1234',
   DASHBOARD_ORIGIN: origin,
-  TELEGRAM_OPENAI_API_KEY: 'synthetic',
+  OPENAI_API_KEY: 'synthetic',
   CRON_SECRET: 'synthetic-scheduler-secret',
 }
 const secret = webhookSecret(token)
@@ -92,6 +93,7 @@ it.runIf(process.env.DOCKER_TEST === '1')(
     const probe = () => request({ update_id: 0 })
     const receive = createHostedBot(db, env)
     expect((await receive(probe())).status).toBe(204)
+    expect((await createHostedBot(db, { ...env, OPENAI_API_KEY: ' ' })(probe())).status).toBe(503)
     expect((await createHostedBot(db, { ...env, CRON_SECRET: '' })(probe())).status).toBe(503)
     // Keep the relation in this test schema so the search path cannot fall back to public.
     await db.query('ALTER TABLE telegram_bot_state RENAME COLUMN expires_at TO unavailable')
@@ -177,16 +179,18 @@ it('handles subscriptions, import, keyword, inline and AI retries across cold st
     throw new Error('Unexpected network request.')
   }
   vi.stubGlobal('fetch', fetcher)
-  const decide = vi.spyOn(provider, 'decide').mockResolvedValue({
-    value: {
-      calls: [],
-      ids: [],
-      clarification: 'Which color?',
-      constraints: { subject: 'garden', motion: 'any' },
-    },
-    inputTokens: 30,
-    outputTokens: 5,
-  })
+  const decide = vi.spyOn(provider, 'decide').mockImplementation(() =>
+    openAIRequest(async () => ({
+      value: {
+        calls: [],
+        ids: [],
+        clarification: 'Which color?',
+        constraints: { subject: 'garden', motion: 'any' },
+      },
+      inputTokens: 30,
+      outputTokens: 5,
+    })),
+  )
   async function deliver(update: object) {
     const response = await createHostedBot(db, env)(request(update))
     expect(response.status).toBe(204)
@@ -224,6 +228,7 @@ it('handles subscriptions, import, keyword, inline and AI retries across cold st
   await deliver(ask)
   await deliver(ask)
   expect(decide).toHaveBeenCalledTimes(1)
+  expect(await store.select().from(usageEvents)).toMatchObject([{ key_id: 'environment' }])
   expect(messages.at(-1)).toContain('Which color?')
   await deliver({
     update_id: 16,

@@ -35,8 +35,7 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
     !ownerIds.size ||
     !env.TELEGRAM_OWNER_IDS?.trim() ||
     env.DATABASE_URL_UNPOOLED ||
-    env.OPENAI_KEY_ENCRYPTION_KEY ||
-    env.OPENAI_API_KEY
+    env.OPENAI_KEY_ENCRYPTION_KEY
   )
     throw new Error('Invalid hosted bot configuration.')
 
@@ -67,7 +66,7 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
     if (id === 0 && !inline && !message && !callback) {
       // The operator probes the deployed runtime before asking Telegram to switch.
       await checkDatabase(orm(db))
-      if (!env.CRON_SECRET?.trim() || !env.TELEGRAM_OPENAI_API_KEY?.trim()) return reply(503)
+      if (!env.CRON_SECRET?.trim() || !env.OPENAI_API_KEY?.trim()) return reply(503)
       if (await createOpenAIKeyRepository(db).candidates()) return reply(409)
       return reply(204)
     }
@@ -100,7 +99,7 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
         ownerIds,
         signal,
         state,
-        env: { OPENAI_API_KEY: env.TELEGRAM_OPENAI_API_KEY },
+        env: { OPENAI_API_KEY: env.OPENAI_API_KEY },
       })
       if (inline)
         await handlers.inline.receiveWebhook(inline, () => deliveries.isCurrent(id, sender))
