@@ -11,13 +11,13 @@ const env = {
   VERCEL_PROJECT_ID: 'prj_test',
   VERCEL_TOKEN: 'fixture',
 }
-const host = 'sticko-123-pr-14.vercel.app'
+const host = 'stickoji-123-pr-14.vercel.app'
 
 function preview(uid, overrides = {}) {
   return {
     uid,
     projectId: env.VERCEL_PROJECT_ID,
-    meta: { stickoPreview: '123-pr-14' },
+    meta: { stickojiPreview: '123-pr-14' },
     target: null,
     readyState: 'READY',
     ...overrides,
@@ -44,7 +44,7 @@ function fixture(deployments, alias) {
     const { searchParams, pathname } = new URL(path, 'https://example.test')
     assert.equal(pathname, '/v7/deployments')
     assert.equal(searchParams.get('projectId'), env.VERCEL_PROJECT_ID)
-    assert.equal(searchParams.get('meta-stickoPreview'), '123-pr-14')
+    assert.equal(searchParams.get('meta-stickojiPreview'), '123-pr-14')
     if (searchParams.has('until')) {
       assert.equal(searchParams.get('until'), '50')
       return { deployments: deployments.slice(1), pagination: { next: null } }
@@ -54,7 +54,7 @@ function fixture(deployments, alias) {
   function deploy(origin, marker, run) {
     assert.equal(origin, 'https://' + host)
     assert.equal(marker, '123-pr-14')
-    deployments.push(preview('dpl_' + run, { meta: { stickoPreview: marker, stickoRun: run } }))
+    deployments.push(preview('dpl_' + run, { meta: { stickojiPreview: marker, stickojiRun: run } }))
   }
   return { api, deploy, writes }
 }
@@ -82,8 +82,8 @@ test('cleanup skips unrelated, production, promoted and custom deployments acros
     preview('dpl_main', { target: 'production' }),
     preview('dpl_live', { readySubstate: 'PROMOTED' }),
     preview('dpl_custom', { customEnvironment: { id: 'env_staging' } }),
-    preview('dpl_pr140', { meta: { stickoPreview: '123-pr-140' } }),
-    preview('dpl_external', { meta: { stickoPreview: '999-pr-14' } }),
+    preview('dpl_pr140', { meta: { stickojiPreview: '123-pr-140' } }),
+    preview('dpl_external', { meta: { stickojiPreview: '999-pr-14' } }),
     preview('dpl_untagged', { meta: {} }),
     preview('dpl_failed', { readyState: 'ERROR', target: 'preview' }),
   ])

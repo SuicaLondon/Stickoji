@@ -34,9 +34,9 @@ function publish(origin, marker, run) {
       '--env',
       'DASHBOARD_ORIGIN=' + origin,
       '--meta',
-      'stickoPreview=' + marker,
+      'stickojiPreview=' + marker,
       '--meta',
-      'stickoRun=' + run,
+      'stickojiRun=' + run,
     ],
     { cwd: 'bundle', stdio: 'inherit' },
   )
@@ -48,17 +48,17 @@ export async function reconcile(action, env, api = vercelApi(env), deploy = publ
   if (!projectId || !env.VERCEL_ORG_ID || !env.VERCEL_TOKEN)
     throw new Error('Configure the three Vercel secrets in the preview environment.')
   const marker = repo + '-pr-' + pr
-  const host = 'sticko-' + marker + '.vercel.app'
+  const host = 'stickoji-' + marker + '.vercel.app'
   const origin = 'https://' + host
 
   async function list() {
-    const query = new URLSearchParams({ projectId, 'meta-stickoPreview': marker, limit: '100' })
+    const query = new URLSearchParams({ projectId, 'meta-stickojiPreview': marker, limit: '100' })
     const matches = new Map()
     for (;;) {
       const page = await api('/v7/deployments?' + query)
       for (const item of page.deployments) {
         // Do not rely on the server honoring the metadata filter.
-        if (item.projectId !== projectId || item.meta?.stickoPreview !== marker) continue
+        if (item.projectId !== projectId || item.meta?.stickojiPreview !== marker) continue
         if (item.target !== null && item.target !== 'preview') continue
         if (item.customEnvironment || item.readySubstate === 'PROMOTED') continue
         if (!/^dpl_[\w-]+$/.test(item.uid)) throw new Error('Invalid deployment ID.')
@@ -89,7 +89,7 @@ export async function reconcile(action, env, api = vercelApi(env), deploy = publ
   for (const wait of [0, 1000, 3000, 6000]) {
     if (wait) await delay(wait)
     const current = [...(await list()).values()].find(
-      (item) => item.meta.stickoRun === run && item.readyState === 'READY',
+      (item) => item.meta.stickojiRun === run && item.readyState === 'READY',
     )
     if (!current) continue
     await api('/v2/deployments/' + current.uid + '/aliases', 'POST', { alias: host })

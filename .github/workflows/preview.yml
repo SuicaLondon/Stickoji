@@ -1,4 +1,4 @@
-name: Verify Sticko
+name: Verify Stickoji
 
 on:
   pull_request:
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      POSTGRES_USER: sticko
+      POSTGRES_USER: stickoji
       POSTGRES_PASSWORD: disposable-ci-only
     steps:
       - uses: actions/checkout@v6
@@ -49,7 +49,7 @@ jobs:
         run: |
           npm install --global vercel@69.5.1
           mkdir -p .vercel
-          echo '{"projectId":"prj_localtest","orgId":"team_localtest","projectName":"sticko","settings":{"nodeVersion":"22.x","framework":null,"createdAt":1780000000000}}' > .vercel/project.json
+          echo '{"projectId":"prj_localtest","orgId":"team_localtest","projectName":"stickoji","settings":{"nodeVersion":"22.x","framework":null,"createdAt":1780000000000}}' > .vercel/project.json
           vercel build --standalone
           node .github/scripts/verify-media.mjs
           test -f .vercel/output/functions/api/index.func/.vc-config.json
