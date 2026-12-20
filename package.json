@@ -1,5 +1,5 @@
 {
-  "name": "sticko",
+  "name": "stickoji",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,8 +20,8 @@
     "test:live": "node --env-file-if-exists=.env --import tsx apps/api/src/live.ts",
     "walkthrough": "node --env-file-if-exists=.env --import tsx apps/api/src/server.ts --walkthrough",
     "e2e:api": "node --env-file-if-exists=.env --import tsx apps/api/src/e2e-server.ts",
-    "web": "pnpm --filter @sticko/web dev",
-    "test:e2e": "pnpm --filter @sticko/web test:e2e",
+    "web": "pnpm --filter @stickoji/web dev",
+    "test:e2e": "pnpm --filter @stickoji/web test:e2e",
     "format": "node --import tsx node_modules/prettier/bin/prettier.cjs",
     "lint:staged": "node --import tsx node_modules/lint-staged/bin/lint-staged.js"
   },

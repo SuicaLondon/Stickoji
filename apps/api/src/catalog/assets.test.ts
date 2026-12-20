@@ -13,7 +13,7 @@ let directory: string
 let assets: ReturnType<typeof createAssets>
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'sticko-media-'))
+  directory = await mkdtemp(join(tmpdir(), 'stickoji-media-'))
   assets = createAssets(directory)
 })
 

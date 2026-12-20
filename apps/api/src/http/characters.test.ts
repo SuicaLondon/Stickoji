@@ -25,7 +25,7 @@ let fixture: Awaited<ReturnType<typeof setup>>
 let directory: string
 beforeEach(async () => {
   fixture = await setup()
-  directory = await mkdtemp(join(tmpdir(), 'sticko-characters-'))
+  directory = await mkdtemp(join(tmpdir(), 'stickoji-characters-'))
 }, 20000)
 afterEach(async () => {
   await fixture.dispose()

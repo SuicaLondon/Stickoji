@@ -8,6 +8,8 @@ import { expect, test } from './test'
 // Runs first, against the fresh database.
 test('starts with an empty library and explains the next step', async ({ page }) => {
   await page.goto('/')
+  await expect(page).toHaveTitle('Stickoji')
+  await expect(page.getByRole('link', { name: 'Stickoji', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await expect(page.getByText('The library is empty')).toBeVisible()
   await page.getByRole('main').getByRole('button', { name: 'Import stickers' }).last().click()
@@ -47,6 +49,16 @@ test.describe('interface language', () => {
   })
 })
 
+test('keeps an existing language choice until it is changed', async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('sticko.locale', 'zh-TW'))
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-TW')
+  await page.getByLabel('介面語言').selectOption('en')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.getByLabel('Interface language')).toHaveValue('en')
+})
+
 test.describe('unsupported language', () => {
   test.use({ locale: 'fr-FR' })
   test('falls back to English and the switch persists', async ({ page }) => {
@@ -64,7 +76,7 @@ test.describe('unsupported language', () => {
 
 test('the API refuses foreign hosts and origins', async ({ request }) => {
   const foreignHost = await request.get('http://127.0.0.1:4311/health', {
-    headers: { Host: 'sticko.example.com' },
+    headers: { Host: 'stickoji.example.com' },
   })
   expect(foreignHost.status()).toBe(403)
   const foreignOrigin = await request.post('/api/collections', {
@@ -91,7 +103,7 @@ test('the API and dashboard listen on loopback only', async () => {
 })
 
 test('generated API types match the running contract', async () => {
-  const output = join(tmpdir(), `sticko-openapi-${Date.now()}.ts`)
+  const output = join(tmpdir(), `stickoji-openapi-${Date.now()}.ts`)
   const bin = join(import.meta.dirname, '..', 'node_modules', '.bin', 'openapi-typescript')
   execFileSync(bin, ['http://127.0.0.1:4311/openapi.json', '-o', output], { stdio: 'pipe' })
   const committed = join(import.meta.dirname, '..', 'src', 'types', 'openapi.ts')

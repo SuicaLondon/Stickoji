@@ -1,5 +1,5 @@
 export const managementEn = {
-  signIn: 'Sign in to Sticko',
+  signIn: 'Sign in to Stickoji',
   ownersOnly: 'Only owners can sign in to this dashboard.',
   adminSignIn:
     'Owners and invited admins can sign in. If you received an invitation, open it in Telegram and tap Start first.',
@@ -46,7 +46,7 @@ export const managementEn = {
   createFailed: 'Couldn’t get the link. Check pending invitations before trying again.',
 }
 export const managementZh = {
-  signIn: '登入 Sticko',
+  signIn: '登入 Stickoji',
   ownersOnly: '只有擁有者可以登入此後台。',
   adminSignIn:
     '擁有者與受邀管理員可以登入。若你收到邀請，請先在 Telegram 開啟邀請連結並按下「開始」。',

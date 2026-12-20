@@ -48,7 +48,7 @@ const preview = {
 const production = {
   ...preview,
   VERCEL_ENV: 'production',
-  DASHBOARD_ORIGIN: 'https://sticko.example.test',
+  DASHBOARD_ORIGIN: 'https://stickoji.example.test',
   OPENAI_API_KEY: 'synthetic-bot-key',
   CRON_SECRET: 'synthetic-scheduler-secret',
 }
@@ -235,7 +235,7 @@ it.each([false, true])(
     const revoke = () => post('/admins/revoke', owner, { userId: '7020' })
     await grant()
     const admin = await login('7020')
-    const name = 'e2e_garden_by_sticko_bot'
+    const name = 'e2e_garden_by_stickoji_bot'
     const staged = await post('/imports/telegram/preview', admin, {
       link: 'https://t.me/addstickers/' + name,
     })
@@ -287,7 +287,7 @@ it('scopes hosted samples to one owner and imports only after confirmation witho
   const other = await login('8765')
   const previewPath = '/imports/telegram/preview'
   const confirmPath = '/imports/telegram/confirm'
-  const input = { link: 'https://t.me/addstickers/e2e_garden_by_sticko_bot' }
+  const input = { link: 'https://t.me/addstickers/e2e_garden_by_stickoji_bot' }
   const store = orm(db)
   const sets = () => store.select().from(stickerSets).where(eq(stickerSets.name, 'Garden Friends'))
   expect((await post(previewPath, '', input)).status).toBe(401)
@@ -327,7 +327,7 @@ it('expires unconfirmed hosted previews and their sample media after 30 minutes'
     simulatedTelegram(),
   )
   const cookie = await login()
-  const input = { link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot' }
+  const input = { link: 'https://t.me/addstickers/e2e_cleared_by_stickoji_bot' }
   const path = '/imports/telegram/preview'
   const { samples, id } = await (await post(path, cookie, input)).json()
   const store = orm(db)
@@ -1012,7 +1012,7 @@ describe('hosted analysis', () => {
     const bot = simulatedTelegram()
     const { send, post, cookie, request } = await ownerDashboard(bot)
     const staged = await request('/imports/telegram/preview', {
-      link: 'https://t.me/addstickers/e2e_cleared_by_sticko_bot',
+      link: 'https://t.me/addstickers/e2e_cleared_by_stickoji_bot',
     })
     expect(staged.analysisEnabled).toBe(true)
     const receipt = await request('/imports/telegram/confirm', { id: staged.id })
@@ -1311,7 +1311,7 @@ describe('hosted analysis', () => {
   it('recovers a temporary download failure before analysis and preserves failed stages on retry', async () => {
     const bot = simulatedTelegram()
     const { send, request } = await ownerDashboard(bot)
-    const fileId = 'e2e_flaky_by_sticko_bot:1'
+    const fileId = 'e2e_flaky_by_stickoji_bot:1'
     const digest = createHash('sha256')
       .update(await bot.downloadSticker(fileId))
       .digest('hex')
@@ -1368,7 +1368,7 @@ describe('hosted analysis', () => {
 
   it('permits explicit retry after a send failure but holds uncertain provider charges', async () => {
     const bot = simulatedTelegram()
-    const fileId = 'e2e_flaky_by_sticko_bot:0'
+    const fileId = 'e2e_flaky_by_stickoji_bot:0'
     const digest = createHash('sha256')
       .update(await bot.downloadSticker(fileId))
       .digest('hex')

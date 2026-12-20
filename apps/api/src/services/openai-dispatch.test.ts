@@ -151,7 +151,7 @@ it('pauses a hosted job until an explicit retry and bills both stages to the new
   const { db } = fixture
   const store = orm(db)
   const client = simulatedTelegram()
-  const fileId = 'e2e_garden_by_sticko_bot:0'
+  const fileId = 'e2e_garden_by_stickoji_bot:0'
   const digest = createHash('sha256')
     .update(await client.downloadSticker(fileId))
     .digest('hex')

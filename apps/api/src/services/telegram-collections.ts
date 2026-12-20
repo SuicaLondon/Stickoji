@@ -36,7 +36,7 @@ const searchAllButton = { text: 'Search in chat', switch_inline_query: '' }
 const askButton = { text: 'Ask AI', callback_data: 'search:enable' }
 const invitationReplies = {
   granted:
-    'You are now a Sticko administrator. Send /import to add a sticker set or /manage to open the library.',
+    'You are now a Stickoji administrator. Send /import to add a sticker set or /manage to open the library.',
   already:
     'You already have administrator access. Send /import to add a sticker set or /manage to open the library.',
   unavailable: 'This invitation is no longer available. Ask an owner for a new link.',
@@ -249,7 +249,7 @@ export function createTelegramCollections(
     }
     if (userId === undefined) {
       if (name !== '/start') return false
-      await client.sendMessage(chatId, 'Welcome to Sticko!', signal)
+      await client.sendMessage(chatId, 'Welcome to Stickoji!', signal)
       return true
     }
 

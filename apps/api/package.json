@@ -1,5 +1,5 @@
 {
-  "name": "@sticko/api",
+  "name": "@stickoji/api",
   "private": true,
   "type": "module",
   "dependencies": {

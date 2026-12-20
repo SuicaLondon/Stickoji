@@ -173,7 +173,7 @@ it.each(['owner', 'admin'])('guides an %s when no collections exist', async (rol
   const update = { update_id: 1, message: { chat: privateChat, from: admin, text: '/import' } }
   const hosted = createTelegramBotImport(
     client,
-    { ...options, dashboardOrigin: 'https://sticko.example' },
+    { ...options, dashboardOrigin: 'https://stickoji.example' },
     signal,
   )
   await hosted(update)
@@ -181,7 +181,7 @@ it.each(['owner', 'admin'])('guides an %s when no collections exist', async (rol
     privateChat.id,
     'Create a collection in the dashboard, then send /import again.',
     signal,
-    [[{ text: 'Open Collections', url: 'https://sticko.example/#/collections' }]],
+    [[{ text: 'Open Collections', url: 'https://stickoji.example/#/collections' }]],
   )
 
   const local = createTelegramBotImport(client, options, signal)

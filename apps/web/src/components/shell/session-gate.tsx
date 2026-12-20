@@ -71,7 +71,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       if (event.persisted) recheck()
     }
     if ('BroadcastChannel' in window) {
-      tabs.current = new BroadcastChannel('sticko:session')
+      tabs.current = new BroadcastChannel('stickoji:session')
       tabs.current.onmessage = ({ data }) => {
         if (data === 'logout') expire()
         if (data === 'check') recheck()

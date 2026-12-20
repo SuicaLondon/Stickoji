@@ -4,8 +4,8 @@ import { createRuntimePool, database } from './db.js'
 
 const host = 'ep-test-abc-pooler.c-2.ap-southeast-1.aws.neon.tech'
 const directHost = host.replace('-pooler.', '.')
-const pooled = `postgresql://app:pw%40ss@${host}/sticko?sslmode=require&channel_binding=require`
-const direct = `postgres://schema:pw@${directHost}:5432/sticko?sslmode=verify-full`
+const pooled = `postgresql://app:pw%40ss@${host}/stickoji?sslmode=require&channel_binding=require`
+const direct = `postgres://schema:pw@${directHost}:5432/stickoji?sslmode=verify-full`
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -16,7 +16,7 @@ it('builds a lazy pool with verified TLS from only the pooled runtime URL', asyn
     expect(pool.options).toMatchObject({
       host,
       port: 5432,
-      database: 'sticko',
+      database: 'stickoji',
       user: 'app',
       ssl: { rejectUnauthorized: true },
       enableChannelBinding: true,
@@ -34,7 +34,7 @@ it('requires a direct URL on the same endpoint and database for migrations', () 
   const env = { DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct }
   expect(migrationConfig(env)).toMatchObject({
     host: directHost,
-    database: 'sticko',
+    database: 'stickoji',
     user: 'schema',
     ssl: { rejectUnauthorized: true },
     max: 1,
@@ -44,7 +44,7 @@ it('requires a direct URL on the same endpoint and database for migrations', () 
     undefined,
     pooled,
     direct.replace('ep-test', 'ep-other'),
-    direct.replace('/sticko', '/another'),
+    direct.replace('/stickoji', '/another'),
     direct.replace('verify-full', 'disable'),
   ]) {
     expect(() => migrationConfig({ ...env, DATABASE_URL_UNPOOLED: url })).toThrow(
@@ -62,8 +62,8 @@ it('rejects unsafe, redirected, malformed and direct URLs without disclosing cre
     pooled.replace(host, host + ':5433'),
     pooled.replace('pw%40ss', '%zz'),
     pooled.replace('pw%40ss', ''),
-    pooled.replace('/sticko', '/'),
-    pooled.replace('/sticko', '/a%2Fb'),
+    pooled.replace('/stickoji', '/'),
+    pooled.replace('/stickoji', '/a%2Fb'),
     pooled.replace('sslmode=require', 'sslmode=no-verify'),
     pooled + '&sslmode=disable',
     pooled + '&sslrootcert=/some/file',

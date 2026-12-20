@@ -74,6 +74,7 @@ test('the language picker lines up with phone actions and desktop menu items', a
   await expect(playback).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   const row = (await centerOf(picker)).y
+  expect((await centerOf(page.getByRole('link', { name: 'Stickoji', exact: true }))).y).toBe(row)
   expect((await centerOf(playback)).y).toBe(row)
   expect((await centerOf(logout)).y).toBe(row)
   await noHorizontalOverflow(page)

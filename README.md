@@ -1,6 +1,6 @@
-# Sticko
+# Stickoji
 
-Sticko is a Telegram bot that searches the sticker collections you follow.
+Stickoji is a Telegram bot that searches the sticker collections you follow.
 Describe the reaction you want, even if you can't remember the sticker pack
 or which emoji the artist picked.
 
@@ -26,7 +26,7 @@ In private chat, send a keyword or describe a reaction with `/ask`. Try
 `/ask too tired to keep working`, then reply to a result with `something funnier`
 to narrow the search. Use `/new` to clear the clues.
 
-Sticko searches captions, descriptions, tags and character names. It also checks
+Stickoji searches captions, descriptions, tags and character names. It also checks
 saved keywords in English, Japanese, Traditional Chinese and Simplified Chinese.
 That lets `sleepy` match a sticker with a Japanese caption. Some stickers have
 keywords in fewer languages.
@@ -35,10 +35,10 @@ keywords in fewer languages.
 
 Telegram sends your query and user ID to the bot, even when you search in a group.
 [Keyword searches](apps/api/src/repositories/telegram-search-store.ts) run in
-PostgreSQL without calling OpenAI. Sticko stores your subscriptions and never needs
+PostgreSQL without calling OpenAI. Stickoji stores your subscriptions and never needs
 access to your personal sticker library.
 
-When you use `/ask`, tap **Ask OpenAI** or refine an AI result, Sticko can send
+When you use `/ask`, tap **Ask OpenAI** or refine an AI result, Stickoji can send
 OpenAI your query and earlier clues. It can also share collection notes, character
 details and the captions, descriptions and tags of possible matches. Keyword search
 still works if AI is unavailable or you've used your daily allowance.
@@ -48,7 +48,7 @@ them sooner. A local bot keeps them in memory. The hosted bot encrypts them and
 pending import choices in PostgreSQL so the next request can continue a conversation.
 Expired entries stop working immediately. A daily task removes them from storage.
 
-To count AI requests, Sticko records your Telegram user ID, update ID and request
+To count AI requests, Stickoji records your Telegram user ID, update ID and request
 time. The hosted bot also tracks delivery IDs, timestamps and pseudonymous sender
 identifiers to handle retries. These records contain no search text. The AI allowance
 resets at midnight UTC. Daily cleanup removes records older than 24 hours. If a
@@ -69,7 +69,7 @@ survive reanalysis.
 
 Importing a set doesn't start analysis. Choose **Start analysis** on a sticker,
 set or collection to see how many stickers are ready and what they may cost.
-This skips stickers with an analysis or an open job. Once you confirm, Sticko sends
+This skips stickers with an analysis or an open job. Once you confirm, Stickoji sends
 the selected artwork and relevant notes to OpenAI. Follow progress in **Analysis queue**.
 
 When you reanalyze a sticker, the current version stays searchable while you
@@ -88,7 +88,7 @@ pgvector, then run these commands from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @sticko/api exec playwright install chromium
+pnpm --filter @stickoji/api exec playwright install chromium
 test -f .env || cp .env.example .env
 ```
 
@@ -231,7 +231,7 @@ The API generates [OpenAPI](http://127.0.0.1:4310/openapi.json) from its routes.
 Explore it in [Swagger UI](http://127.0.0.1:4310/docs) or, after signing in,
 [through the dashboard](http://127.0.0.1:5173/api/docs).
 
-After changing the API contract, run `pnpm --filter @sticko/web gen:api` against
+After changing the API contract, run `pnpm --filter @stickoji/web gen:api` against
 the default local API. The browser tests compare the [dashboard types](apps/web/src/types/openapi.ts)
 with a fresh copy generated from the test API.
 

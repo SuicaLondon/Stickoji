@@ -8,7 +8,7 @@ export const en = {
   keyPanel: keyPanelEn,
   auditPanel: auditPanelEn,
   app: {
-    name: 'Sticko',
+    name: 'Stickoji',
     preview:
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
     catalog:
@@ -317,10 +317,10 @@ export const en = {
       'Online analysis requires Telegram stickers in static WebP, WebM or TGS format.',
     missingTelegramFile:
       'This sticker has no linked Telegram file. Analyze it on the local dashboard.',
-    stillFrame: 'Sticko sends one image of this sticker to OpenAI.',
-    animationFrames: 'Sticko sends four frames from this animation to OpenAI.',
+    stillFrame: 'Stickoji sends one image of this sticker to OpenAI.',
+    animationFrames: 'Stickoji sends four frames from this animation to OpenAI.',
     batchFrames:
-      'Sticko sends OpenAI one image per still sticker and four frames per animated sticker.',
+      'Stickoji sends OpenAI one image per still sticker and four frames per animated sticker.',
     partialDelivery:
       'Some jobs may already be running. Open the analysis queue to retry failed jobs or resume stalled deliveries.',
     wholeSet:
@@ -330,7 +330,7 @@ export const en = {
     confirm: 'Queue analysis',
     estimate:
       '{count} sticker will join the analysis queue. Estimated cost up to {cost}.|{count} stickers will join the analysis queue. Estimated cost up to {cost}.',
-    skipped: 'Sticko skips stickers that already have an analysis or an open job.',
+    skipped: 'Stickoji skips stickers that already have an analysis or an open job.',
     nothingReady: 'No stickers are eligible for this action.',
     queued: 'Analysis queued.|{count} analyses queued.',
     noneQueued: 'No new analyses were queued.',
@@ -351,7 +351,7 @@ export const en = {
       link: 'Share link',
       placeholder: 'https://t.me/addstickers/…',
       linkHint:
-        'Only regular sticker sets are supported. Sticko checks each file during import and loads artwork from Telegram when needed.',
+        'Only regular sticker sets are supported. Stickoji checks each file during import and loads artwork from Telegram when needed.',
       preview: 'Preview set',
       previewing: 'Previewing…',
       fetching: 'Asking Telegram for the set and downloading samples…',

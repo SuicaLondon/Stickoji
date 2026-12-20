@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import type { OpenAPIHono } from '@hono/zod-openapi'
 
 const require = createRequire(import.meta.url)
-const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sticko API</title>
+const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stickoji API</title>
 <link rel="stylesheet" href="./swagger-ui.css"></head><body><div id="swagger"></div>
 <script src="./swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'./openapi.json',dom_id:'#swagger',validatorUrl:null})</script></body></html>`
 
@@ -23,6 +23,6 @@ export function registerDocumentation(app: OpenAPIHono, hosted: boolean) {
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
     ...(hosted && { servers: [{ url: '/api' }] }),
-    info: { title: 'Sticko local API', version: '1.0.0' },
+    info: { title: 'Stickoji local API', version: '1.0.0' },
   })
 }

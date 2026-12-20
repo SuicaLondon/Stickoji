@@ -60,7 +60,7 @@ beforeAll(async () => {
     db = await testDatabase()
     dispose = () => db.end()
   }
-  dir = await mkdtemp(join(tmpdir(), 'sticko-http-'))
+  dir = await mkdtemp(join(tmpdir(), 'stickoji-http-'))
   assets = createAssets(dir)
   const runtime = createRuntime(db, assets, fake)
   app = runtime.app

@@ -169,7 +169,7 @@ it('can switch delivery in either direction without dropping pending messages', 
 it('handles subscriptions, batch imports and search retries across cold starts', async () => {
   const store = orm(db)
   const [collection] = await store.insert(collections).values({ name: 'Sample' }).returning()
-  const pack = 'e2e_garden_by_sticko_bot'
+  const pack = 'e2e_garden_by_stickoji_bot'
   const bot = simulatedTelegram()
   const messages: string[] = []
   let throttleNextReceipt = false
@@ -319,7 +319,7 @@ it('handles subscriptions, batch imports and search retries across cold starts',
   expect(buttons.map(({ text }) => text)).toContain('Change collection')
 
   // A delayed sticker can arrive after a newer one in the same batch.
-  const later = stickerMessage(43, 'e2e_cleared_by_sticko_bot')
+  const later = stickerMessage(43, 'e2e_cleared_by_stickoji_bot')
   throttleNextReceipt = true
   await deliver(later)
   expect(throttleNextReceipt).toBe(false)

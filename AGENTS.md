@@ -1,6 +1,6 @@
-# Sticko
+# Stickoji
 
-Before [running Sticko locally](README.md#run-locally), check which database
+Before [running Stickoji locally](README.md#run-locally), check which database
 `DATABASE_URL` targets. `pnpm dev` starts the API and can resume paid analysis jobs.
 
 ## Where to make changes

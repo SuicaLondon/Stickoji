@@ -24,7 +24,7 @@ const db = await database(walkthrough).catch(() => {
 })
 const { app, worker } = createRuntime(db, assets, provider, telegram, access)
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 4310 }, () =>
-  console.log('Sticko API: http://127.0.0.1:4310/docs'),
+  console.log('Stickoji API: http://127.0.0.1:4310/docs'),
 )
 const stop = new AbortController()
 for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -3,7 +3,7 @@ import { api, expect, settle, test } from './test'
 
 // The e2e API answers Telegram requests with synthetic sets (apps/api/src/testing). Flaky fails its first preview and its first full download,
 // and Emoji is a custom emoji set. Unknown names are missing sets.
-const link = (name: string) => `https://t.me/addstickers/e2e_${name}_by_sticko_bot`
+const link = (name: string) => `https://t.me/addstickers/e2e_${name}_by_stickoji_bot`
 
 type StickerSet = { id: string; name: string; stickers: string[] }
 type Collection = { id: string; name: string; sets: string[] }
@@ -110,7 +110,7 @@ test('previews a Telegram set, imports it and adds it to a collection', async ({
 test('reuses a set that is already in the library', async ({ page }) => {
   await page.goto('/#/import?source=telegram')
   const field = page.getByLabel('Share link')
-  await previewLink(page, 't.me/addstickers/e2e_garden_by_sticko_bot/')
+  await previewLink(page, 't.me/addstickers/e2e_garden_by_stickoji_bot/')
   const preview = page.getByRole('region', { name: 'Garden Friends', exact: true })
   await expect(
     preview.getByText(
@@ -147,7 +147,7 @@ test('reuses a set that is already in the library', async ({ page }) => {
 test('explains links that cannot be imported', async ({ page }) => {
   await page.goto('/#/import?source=telegram')
   const alert = page.getByRole('alert')
-  await previewLink(page, 'https://example.com/addstickers/e2e_garden_by_sticko_bot')
+  await previewLink(page, 'https://example.com/addstickers/e2e_garden_by_stickoji_bot')
   await expect(alert).toHaveText(
     'Enter a Telegram sticker set link, such as https://t.me/addstickers/NAME.',
   )
@@ -233,7 +233,7 @@ test('an unassigned set queues its eligible stickers only after cost confirmatio
 
 async function importCleared(page: Page) {
   await page.goto('/#/import?source=telegram')
-  await previewLink(page, 'tg://addstickers?set=e2e_cleared_by_sticko_bot')
+  await previewLink(page, 'tg://addstickers?set=e2e_cleared_by_stickoji_bot')
   const preview = page.getByRole('region', { name: 'Cleared Pals' })
   await expect(
     preview.getByText(
