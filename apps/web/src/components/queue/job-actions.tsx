@@ -3,7 +3,7 @@ import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
 import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
-import type { RetryJob } from '../../hooks/queue/use-jobs'
+import type { RetryControl } from '../../hooks/queue/use-jobs'
 import type { Job, Sticker } from '../../types/api'
 import { isPending, isRetryable } from '../../utils/queue/jobs'
 import { Button } from '../ui/button'
@@ -18,7 +18,7 @@ export function JobActions({
 }: {
   job: Job
   sticker: Sticker | undefined
-  retry: RetryJob
+  retry: RetryControl
 }) {
   const { canEditUsage } = useAccess()
   const { messages } = useI18n()

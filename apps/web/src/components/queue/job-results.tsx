@@ -15,6 +15,7 @@ export function JobResults({
   loaded: boolean
   // Jobs in the queue before filtering.
   total: number
+  // All jobs matching the filter, newest first.
   jobs: Job[]
   retry: RetryJob
 }) {

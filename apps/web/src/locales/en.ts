@@ -641,6 +641,9 @@ export const en = {
     openSettings: 'Open settings',
     openHeld: 'Record the cost',
     live: 'Updates every few seconds while work is pending.',
+    shownJobs: '{start}–{end} of {total} jobs',
+    newerJobs: 'Show newer jobs',
+    olderJobs: 'Show older jobs',
   },
   search: {
     title: 'Search playground',
