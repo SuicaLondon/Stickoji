@@ -19,6 +19,9 @@ type Options = {
   databaseError(error: Error): string | undefined
 }
 
+export const button = (text: string, action: AdminAction) => ({ text, action })
+export const home = button('Manage library', { kind: 'home' })
+
 const expired = 'This menu is no longer active. Send /manage for a fresh one.'
 
 export function createTelegramAdmin(client: Client, options: Options, signal: AbortSignal) {

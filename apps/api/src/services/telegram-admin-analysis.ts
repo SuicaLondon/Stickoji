@@ -13,20 +13,19 @@ import { createAnalysisBatchRepository } from '../repositories/analysis-batch-st
 import { createReviewRepository } from '../repositories/review-store.js'
 import { createAdminAnalysisRepository } from '../repositories/telegram-admin-analysis.js'
 import { createAnalysisBatchService } from './analysis-batch.js'
+import { button, home } from './telegram-admin.js'
 import { createReviewService } from './reviews.js'
 
 export function isAnalysisAction(action: AdminAction): action is AnalysisAction {
   return ['analyze', 'confirm-analysis', 'reviews', 'review', 'decide'].includes(action.kind)
 }
 
-const button = (text: string, action: AdminAction) => ({ text, action })
-
 function back({ setId, stickerId, origin }: ReviewScope): AdminMenu['rows'] {
   const rows: AdminMenu['rows'] = []
   if (setId) rows.push([button('Back to set', origin ?? { kind: 'set', id: setId })])
   if (stickerId)
     rows.push([button('Back to sticker', origin ?? { kind: 'sticker', id: stickerId })])
-  rows.push([button('Manage library', { kind: 'home' })])
+  rows.push([home])
   return rows
 }
 
@@ -125,68 +124,73 @@ export function createAdminAnalysis(
     return 'All stickers'
   }
 
-  return async function run(action: AnalysisAction, grant?: AdminGrant): Promise<AdminMenu> {
-    // A failed delivery happens after commit. Continue processing other confirmed jobs.
-    let failed = false
-    async function deliver(id: string) {
-      try {
-        await options.deliver(id)
-      } catch {
-        failed = true
-      }
-    }
-
-    if (action.kind === 'analyze' || action.kind === 'confirm-analysis') {
-      const { type, id, reanalyze, origin } = action
-      // Encrypted menus may predate the restriction on collection-wide analysis.
-      if (type !== 'set' && type !== 'sticker')
-        return { text: 'Choose a sticker or a set to analyze.', rows: back({}) }
-      const scope = type === 'set' ? { setId: id } : { stickerId: id }
-      const rows = back({ ...scope, origin })
-      const batch = createAnalysisBatchService(
-        createAnalysisBatchRepository(db, { hosted, grant }),
-        deliver,
-      )
-      if (action.kind === 'analyze') {
-        const preview = await batch.preview({ type, id, reanalyze })
-        const { stickerIds } = preview
-        const count = stickerIds.length
-        if (!count) return { text: 'No eligible stickers. Nothing was queued.', rows }
-        const revisionIds = 'revisionIds' in preview ? preview.revisionIds : undefined
-        const verb = reanalyze ? 'Reanalyze' : 'Analyze'
-        rows.unshift([
-          {
-            text: 'Confirm ' + (reanalyze ? 'reanalysis' : 'analysis'),
-            action: {
-              kind: 'confirm-analysis',
-              type,
-              id,
-              reanalyze,
-              stickerIds,
-              revisionIds,
-              origin,
-            },
-          },
-        ])
-        let text = `${await title(scope)}\n${verb} ${count} eligible sticker${count === 1 ? '' : 's'}?`
-        text += '\nThis uses paid OpenAI analysis from the owner’s shared budget.'
-        return {
-          text: text + (reanalyze ? '\nCurrent versions stay searchable during review.' : ''),
-          rows,
+  function deliveryTracker() {
+    // Delivery follows the transaction. Report partial outages without abandoning later jobs.
+    const delivery = {
+      failed: false,
+      async send(id: string) {
+        try {
+          await options.deliver(id)
+        } catch {
+          delivery.failed = true
         }
-      }
-      const confirmation = analysisBatchConfirm.safeParse(action)
-      if (!confirmation.success) return { text: 'Selection expired. Preview again.', rows }
-      const { queued } = await batch.confirm(confirmation.data)
-      if (!queued) return { text: 'Selection changed. Nothing was queued.', rows }
-      const skipped = action.stickerIds.length - queued
-      const status = failed ? 'Saved requests for' : 'Queued'
-      let text = `${status} ${queued} sticker${queued === 1 ? '' : 's'} for analysis.`
-      if (skipped) text += ` Skipped ${skipped} no longer eligible.`
-      if (failed) text += '\n' + deliveryIssue
-      return { text, rows }
+      },
     }
+    return delivery
+  }
 
+  async function analyze(
+    action: Extract<AnalysisAction, { kind: 'analyze' | 'confirm-analysis' }>,
+    grant?: AdminGrant,
+  ): Promise<AdminMenu> {
+    const delivery = deliveryTracker()
+    const { type, id, reanalyze, origin } = action
+    // Encrypted menus may predate the restriction on collection-wide analysis.
+    if (type !== 'set' && type !== 'sticker')
+      return { text: 'Choose a sticker or a set to analyze.', rows: back({}) }
+    const scope = type === 'set' ? { setId: id } : { stickerId: id }
+    const rows = back({ ...scope, origin })
+    const batch = createAnalysisBatchService(
+      createAnalysisBatchRepository(db, { hosted, grant }),
+      delivery.send,
+    )
+    if (action.kind === 'analyze') {
+      const preview = await batch.preview({ type, id, reanalyze })
+      const { stickerIds } = preview
+      const count = stickerIds.length
+      if (!count) return { text: 'No eligible stickers. Nothing was queued.', rows }
+      const revisionIds = 'revisionIds' in preview ? preview.revisionIds : undefined
+      const verb = reanalyze ? 'Reanalyze' : 'Analyze'
+      rows.unshift([
+        button(reanalyze ? 'Confirm reanalysis' : 'Confirm analysis', {
+          ...action,
+          kind: 'confirm-analysis',
+          stickerIds,
+          revisionIds,
+        }),
+      ])
+      let text = `${await title(scope)}\n${verb} ${count} eligible sticker${count === 1 ? '' : 's'}?`
+      text += '\nThis uses paid OpenAI analysis from the owner’s shared budget.'
+      return {
+        text: text + (reanalyze ? '\nCurrent versions stay searchable during review.' : ''),
+        rows,
+      }
+    }
+    const confirmation = analysisBatchConfirm.safeParse(action)
+    if (!confirmation.success) return { text: 'Selection expired. Preview again.', rows }
+    const { queued } = await batch.confirm(confirmation.data)
+    if (!queued) return { text: 'Selection changed. Nothing was queued.', rows }
+    const skipped = action.stickerIds.length - queued
+    const status = delivery.failed ? 'Saved requests for' : 'Queued'
+    let text = `${status} ${queued} sticker${queued === 1 ? '' : 's'} for analysis.`
+    if (skipped) text += ` Skipped ${skipped} no longer eligible.`
+    if (delivery.failed) text += '\n' + deliveryIssue
+    return { text, rows }
+  }
+
+  return async function run(action: AnalysisAction, grant?: AdminGrant): Promise<AdminMenu> {
+    if (action.kind === 'analyze' || action.kind === 'confirm-analysis')
+      return analyze(action, grant)
     const scope =
       action.kind === 'reviews'
         ? { setId: action.setId, stickerId: action.stickerId, origin: action.origin }
@@ -209,7 +213,11 @@ export function createAdminAnalysis(
         const heading = action.all ? label : itemLabel(selected[0].stickerId)
         return confirmDecision(heading, { ...action, ids: remaining })
       }
-      const reviews = createReviewService(createReviewRepository(db, { hosted, grant }), deliver)
+      const delivery = deliveryTracker()
+      const reviews = createReviewService(
+        createReviewRepository(db, { hosted, grant }),
+        delivery.send,
+      )
       const unresolved = new Set<string>()
       let tooLong = 0
       let saved = 0
@@ -235,7 +243,7 @@ export function createAdminAnalysis(
       if (saved)
         notices.push(action.choice === 'accept' ? `Accepted ${saved}.` : `Kept ${saved} current.`)
       if (queued) notices.push(`${queued} awaiting publication.`)
-      if (failed) notices.push(deliveryIssue)
+      if (delivery.failed) notices.push(deliveryIssue)
       if (tooLong)
         notices.push(
           `${tooLong} too long to publish. Shorten in the dashboard or keep the current version.`,

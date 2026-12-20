@@ -1,6 +1,5 @@
 import { maxCatalogNameLength } from '../catalog/names.js'
 import type {
-  AdminAction,
   AdminGrant,
   AdminMenu,
   CatalogAction,
@@ -11,12 +10,11 @@ import type {
 } from '../contracts/telegram-admin.js'
 import { createLibraryRepository } from '../repositories/library-store.js'
 import { createAdminCatalogRepository } from '../repositories/telegram-admin-catalog.js'
+import { button, home } from './telegram-admin.js'
 import { createLibraryService } from './library.js'
 
 const pageSize = 6
 const createHint = 'To create a collection, send /newcollection NAME.'
-const button = (text: string, action: AdminAction) => ({ text, action })
-const home = button('Manage library', { kind: 'home' })
 const missing: AdminMenu = { text: 'This item is no longer available.', rows: [[home]] }
 
 function pageMenu(
