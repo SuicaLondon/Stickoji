@@ -51,14 +51,14 @@ export async function reconcile(action, env, api = vercelApi(env), deploy = publ
   const host = 'stickoji-' + marker + '.vercel.app'
   const origin = 'https://' + host
 
-  async function list() {
-    const query = new URLSearchParams({ projectId, 'meta-stickojiPreview': marker, limit: '100' })
+  async function list(key = 'stickojiPreview') {
+    const query = new URLSearchParams({ projectId, ['meta-' + key]: marker, limit: '100' })
     const matches = new Map()
     for (;;) {
       const page = await api('/v7/deployments?' + query)
       for (const item of page.deployments) {
         // Do not rely on the server honoring the metadata filter.
-        if (item.projectId !== projectId || item.meta?.stickojiPreview !== marker) continue
+        if (item.projectId !== projectId || item.meta?.[key] !== marker) continue
         if (item.target !== null && item.target !== 'preview') continue
         if (item.customEnvironment || item.readySubstate === 'PROMOTED') continue
         if (!/^dpl_[\w-]+$/.test(item.uid)) throw new Error('Invalid deployment ID.')
@@ -72,8 +72,13 @@ export async function reconcile(action, env, api = vercelApi(env), deploy = publ
     }
   }
 
-  const alias = await api('/v4/aliases/' + host)
-  const existing = await list()
+  let alias = await api('/v4/aliases/' + host)
+  let existing = await list()
+  // The workflow on main can publish a preview before a rename and clean it up after.
+  if (action === 'remove' && !alias && !existing.size) {
+    existing = await list('stickoPreview')
+    if (existing.size) alias = await api('/v4/aliases/sticko-' + marker + '.vercel.app')
+  }
   const ownsAlias = alias?.projectId === projectId && existing.has(alias.deploymentId)
   if (action === 'remove') {
     if (ownsAlias) await api('/v2/aliases/' + encodeURIComponent(alias.uid), 'DELETE')
