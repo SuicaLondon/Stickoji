@@ -50,6 +50,7 @@ export function createLibraryService(repository: ReturnType<typeof createLibrary
     createCollection: repository.createCollection,
     listSets: repository.listSets,
     listStickers: repository.listStickers,
+    syncStickers: repository.syncStickers,
     history: repository.history,
     updateContext,
     followSet,

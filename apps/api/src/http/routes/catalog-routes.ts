@@ -42,6 +42,13 @@ export function registerCatalogRoutes(
     () => library.listStickers(),
   )
   routes.post(
+    '/stickers/sync',
+    'Read sticker summaries changed since the last cursor. Replace the list on reset.',
+    schema.syncRequest,
+    schema.syncResponse(schema.libraryStickerSchema),
+    ({ cursor }) => library.syncStickers(cursor),
+  )
+  routes.post(
     '/collections/set',
     'Follow or remove a sticker set',
     schema.followRequest,

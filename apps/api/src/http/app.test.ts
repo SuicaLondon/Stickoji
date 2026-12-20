@@ -113,6 +113,15 @@ it.runIf(process.env.DOCKER_TEST === '1')(
   },
 )
 
+it('rejects malformed cursors and resumes an empty list without another reset', async () => {
+  for (const path of ['/jobs/sync', '/stickers/sync']) {
+    for (const cursor of [0, '', '-1', '1.5', '9'.repeat(19)]) await request(path, { cursor }, 400)
+    const empty = await request(path, {})
+    expect(empty).toEqual({ cursor: expect.stringMatching(/^\d+$/), reset: true, items: [] })
+    expect(await request(path, { cursor: empty.cursor })).toMatchObject({ reset: false, items: [] })
+  }
+})
+
 it('serves the local Swagger UI and accepts imports only by Telegram link', async () => {
   for (const path of ['/docs', '/swagger-ui.css', '/swagger-ui-bundle.js']) {
     const response = await app.request(path)
@@ -122,7 +131,9 @@ it('serves the local Swagger UI and accepts imports only by Telegram link', asyn
   const spec = await request('/openapi.json')
   expect(
     Object.values(spec.paths).flatMap((methods) => Object.keys(methods as object)),
-  ).toHaveLength(60)
+  ).toHaveLength(62)
+  expect(spec.paths['/jobs/sync'].post).toBeDefined()
+  expect(spec.paths['/stickers/sync'].post).toBeDefined()
   expect(Object.keys(spec.paths['/scope']).sort()).toEqual(['get', 'post'])
   expect(spec.paths['/openai-keys'].get).toBeDefined()
   await request('/openai-keys', undefined, 403)

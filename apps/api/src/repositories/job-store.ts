@@ -1,7 +1,22 @@
-import { and, desc, eq, gt, inArray, lt, lte, notExists, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { operationalErrors } from '../contracts/job-errors.js'
 import { publishCharacters } from './character-store.js'
+import { syncPage, syncWindow } from './dashboard-sync.js'
 import { recordAudit } from './audit-store.js'
 import { hasTelegramFile } from './media-store.js'
 import { contextInProgress } from './context-store.js'
@@ -62,8 +77,14 @@ export function hostedSticker(store: ReturnType<typeof orm>) {
 }
 
 function hostedMedia(store: ReturnType<typeof orm>) {
-  const eligible = store.select({ id: stickers.id }).from(stickers).where(hostedSticker(store))
-  return inArray(jobs.sticker_id, eligible)
+  // Check the job's sticker by primary key. An IN query can scan the entire catalog
+  // to decide whether a single stalled job is eligible for redelivery.
+  return isNotNull(
+    store
+      .select({ id: stickers.id })
+      .from(stickers)
+      .where(and(eq(stickers.id, jobs.sticker_id), hostedSticker(store))),
+  )
 }
 
 function hostedTarget(store: ReturnType<typeof orm>, jobId: string) {
@@ -88,15 +109,26 @@ function stalled(store: ReturnType<typeof orm>) {
   return and(eq(jobs.hosted, true), or(waiting, expiredLease))
 }
 
-async function listJobs(db: Pool, hosted: boolean) {
+function listingFields(store: ReturnType<typeof orm>, expired?: SQL) {
+  if (!expired) return jobFields
+  const redeliverable = sql<boolean>`case when ${expired} then ${hostedMedia(store)} else false end`
+  return { ...jobFields, redeliverable }
+}
+
+async function syncJobs(db: Pool, hosted: boolean, cursor?: string) {
   const store = orm(db)
-  const fields = {
-    ...jobFields,
-    ...(hosted && {
-      redeliverable: sql<boolean>`coalesce(${and(stalled(store), hostedMedia(store))}, false)`,
-    }),
-  }
-  return store.select(fields).from(jobs).orderBy(desc(jobs.created_at), jobs.id)
+  const window = syncWindow(store, 'jobs', cursor)
+  // A lease can expire without a write. Always include stalled jobs so the client can
+  // clear an old retry flag on any job omitted from this response.
+  let expired
+  if (hosted) expired = stalled(store)
+  const rows = await store
+    .select({ cursor: window.cursor, since: window.since, item: listingFields(store, expired) })
+    .from(window)
+    .leftJoin(jobs, or(gte(jobs.sync_xid, window.since), expired))
+    // The dashboard receives millisecond timestamps and breaks ties by ID.
+    .orderBy(desc(sql`date_trunc('milliseconds', ${jobs.created_at})`), jobs.id)
+  return syncPage(rows)
 }
 
 // A lost worker may have sent the paid request. Keep the reservation until reconciliation.
@@ -458,7 +490,8 @@ export function createJobRepository(db: Pool, { hosted = false } = {}) {
     markUndelivered: (jobId: string) => markUndelivered(db, jobId),
     enqueue: (id: string, reanalyze?: boolean) =>
       transaction(db, (client) => enqueue(client, id, reanalyze)),
-    listJobs: () => listJobs(db, hosted),
+    listJobs: async () => (await syncJobs(db, hosted)).items,
+    syncJobs: (cursor?: string) => syncJobs(db, hosted, cursor),
     retry: (id: string) => retry(db, id, hosted),
     async claim(budgets: JobBudgets, jobId?: string) {
       if (hosted !== (jobId !== undefined)) return null

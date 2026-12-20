@@ -4,7 +4,14 @@ import { analysisBatchConfirm, validHostedSelection } from '../../catalog/analys
 import { searchRequest } from '../../search/contracts.js'
 import type { AccessOptions } from '../../services/access.js'
 
-const reads = new Set(['/scope', '/stickers/history', '/stickers/reviews', '/analysis/preview'])
+const reads = new Set([
+  '/scope',
+  '/jobs/sync',
+  '/stickers/sync',
+  '/stickers/history',
+  '/stickers/reviews',
+  '/analysis/preview',
+])
 
 // Access to new endpoints stays with owners until explicitly granted.
 const adminReads = new Set([

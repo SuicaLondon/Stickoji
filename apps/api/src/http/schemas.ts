@@ -15,6 +15,10 @@ export const byId = z.object({ id })
 export const failure = z.object({ error: z.string() })
 export const digestParams = z.object({ digest: z.string().regex(/^[0-9a-f]{64}$/) })
 export const binary = z.string().openapi({ format: 'binary' })
+const syncCursor = z.string().regex(/^[1-9][0-9]{0,17}$/)
+export const syncRequest = z.object({ cursor: syncCursor.optional() }).strict()
+export const syncResponse = (item: z.ZodType) =>
+  z.object({ cursor: syncCursor, reset: z.boolean(), items: z.array(item) })
 
 // Library and curation
 export const newCollection = z.object({ name })
