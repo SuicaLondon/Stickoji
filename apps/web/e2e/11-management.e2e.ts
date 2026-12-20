@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { api, expect, test } from './test'
 
 const owner = { mode: 'telegram', account: { userId: '1234567890', role: 'owner' } }
@@ -202,6 +203,58 @@ test('owner invitations are shown once and a protected 401 clears owner views', 
   await expect(page.getByRole('link', { name: 'Sign in with Telegram' })).toBeVisible()
   await expect(page.getByRole('navigation')).toHaveCount(0)
   expect(await page.content()).not.toContain(owner.account.userId)
+})
+
+test('owners can identify admins before Telegram replies and when a profile is private', async ({
+  page,
+}) => {
+  const photo = readFileSync(new URL('./fixtures/strawberry.jpg', import.meta.url)).toString(
+    'base64',
+  )
+  const roster = {
+    ownerIds: [owner.account.userId],
+    adminIds: ['456', '789'],
+    profiles: [
+      { userId: '456', displayName: 'Robin Grey' },
+      { userId: '789', displayName: null },
+      { userId: owner.account.userId, displayName: 'Alex Moon' },
+    ],
+  }
+  let release = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(api + '/auth/session', (route) => route.fulfill({ json: owner }))
+  await page.route(api + '/admins', (route) => route.fulfill({ json: roster }))
+  await page.route(api + '/admins/invitations', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/admins/profile?*', async (route) => {
+    const id = new URL(route.request().url()).searchParams.get('userId')
+    if (id === owner.account.userId) return route.fulfill({ status: 503, json: {} })
+    if (id === '789')
+      return route.fulfill({ json: { displayName: null, username: null, photo: null } })
+    await waiting
+    return route.fulfill({
+      json: {
+        displayName: 'Robin Green',
+        username: 'robin_green',
+        photo: 'data:image/jpeg;base64,' + photo,
+      },
+    })
+  })
+  await page.goto('/#/management')
+  const admin = page.getByRole('listitem').filter({ hasText: '456' }).filter({ hasText: 'Robin' })
+  await expect(admin).toContainText('Robin Grey')
+  await expect(admin.getByRole('button', { name: 'Remove admin' })).toBeEnabled()
+  release()
+  await expect(admin).toContainText('Robin Green')
+  await expect(admin).toContainText('@robin_green')
+  await expect(admin.locator('img')).toHaveJSProperty('complete', true)
+  await expect(page.getByText('Alex Moon')).toBeVisible()
+  await expect(page.getByText('789', { exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await admin.getByRole('button', { name: 'Remove admin' }).click()
+  await expect(page.getByRole('dialog')).toContainText('456')
+  await expect(page.getByRole('dialog')).toContainText('@robin_green')
 })
 
 test('owners confirm cancellation and removal separately and see the updated roster', async ({

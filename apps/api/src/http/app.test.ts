@@ -122,7 +122,7 @@ it('serves the local Swagger UI and accepts imports only by Telegram link', asyn
   const spec = await request('/openapi.json')
   expect(
     Object.values(spec.paths).flatMap((methods) => Object.keys(methods as object)),
-  ).toHaveLength(59)
+  ).toHaveLength(60)
   expect(Object.keys(spec.paths['/scope']).sort()).toEqual(['get', 'post'])
   expect(spec.paths['/openai-keys'].get).toBeDefined()
   await request('/openai-keys', undefined, 403)

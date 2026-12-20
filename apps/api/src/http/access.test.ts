@@ -174,6 +174,7 @@ it('protects the API, stream, media and documentation before loading any data', 
     '/docs',
     '/openapi.json',
     '/admins',
+    '/admins/profile?userId=1234',
     '/admins/invitations',
     '/audit',
     '/openai-keys',
@@ -324,6 +325,11 @@ it('grants only bot access, preserves unused links and prevents replay after rev
   expect(await (await get('/admins', owner)).json()).toEqual({
     ownerIds: [ownerId],
     adminIds: ['81', '82'],
+    profiles: [
+      { userId: ownerId, displayName: 'Owner 1234' },
+      { userId: '81', displayName: null },
+      { userId: '82', displayName: null },
+    ],
   })
   await login('81', 403)
   for (const userId of ['81', '82']) {
@@ -441,6 +447,10 @@ it('denies both new bot-admin logins and sessions issued by the old shared dashb
   expect(await (await get('/admins', owner)).json()).toEqual({
     ownerIds: [ownerId],
     adminIds: [admin.userId],
+    profiles: [
+      { userId: ownerId, displayName: 'Owner 1234' },
+      { userId: admin.userId, displayName: null },
+    ],
   })
   expect((await post('/admins/grant', owner, admin)).status).toBe(404)
   expect((await post('/admins/revoke', owner, { userId: ownerId })).status).toBe(409)
@@ -466,6 +476,10 @@ it('keeps owner identities independent and protects every owner from revocation'
       expect(await (await get('/admins', cookie)).json()).toEqual({
         ownerIds: [ownerId, secondId],
         adminIds: [],
+        profiles: [
+          { userId: ownerId, displayName: 'Owner 1234' },
+          { userId: secondId, displayName: 'Owner 5678' },
+        ],
       })
       for (const userId of [ownerId, secondId]) {
         expect((await post('/admins/revoke', cookie, { userId })).status).toBe(409)
@@ -483,6 +497,18 @@ it('keeps owner identities independent and protects every owner from revocation'
   } finally {
     await store.delete(administrators).where(eq(administrators.telegram_user_id, BigInt(secondId)))
   }
+})
+
+it('validates roster membership even without a Telegram profile provider', async () => {
+  const { login, get } = fixture()
+  const owner = await login(ownerId)
+  const path = '/admins/profile?userId='
+  expect((await get(path + '1234&file_id=secret', owner)).status).toBe(400)
+  expect((await get(path + '-1234', owner)).status).toBe(400)
+  expect((await get(path + '1001', owner)).status).toBe(404)
+  const response = await get(path + ownerId, owner)
+  expect(response.headers.get('Cache-Control')).toBe('no-store')
+  expect(await response.json()).toEqual({ displayName: null, username: null, photo: null })
 })
 
 it('limits the session to the configured owner and ends the live stream on logout', async () => {

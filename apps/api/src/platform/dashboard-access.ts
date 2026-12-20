@@ -41,6 +41,7 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
   return {
     ...loginOptions(env, 'http://127.0.0.1:5173', clientId),
     botUsername: async () => (await bot.getMe()).username,
+    botProfile: bot.getPrivateProfile,
   }
 }
 
@@ -109,6 +110,7 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
     hosted: env.VERCEL_ENV,
     openAI: env.VERCEL_ENV === 'production' ? hostedOpenAIConfig(env) : undefined,
     telegram: bot && dashboardImports(bot, login.cookieKey),
+    botProfile: bot?.getPrivateProfile,
     async botUsername() {
       if (!bot) throw new Error('The production bot is unavailable.')
       return (await bot.getMe()).username

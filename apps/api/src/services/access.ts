@@ -11,6 +11,10 @@ export type AccessOptions = {
   sendAnalysis?: (jobId: string) => Promise<void>
   ownerIds: ReadonlySet<string>
   botUsername: () => Promise<string>
+  botProfile?: (
+    userId: string,
+    signal: AbortSignal,
+  ) => Promise<{ displayName: string | null; username: string | null; photo: string | null }>
   origin: string
   cookieKey: string
   login: {
@@ -97,7 +101,17 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
   }
 
   async function list() {
-    return { ownerIds: [...ownerIds], adminIds: await store.list() }
+    const adminIds = await store.list()
+    const profiles = await store.profiles([...ownerIds, ...adminIds])
+    return { ownerIds: [...ownerIds], adminIds, profiles }
+  }
+
+  // Live Telegram data is optional. Never turn this into an arbitrary account lookup.
+  async function profile(userId: string) {
+    if (!ownerIds.has(userId) && !(await store.adminGrant(userId))) return null
+    const unavailable = { displayName: null, username: null, photo: null }
+    if (!options.botProfile) return unavailable
+    return options.botProfile(userId, AbortSignal.timeout(3000)).catch(() => unavailable)
   }
 
   return {
@@ -109,6 +123,7 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
     finish,
     session,
     list,
+    profile,
     revoke,
     logout,
     pendingInvitations: store.pendingInvitations,
