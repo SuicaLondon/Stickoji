@@ -32,15 +32,25 @@ const partOf: Record<Status, AnalysisPart> = {
   unanalyzed: 'ready',
 }
 
-// Only collection requests use collection membership.
+// Each sticker and its place in the catalog, so a scope's stickers can be looked up by ID.
+export type StickerIndex = Map<string, { sticker: Sticker; position: number }>
+
+export const indexStickers = (stickers: Sticker[]): StickerIndex =>
+  new Map(stickers.map((sticker, position) => [sticker.id, { sticker, position }]))
+
+// Only collection requests use collection membership. The stickers keep their catalog order.
 export function coveredStickers(
   { type, id }: AnalysisScope,
   { stickers, sets, scopes }: Pick<Catalog, 'stickers' | 'sets' | 'scopes'>,
+  index: StickerIndex = indexStickers(stickers),
 ): Sticker[] {
-  if (type === 'collection') return stickers.filter((sticker) => scopes.get(id)?.has(sticker.id))
-  if (type === 'sticker') return stickers.filter((sticker) => sticker.id === id)
-  const members = new Set(sets.find((set) => set.id === id)?.stickers)
-  return stickers.filter((sticker) => members.has(sticker.id))
+  let ids: Iterable<string> = [id]
+  if (type === 'collection') ids = scopes.get(id) ?? []
+  if (type === 'set') ids = new Set(sets.find((set) => set.id === id)?.stickers)
+  return [...ids]
+    .flatMap((member) => index.get(member) ?? [])
+    .sort((a, b) => a.position - b.position)
+    .map(({ sticker }) => sticker)
 }
 
 // The API checks eligibility again when the owner previews and confirms.

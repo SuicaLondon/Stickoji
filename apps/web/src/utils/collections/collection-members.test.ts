@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest'
 import { collection, sticker, stickerSet } from '../../testing/fixtures'
-import { collectionGroups, flippedMode, type MemberGroup } from './collection-members'
+import {
+  collectionGroups,
+  flippedMode,
+  indexCatalog,
+  isMember,
+  listedMembers,
+  type MemberGroup,
+} from './collection-members'
 import type { Catalog } from './scopes'
 
 const stickers = [sticker('a'), sticker('b'), sticker('c'), sticker('d'), sticker('e')]
@@ -87,4 +94,26 @@ it('flips a membership with the smallest rule', () => {
   expect(flippedMode({ state: 'excluded', inherited: true })).toBe('inherit')
   expect(flippedMode({ state: 'excluded', inherited: false })).toBe('include')
   expect(flippedMode({ state: 'out', inherited: false })).toBe('include')
+})
+
+// The collection pages read covers and set counts without building every tile.
+it('lists the same members as the listed groups, for every collection', () => {
+  const index = indexCatalog(catalog)
+  for (const item of catalog.collections) {
+    const listed = collectionGroups(item, catalog, index).filter((group) => group.listed)
+    expect(listedMembers(item, catalog, index)).toEqual({
+      members: listed.flatMap((group) => group.tiles.filter(isMember).map((tile) => tile.sticker)),
+      sets: listed.filter((group) => group.set).length,
+    })
+  }
+})
+
+// A sticker in two collections stays visible in the one that does not exclude it.
+it('keeps a shared sticker in the collection that did not exclude it', () => {
+  const index = indexCatalog(catalog)
+  const ids = (item: typeof daily) =>
+    listedMembers(item, catalog, index).members.map((member) => member.id)
+  expect(ids(daily)).toEqual(['a', 'c'])
+  expect(ids(other)).toEqual(['b', 'a'])
+  expect(index.containing.get('a')).toEqual(['daily', 'other'])
 })

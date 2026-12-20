@@ -4,14 +4,18 @@ import { get, jobEventsUrl, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { hostedDashboard, hostedStickerAnalysis } from '../../dashboard'
 import type { Job, Sticker } from '../../types/api'
-import { hasPendingJobs, latestJobs } from '../../utils/queue/jobs'
+import { hasPendingJobs, latestJobs, sameStickerIds } from '../../utils/queue/jobs'
 import { pendingDeadlines } from '../../utils/queue/hosted-progress'
 import { useAction } from '../app/use-action'
 
+const jobsQuery = {
+  queryKey: keys.jobs,
+  queryFn: ({ signal }: { signal: AbortSignal }) => get('/jobs', undefined, signal),
+}
+
 export function useJobs() {
   return useQuery({
-    queryKey: keys.jobs,
-    queryFn: () => get('/jobs'),
+    ...jobsQuery,
     // Keep progress moving through a temporary stream disconnect.
     refetchInterval: (query) => {
       if (!hostedDashboard && hasPendingJobs(query.state.data)) return 2000
@@ -19,6 +23,10 @@ export function useJobs() {
     },
   })
 }
+
+// One fact about the queue. The caller renders again only when that fact changes, not on every
+// progress update. Pass a stable `select`.
+export const useJobFact = <T>(select: (jobs: Job[]) => T) => useQuery({ ...jobsQuery, select }).data
 
 // The newest job of each given sticker, in the given order. It waits for a job list fetched
 // after the caller mounted, so a receipt never shows the states from before its import.
@@ -33,29 +41,36 @@ const retryKey = ['retry-job'] as const
 export const useRetryJob = () =>
   useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage], retryKey)
 
-// Refreshes the given queries whenever the count changes after its first known value.
-function useRefreshOnChange(count: number | undefined, queryKeys: readonly QueryKey[]) {
+// Refreshes the given queries only after a change from a previously loaded value.
+function useRefreshOnChange<T>(
+  value: T | undefined,
+  queryKeys: readonly QueryKey[],
+  same: (before: T, after: T) => boolean = Object.is,
+) {
   const client = useQueryClient()
-  const previous = useRef(count)
+  const previous = useRef(value)
   useEffect(() => {
-    const changed = previous.current !== undefined && count !== previous.current
-    previous.current = count
-    if (count === undefined || !changed) return
+    const before = previous.current
+    previous.current = value
+    if (before === undefined || value === undefined || same(before, value)) return
     for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey })
-  }, [count, client, queryKeys])
+  }, [value, client, queryKeys, same])
 }
 
 // A new revision can change which characters a sticker shows and which subjects are unresolved.
-// A completed job may also have closed a review.
-const catalogKeys = [
+// A completed job may also have closed a review. Membership never depends on analysis. Only the
+// local worker writes a pending set note while it analyzes.
+const catalogKeys: QueryKey[] = [
   keys.stickers,
-  keys.sets,
-  keys.scope,
   keys.usage,
   keys.characterBindings,
   keys.unidentified,
   keys.reviews,
 ]
+if (!hostedDashboard) catalogKeys.push(keys.sets)
+// A sticker refresh can pick up an import by another admin. Reload the new stickers' membership
+// without requesting it again for every analysis revision.
+const membershipKeys = [keys.collections, keys.sets, keys.scope]
 const usageKeys = [keys.usage]
 const reviewKeys = [keys.reviews]
 const inState = (jobs: Job[] | undefined, state: Job['state']) =>
@@ -106,9 +121,12 @@ export function useQueueSync(jobs: Job[] | undefined, stickers: Sticker[] | unde
     }
   }, [client])
 
+  useRefreshOnChange(stickers, membershipKeys, sameStickerIds)
   useRefreshOnChange(inState(jobs, 'completed'), catalogKeys)
   useRefreshOnChange(inState(jobs, 'held'), usageKeys)
   useRefreshOnChange(inState(jobs, 'review'), reviewKeys)
 }
 
 export type RetryJob = ReturnType<typeof useRetryJob>
+// What a retry button reads. A list can hold it steady between retries, unlike the whole mutation.
+export type RetryControl = Pick<RetryJob, 'isPending' | 'variables' | 'mutate'>

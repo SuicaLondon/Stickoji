@@ -605,6 +605,9 @@ export const zhTW: Messages = {
     openSettings: '開啟設定',
     openHeld: '記錄費用',
     live: '有待處理的工作時，每幾秒會自動更新。',
+    shownJobs: '第 {start}–{end} 筆，共 {total} 筆工作',
+    newerJobs: '顯示較新的工作',
+    olderJobs: '顯示較早的工作',
   },
   search: {
     title: '搜尋測試',

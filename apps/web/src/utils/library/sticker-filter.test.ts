@@ -54,3 +54,11 @@ it('keeps stickers with unresolved character subjects', () => {
   expect(countInFilter(stickers, 'unidentified', unidentified)).toBe(2)
   expect(filterStickers(stickers, 'unidentified', '', context)).toEqual([])
 })
+
+// Searchable text is cached per sticker, so a new analysis must replace it.
+it('matches a sticker against its newest analysis', () => {
+  const before = { ...context, analyses: new Map() }
+  expect(ids(filterStickers(stickers, 'all', 'rolls', before))).toEqual([])
+  expect(ids(filterStickers(stickers, 'all', 'rolls', context))).toEqual(['cat'])
+  expect(ids(filterStickers(stickers, 'all', 'rolls', before))).toEqual([])
+})

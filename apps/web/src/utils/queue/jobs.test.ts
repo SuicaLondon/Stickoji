@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest'
-import { job } from '../../testing/fixtures'
-import { countJobs, hasPendingJobs, isOpen, latestJobs } from './jobs'
+import { job, sticker } from '../../testing/fixtures'
+import { countJobs, hasPendingJobs, isOpen, latestJobs, sameStickerIds } from './jobs'
+
+it('refreshes membership on sticker additions, removals and replacements but not new revisions', () => {
+  const original = [sticker('a'), sticker('b')]
+  expect(sameStickerIds(original, [sticker('a', { active_revision: 'new' }), sticker('b')])).toBe(
+    true,
+  )
+  expect(sameStickerIds(original, [...original, sticker('c')])).toBe(false)
+  expect(sameStickerIds(original, [sticker('a')])).toBe(false)
+  expect(sameStickerIds(original, [sticker('a'), sticker('c')])).toBe(false)
+})
 
 it('counts jobs for every queue filter', () => {
   const jobs = [job('1'), job('2', { state: 'failed' }), job('3', { state: 'failed' })]

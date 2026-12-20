@@ -68,6 +68,23 @@ function HostedImage({ art, label, fallbackText }: Props) {
   )
 }
 
+// One observer serves every slot on the page. Thousands of tiles would otherwise each run an
+// observer of their own.
+const slotListeners = new Map<Element, (visible: boolean) => void>()
+let slotObserver: IntersectionObserver | undefined
+
+function observeSlot(slot: Element, onChange: (visible: boolean) => void) {
+  slotObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) slotListeners.get(entry.target)?.(entry.isIntersecting)
+  })
+  slotListeners.set(slot, onChange)
+  slotObserver.observe(slot)
+  return () => {
+    slotListeners.delete(slot)
+    slotObserver?.unobserve(slot)
+  }
+}
+
 function DeferredArt(props: Props) {
   const { art, className } = props
   const autoplay = useContext(StickerPlayback)?.playing
@@ -75,11 +92,7 @@ function DeferredArt(props: Props) {
   // Wait for the slot to enter the scroll area before starting any media request.
   const observe = useCallback((slot: HTMLSpanElement | null) => {
     if (!slot || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry.isIntersecting)
-    })
-    observer.observe(slot)
-    return () => observer.disconnect()
+    return observeSlot(slot, setVisible)
   }, [])
   // Keep the slot mounted while scrolling. Leaving the viewport drops queued hosted
   // downloads and removes active players, including images with no pause control.

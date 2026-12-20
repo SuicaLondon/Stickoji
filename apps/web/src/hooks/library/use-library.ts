@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   libraryGroups,
   visibleGroups,
@@ -9,13 +9,11 @@ import {
   type FilterContext,
   type LibraryFilter,
 } from '../../utils/library/sticker-filter'
-import { latestJobs } from '../../utils/queue/jobs'
 import { drawerQuery, useMediaQuery } from '../app/use-media-query'
 import { routeHref, useRoute } from '../app/use-route'
 import { useCollectionPages } from '../collections/use-collection-pages'
 import { useMembership } from '../collections/use-membership'
 import { useAnalysisState } from '../queue/use-analysis-state'
-import { useJobs } from '../queue/use-jobs'
 import {
   useCharacterCatalog,
   type CharacterCatalogState,
@@ -43,7 +41,6 @@ export function useLibrary() {
   const all = useMemo(() => stickers.data ?? [], [stickers.data])
   const membership = useMembership()
   const { pageOf } = useCollectionPages()
-  const jobs = latestJobs(useJobs().data)
   const analysis = useAnalysisState()
   const analyses = useActiveAnalyses(all)
   const catalog = useCharacterCatalog()
@@ -52,9 +49,19 @@ export function useLibrary() {
     () => new Set((unresolved ?? []).map((item) => item.stickerId)),
     [unresolved],
   )
-  const context: FilterContext = { scopes: membership.scopes, analyses, unidentified }
-  const visible = filterStickers(all, filter, text, context)
-  const selected = all.find((sticker) => sticker.id === selectedId)
+  const { scopes } = membership
+  const context: FilterContext = useMemo(
+    () => ({ scopes, analyses, unidentified }),
+    [scopes, analyses, unidentified],
+  )
+  const visible = useMemo(
+    () => filterStickers(all, filter, text, context),
+    [all, filter, text, context],
+  )
+  const selected = useMemo(
+    () => all.find((sticker) => sticker.id === selectedId),
+    [all, selectedId],
+  )
   const drawer = useMediaQuery(drawerQuery)
   const rememberTile = useTileFocusReturn(selected?.id ?? null, drawer)
 
@@ -66,18 +73,27 @@ export function useLibrary() {
 
   const close = useCallback(() => navigate('library'), [navigate])
 
-  // Selecting the open sticker again closes the inspector.
-  function select(id: string) {
-    rememberTile()
-    if (id === selectedId) close()
-    else navigate('library', { sticker: id })
-  }
+  // Selecting the open sticker again closes the inspector. The handler keeps its identity as the
+  // selection changes, so only the tiles that gain or lose the selection render again.
+  const selection = useRef(selectedId)
+  useEffect(() => {
+    selection.current = selectedId
+  }, [selectedId])
+  const select = useCallback(
+    (id: string) => {
+      rememberTile()
+      if (id === selection.current) close()
+      else navigate('library', { sticker: id })
+    },
+    [rememberTile, close, navigate],
+  )
 
-  let groups: CollectionGroup[] | undefined
-  if (membership.known) {
-    const pages = libraryGroups({ ...membership, stickers: visible })
-    groups = visibleGroups(pages, filter, text)
-  }
+  const { known, collections, sets } = membership
+  const groups: CollectionGroup[] | undefined = useMemo(() => {
+    if (!known) return undefined
+    const pages = libraryGroups({ collections, sets, scopes, stickers: visible })
+    return visibleGroups(pages, filter, text)
+  }, [known, collections, sets, scopes, visible, filter, text])
 
   return {
     stickers,
@@ -88,7 +104,7 @@ export function useLibrary() {
     membership,
     context,
     analysis,
-    selectedJob: selected && jobs.get(selected.id),
+    selectedJob: selected && analysis.jobOf(selected.id),
     filter,
     setFilter,
     text,

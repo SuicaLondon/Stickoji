@@ -80,7 +80,8 @@ test('the library loads artwork as it enters view without fetching every history
     if (request.url().endsWith('/stickers/history')) histories.push(request.url())
   })
   await page.goto('/#/library')
-  const tiles = page.locator('button[data-sticker]')
+  // The slots stay in place while buttons mount and unmount around the viewport.
+  const tiles = page.locator('[data-sticker-slot]')
   const media = (tile: Locator) => tile.locator('.sticker-float').locator('img,video,canvas,svg')
   await tiles.first().scrollIntoViewIfNeeded()
   await expect(media(tiles.first()).first()).toBeVisible()
@@ -90,6 +91,9 @@ test('the library loads artwork as it enters view without fetching every history
   await expect(art).toHaveCount(0)
   await last.scrollIntoViewIfNeeded()
   await expect(art.first()).toBeVisible()
+  const button = last.getByRole('button')
+  await button.focus()
+  await expect(button).toBeFocused()
   expect(histories).toEqual([])
 })
 
@@ -128,7 +132,7 @@ test('artwork of any shape stays inside a square slot', async ({ page }) => {
     await picker.getByRole('button', { name: 'Done' }).click()
     await page.goto('/#/library')
     const library = page.getByRole('region', { name: 'Telegram picks' })
-    await library.locator('button[data-sticker]').first().scrollIntoViewIfNeeded()
+    await library.locator('[data-sticker-slot]').first().scrollIntoViewIfNeeded()
     await expectSquare(library)
   }
 })

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type { PostBody, PostResponse } from '../../types/api'
@@ -21,6 +22,22 @@ export const useReviews = (stickerId: string) =>
   })
 
 type ReviewInput = { stickerId: string; action?: string }
+
+// Another admin may have renamed a collection or changed its members during review.
+// Recheck cached results once at publication. Pending reads and failed reads keep their
+// normal loading and manual retry behavior.
+export function useRefreshPublishedReach(published: boolean) {
+  const client = useQueryClient()
+  useEffect(() => {
+    if (!published) return
+    for (const queryKey of [keys.collections, keys.scope]) {
+      void client.refetchQueries(
+        { queryKey, type: 'active', predicate: (query) => query.state.status === 'success' },
+        { cancelRefetch: false },
+      )
+    }
+  }, [client, published])
+}
 
 // A review request that refreshes only what it changed for its sticker, so the library's other
 // histories stay cached. A refusal refreshes nothing, except a conflict, which shows what changed.

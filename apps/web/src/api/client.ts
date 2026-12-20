@@ -32,8 +32,11 @@ export function isQueueUnavailable(error: unknown) {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
+  // A query can abort a read it no longer needs. Signing out still aborts every request.
+  let signal = pending.signal
+  if (init?.signal) signal = AbortSignal.any([signal, init.signal])
   try {
-    response = await fetch(base + path, { signal: pending.signal, ...init })
+    response = await fetch(base + path, { ...init, signal })
   } catch {
     throw new ApiError(0, 'API unreachable.')
   }
@@ -51,13 +54,14 @@ type Query<P extends GetPath> = paths[P]['get'] extends { parameters: { query?: 
   ? Q
   : never
 
-export function get<P extends GetPath>(path: P, query?: Query<P>) {
+// Pass the query's signal, so a superseded refresh stops downloading and parsing.
+export function get<P extends GetPath>(path: P, query?: Query<P>, signal?: AbortSignal) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined) params.set(key, String(value))
   }
-  if (params.size) return request<GetResponse<P>>(path + '?' + params)
-  return request<GetResponse<P>>(path)
+  if (params.size) return request<GetResponse<P>>(path + '?' + params, { signal })
+  return request<GetResponse<P>>(path, { signal })
 }
 
 export function logout() {

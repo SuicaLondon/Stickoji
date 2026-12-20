@@ -1,6 +1,7 @@
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useJobs, useRetryJob } from '../../hooks/queue/use-jobs'
+import { useRefreshPublishedReach } from '../../hooks/review/use-reviews'
 import type { Reach, SentDecision } from '../../hooks/review/use-analysis-review'
 import type { JobState, Sticker } from '../../types/api'
 import { reviewFields } from '../../utils/review/review-fields'
@@ -44,11 +45,12 @@ export function ReviewOutcome({
   const r = messages.review
   const jobs = useJobs()
   const retry = useRetryJob()
-  if (sent.decision.action === 'keep') return <Notice tone="ok">{r.keptDone}</Notice>
   const job = jobs.data?.find((item) => item.id === sent.jobId)
+  const published = sent.decision.action !== 'keep' && (sent.reused || job?.state === 'completed')
+  useRefreshPublishedReach(published)
+  if (sent.decision.action === 'keep') return <Notice tone="ok">{r.keptDone}</Notice>
   let embedding = embeddingSteps[job?.state ?? 'queued']
   if (sent.reused) embedding = { state: 'done', text: 'embeddingReused' }
-  const published = sent.reused || job?.state === 'completed'
   const { decision } = sent
   let decided = r.decidedMerge
   if (decision.action === 'accept') decided = r.decidedAccept
