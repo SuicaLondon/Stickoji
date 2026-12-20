@@ -83,10 +83,12 @@ before retrying.
 
 ## Run locally
 
-Install Node.js 22, pnpm 10 and FFmpeg. Create a Neon PostgreSQL database with
-pgvector, then run these commands from the repository root.
+Install Git, Node.js 22, pnpm 10 and FFmpeg. Create a Neon PostgreSQL database
+with pgvector, then clone Stickoji and install its dependencies.
 
 ```sh
+git clone https://github.com/SuicaLondon/Stickoji.git
+cd Stickoji
 pnpm install --frozen-lockfile
 pnpm --filter @stickoji/api exec playwright install chromium
 test -f .env || cp .env.example .env
