@@ -51,7 +51,7 @@ afterEach(async () => {
   }
 })
 
-async function fixture() {
+async function fixture(extraColors: string[] = []) {
   if (!directory) throw new Error('Missing asset fixture directory.')
   const images = new Map<string, Buffer>()
   const pack: TelegramStickerSet = {
@@ -60,7 +60,8 @@ async function fixture() {
     sticker_type: 'regular',
     stickers: [],
   }
-  for (const [index, color] of ['red', 'blue', 'green', 'yellow', 'black'].entries()) {
+  const colors = ['red', 'blue', 'green', 'yellow', 'black', ...extraColors]
+  for (const [index, color] of colors.entries()) {
     const fileId = `fixture-file-${index}`
     const image = await sharp({ create: { width: 10, height: 10, channels: 3, background: color } })
       .webp({ lossless: true })
@@ -263,6 +264,30 @@ it('previews sample originals, imports the pack once and follows it in a collect
 
   expect(await request('/jobs')).toEqual([])
   expect(provider.analyze).not.toHaveBeenCalled()
+})
+
+it('reuses previews and starts the next download as soon as one of four finishes', async () => {
+  const { request, client, images } = await fixture(['purple', 'orange', 'white'])
+  const { id } = await request(previewPath, { link })
+  const release: (() => void)[] = []
+  client.downloadSticker.mockImplementation((fileId) => {
+    return new Promise<Buffer>((resolve) => {
+      release.push(() => resolve(images.get(fileId)!))
+    })
+  })
+
+  const confirmation = request(confirmPath, { id })
+  try {
+    await vi.waitFor(() => expect(release).toHaveLength(4))
+    release[1]()
+    await vi.waitFor(() => expect(release).toHaveLength(5))
+  } finally {
+    client.downloadSticker.mockImplementation(async (fileId) => images.get(fileId)!)
+    for (const finish of release) finish()
+    await confirmation
+  }
+  expect(client.downloadSticker.mock.calls.map(([fileId]) => fileId)).toEqual([...images.keys()])
+  expect((await confirmation).queued).toBe(0)
 })
 
 it('preserves a same-title local set and uses both set names for shared artwork', async () => {

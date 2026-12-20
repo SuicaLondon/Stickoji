@@ -37,22 +37,28 @@ export function createTelegramImportService(
   ) {
     const previews = new Map(samples.map((file) => [file.fileId, file]))
     const staged: StagedTelegramSticker[] = []
-    for (let start = 0; start < files.length; start += downloadConcurrency) {
-      signal?.throwIfAborted()
-      const batch = files.slice(start, start + downloadConcurrency)
-      const results = await Promise.allSettled(
-        batch.map(async (file) => {
-          const sample = previews.get(file.fileId)
-          // Previews already validated these exact Telegram files.
-          if (sample) return sample
+    const pending = files.entries()
+    let failed = false
+    async function worker() {
+      for (const [index, file] of pending) {
+        if (failed || signal?.aborted) return
+        const sample = previews.get(file.fileId)
+        if (sample) {
+          staged[index] = sample
+          continue
+        }
+        try {
           const bytes = await client.downloadSticker(file.fileId, signal)
-          return { ...file, ...(await inspectAsset(bytes)) }
-        }),
-      )
-      for (const result of results) {
-        if (result.status === 'rejected') throw result.reason
-        staged.push(result.value)
+          staged[index] = { ...file, ...(await inspectAsset(bytes)) }
+        } catch (error) {
+          failed = true
+          throw error
+        }
       }
+    }
+    const results = await Promise.allSettled(Array.from({ length: downloadConcurrency }, worker))
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
     }
     signal?.throwIfAborted()
     return staged

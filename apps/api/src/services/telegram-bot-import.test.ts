@@ -1,5 +1,5 @@
-import { expect, it, vi } from 'vitest'
-import type { createTelegramClient } from '../platform/telegram/client.js'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { TelegramApiError, type createTelegramClient } from '../platform/telegram/client.js'
 import { createTelegramBotImport } from './telegram-bot-import.js'
 
 const collection = { id: 'f6e8d0a3-980d-4ebf-9417-12cde6b343ea', name: 'Cats' }
@@ -8,9 +8,140 @@ const admin = { id: 1 }
 const privateChat = { id: 1, type: 'private' }
 const sticker = { set_name: 'CatsSet' }
 
+const imported = {
+  ok: true,
+  value: { name: 'Cats Set', setId: 'set', stickerIds: ['one'], queued: 0 },
+}
+const added = 'Added Cats Set to Cats. Stickers: 1.'
+const receiptButtons = [
+  [
+    { text: 'Change collection', callback_data: 'import:choose' },
+    { text: 'Done', callback_data: 'import:done' },
+  ],
+]
+
+async function importSession() {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const signal = new AbortController().signal
+  const client = {
+    sendMessage: vi.fn().mockResolvedValue({ message_id: 42 }),
+    editMessageText: vi.fn().mockResolvedValue({ message_id: 42 }),
+    answerCallbackQuery: vi.fn(),
+  }
+  const importIntoCollection = vi.fn().mockResolvedValue(imported)
+  const handle = createTelegramBotImport(
+    client,
+    {
+      ownerIds: new Set(),
+      adminGrant: async () => 'grant-a',
+      username: 'SampleBot',
+      listCollections: async () => [collection],
+      importIntoCollection,
+    },
+    signal,
+  )
+  await handle({ update_id: 1, message: { chat: privateChat, from: admin, text: '/import' } })
+  client.sendMessage.mockClear()
+  const sendSticker = () =>
+    handle({ update_id: 2, message: { chat: privateChat, from: admin, sticker } })
+  return { client, signal, importIntoCollection, sendSticker }
+}
+
+it('sends only a receipt for a fast import', async () => {
+  const { client, signal, sendSticker } = await importSession()
+  await sendSticker()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
+    1,
+    expect.stringContaining(added),
+    signal,
+    receiptButtons,
+  )
+  expect(client.editMessageText).not.toHaveBeenCalled()
+})
+
+it.each([
+  { result: imported, text: added },
+  { result: { ok: false, reason: 'upstream' }, text: 'Telegram could not provide' },
+])('updates the one-second notice with "$text" and import controls', async ({ result, text }) => {
+  const { client, signal, importIntoCollection, sendSticker } = await importSession()
+  importIntoCollection.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 14000))
+    return result
+  })
+  const done = sendSticker()
+  await vi.advanceTimersByTimeAsync(999)
+  expect(client.sendMessage).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
+    1,
+    'Importing CatsSet into Cats…',
+    expect.any(AbortSignal),
+  )
+  expect(client.editMessageText).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(13000)
+  await done
+  expect(client.sendMessage).toHaveBeenCalledOnce()
+  expect(client.editMessageText).toHaveBeenCalledExactlyOnceWith(
+    1,
+    42,
+    expect.stringContaining(text),
+    signal,
+    receiptButtons,
+  )
+  expect(importIntoCollection).toHaveBeenCalledOnce()
+})
+
+it('waits for an in-flight notice and retries a throttled edit on the same message', async () => {
+  const { client, importIntoCollection, sendSticker } = await importSession()
+  importIntoCollection.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    return imported
+  })
+  client.sendMessage.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return { message_id: 99 }
+  })
+  client.editMessageText.mockRejectedValueOnce(new TelegramApiError('editMessageText', 429, 1))
+  const done = sendSticker()
+  await vi.advanceTimersByTimeAsync(1200)
+  expect(client.editMessageText).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1200)
+  await done
+  expect(client.editMessageText.mock.calls.map((call) => call[1])).toEqual([99, 99])
+  expect(client.sendMessage).toHaveBeenCalledOnce()
+  expect(importIntoCollection).toHaveBeenCalledOnce()
+})
+
+it.each(['sendMessage', 'editMessageText'] as const)(
+  'falls back to a receipt if %s fails without importing again',
+  async (method) => {
+    const { client, signal, importIntoCollection, sendSticker } = await importSession()
+    client[method].mockRejectedValueOnce(new Error())
+    importIntoCollection.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      return imported
+    })
+    const done = sendSticker()
+    await vi.advanceTimersByTimeAsync(2000)
+    await done
+    expect(client.sendMessage).toHaveBeenCalledTimes(2)
+    expect(client.sendMessage).toHaveBeenLastCalledWith(
+      1,
+      expect.stringContaining(added),
+      signal,
+      receiptButtons,
+    )
+    expect(importIntoCollection).toHaveBeenCalledOnce()
+  },
+)
+
 it.each(['owner', 'admin'])('guides an %s when no collections exist', async (role) => {
   const signal = new AbortController().signal
-  const client = { sendMessage: vi.fn(), answerCallbackQuery: vi.fn() }
+  const client = { sendMessage: vi.fn(), editMessageText: vi.fn(), answerCallbackQuery: vi.fn() }
   const options = {
     ownerIds: new Set(role === 'owner' ? ['1'] : []),
     adminGrant: async () => 'grant-a',
@@ -56,7 +187,7 @@ it('keeps a hosted import prompt waiting when Telegram retries an older sticker'
     ok: true,
     value: { name: 'Sample', setId: 'set', stickerIds: ['one'], queued: 0 },
   })
-  const client = { sendMessage: vi.fn(), answerCallbackQuery: vi.fn() }
+  const client = { sendMessage: vi.fn(), editMessageText: vi.fn(), answerCallbackQuery: vi.fn() }
   const handle = createTelegramBotImport(
     client,
     {
@@ -84,6 +215,7 @@ it('keeps a collection open for consecutive sets until cancelled or restarted', 
   let messageId = 0
   const client = {
     sendMessage: vi.fn(async () => ({ message_id: ++messageId })),
+    editMessageText: vi.fn(),
     answerCallbackQuery: vi.fn(async () => true as const),
   }
   const listCollections = vi.fn(async () => [collection, other])
@@ -192,6 +324,7 @@ it('isolates owners with overlapping private import prompts and matching message
       prompts.set(chatId, message_id)
       return { message_id }
     }),
+    editMessageText: vi.fn(),
     answerCallbackQuery: vi.fn(async () => true as const),
   }
   const importIntoCollection = vi.fn().mockResolvedValue({
@@ -261,6 +394,7 @@ it('uses the only collection immediately when an administrator sends /import', a
   const signal = new AbortController().signal
   const client = {
     sendMessage: vi.fn(async () => ({ message_id: 1 })),
+    editMessageText: vi.fn(),
     answerCallbackQuery: vi.fn(async () => true as const),
   }
   const importIntoCollection = vi.fn().mockResolvedValue({
@@ -304,6 +438,7 @@ it('rejects pending prompts after revocation, re-invitation or an access check f
   let messageId = 0
   const client = {
     sendMessage: vi.fn(async () => ({ message_id: ++messageId })),
+    editMessageText: vi.fn(),
     answerCallbackQuery: vi.fn(async () => true as const),
   }
   const adminGrant = vi.fn<() => Promise<string | undefined>>().mockResolvedValue('grant-a')
@@ -388,6 +523,7 @@ function batchFixture() {
     sendMessage: vi.fn<ReturnType<typeof createTelegramClient>['sendMessage']>(async () => ({
       message_id: ++messageId,
     })),
+    editMessageText: vi.fn(),
     answerCallbackQuery: vi.fn(async () => true as const),
   }
   const listCollections = vi.fn().mockResolvedValue([collection, other])
