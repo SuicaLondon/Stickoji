@@ -5,12 +5,13 @@ import { zhTW } from '../../locales/zh-TW'
 import { detectLocale, interpolate, isLocale, type Locale } from '../../utils/i18n/locale'
 
 const resources = { en, 'zh-TW': zhTW }
-const storageKey = 'sticko.locale'
+const storageKey = 'stickoji.locale'
 
 // A manual choice is a per-browser convenience; without one the browser languages decide.
 function initialLocale(): Locale {
   try {
-    const saved = window.localStorage.getItem(storageKey)
+    const saved =
+      window.localStorage.getItem(storageKey) ?? window.localStorage.getItem('sticko.locale')
     if (isLocale(saved)) return saved
   } catch {
     // Storage can be unavailable; fall back to browser preferences.

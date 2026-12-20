@@ -24,7 +24,7 @@ const origin = 'http://127.0.0.1:5173'
 const ownerId = '1234'
 const options = {
   cookieKey: 'test-only-key',
-  botUsername: vi.fn(async () => 'StickoTestBot'),
+  botUsername: vi.fn(async () => 'StickojiTestBot'),
   origin,
   login: {
     authorize: ({ state }: LoginProof) => 'https://example.test/oauth?state=' + state,
@@ -88,7 +88,7 @@ function fixture(...ids: string[]) {
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
     const { id, expiresAt, link } = (await response.json()) as Record<string, string>
-    const match = /^https:\/\/t\.me\/StickoTestBot\?start=invite_([a-zA-Z0-9_-]{43})$/.exec(link)
+    const match = /^https:\/\/t\.me\/StickojiTestBot\?start=invite_([a-zA-Z0-9_-]{43})$/.exec(link)
     expect(match).toBeTruthy()
     return { id, expiresAt, token: match![1] }
   }

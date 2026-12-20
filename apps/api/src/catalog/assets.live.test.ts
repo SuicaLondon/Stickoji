@@ -79,7 +79,7 @@ async function webm(directory: string) {
 it.runIf(process.env.LIVE_MEDIA === '1').each(['tgs', 'png', 'webm'])(
   'renders the four ordered colors of a real %s animation',
   async (format) => {
-    const dir = await mkdtemp(join(tmpdir(), 'sticko-render-'))
+    const dir = await mkdtemp(join(tmpdir(), 'stickoji-render-'))
     try {
       let assets = createAssets(dir)
       if (process.env.PORTABLE_MEDIA === '1') assets = createStickerAssets(dir, portableFrames())

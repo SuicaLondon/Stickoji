@@ -31,7 +31,7 @@ it('answers a private Start command and advances past the whole update batch', a
   const handleCollections = createTelegramCollections(
     client,
     repository,
-    'StickoTestBot',
+    'StickojiTestBot',
     stop.signal,
   )
   await runTelegramBot(client, stop.signal, { handleCollections })
@@ -42,7 +42,7 @@ it('answers a private Start command and advances past the whole update batch', a
   expect(fetcher).toHaveBeenNthCalledWith(
     2,
     `${endpoint}/sendMessage`,
-    expect.objectContaining({ body: '{"chat_id":1,"text":"Welcome to Sticko!"}' }),
+    expect.objectContaining({ body: '{"chat_id":1,"text":"Welcome to Stickoji!"}' }),
   )
   expect(fetcher).toHaveBeenNthCalledWith(
     3,
@@ -100,7 +100,7 @@ it('uses the Telegram sender to subscribe from a private share link', async () =
   const handleCollections = createTelegramCollections(
     client,
     repository,
-    'StickoTestBot',
+    'StickojiTestBot',
     stop.signal,
   )
   await runTelegramBot(client, stop.signal, { handleCollections })

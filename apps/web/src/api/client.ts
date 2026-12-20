@@ -1,8 +1,8 @@
 import type { GetPath, GetResponse, PostBody, PostPath, PostResponse } from '../types/api'
 import type { paths } from '../types/openapi'
 
-export const sessionExpired = 'sticko:session-expired'
-export const accessDenied = 'sticko:access-denied'
+export const sessionExpired = 'stickoji:session-expired'
+export const accessDenied = 'stickoji:access-denied'
 let pending = new AbortController()
 
 export function abortRequests() {

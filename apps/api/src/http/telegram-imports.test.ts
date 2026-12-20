@@ -38,7 +38,7 @@ beforeEach(async () => {
     db = await testDatabase()
     dispose = () => db.end()
   }
-  directory = await mkdtemp(join(tmpdir(), 'sticko-telegram-'))
+  directory = await mkdtemp(join(tmpdir(), 'stickoji-telegram-'))
 }, 20_000)
 
 afterEach(async () => {

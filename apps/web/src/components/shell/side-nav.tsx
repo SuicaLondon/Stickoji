@@ -24,9 +24,9 @@ export function SideNav({
     <header className="flex flex-wrap items-center gap-1.5 bg-cover p-3 text-paper sm:gap-3 lg:h-full lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-6 lg:overflow-y-auto lg:px-4 lg:pt-6 lg:pb-5">
       <a
         href={routeHref('library')}
-        className="mr-auto flex items-center gap-2 rounded-control font-display text-heading focus-visible:outline-paper lg:mx-2"
+        className="mr-auto flex items-center gap-1 rounded-control font-display text-heading focus-visible:outline-paper sm:gap-2 lg:mx-2"
       >
-        <img src="/art/sticko.png" alt="" className="size-10 sticker-float" />
+        <img src="/art/stickoji.png" alt="" className="size-8 sticker-float sm:size-10" />
         {messages.app.name}
       </a>
       <nav

@@ -31,7 +31,7 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
         <div className="flex flex-col bg-cover px-5 py-4 text-paper md:p-8">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-display text-heading">
-              <img src="/art/sticko.png" alt="" className="size-10 sticker-float" />
+              <img src="/art/stickoji.png" alt="" className="size-10 sticker-float" />
               {messages.app.name}
             </span>
             <LanguageSwitch />

@@ -14,19 +14,19 @@ type Pack = { title: string; type?: TelegramStickerSet['sticker_type']; colors: 
 // Each face's color decides the simulated analysis (see e2e-server), so a set analyzes
 // predictably. Every face is unique, so no two stickers share a digest.
 const packs: Record<string, Pack> = {
-  e2e_garden_by_sticko_bot: {
+  e2e_garden_by_stickoji_bot: {
     title: 'Garden Friends',
     colors: ['#3fa34d', '#e0457b', '#f2b61f', '#2f7fd6', '#8a5ad6'],
   },
-  e2e_cleared_by_sticko_bot: { title: 'Cleared Pals', colors: ['#f2c12e', '#2f6fd6'] },
-  e2e_flaky_by_sticko_bot: {
+  e2e_cleared_by_stickoji_bot: { title: 'Cleared Pals', colors: ['#f2c12e', '#2f6fd6'] },
+  e2e_flaky_by_stickoji_bot: {
     title: 'Flaky Weather',
     colors: ['#14a394', '#d6402f', '#f0a020', '#5a7bd8'],
   },
-  e2e_emoji_by_sticko_bot: { title: 'Emoji Only', type: 'custom_emoji', colors: ['#f2c12e'] },
+  e2e_emoji_by_stickoji_bot: { title: 'Emoji Only', type: 'custom_emoji', colors: ['#f2c12e'] },
 }
 
-const flaky = 'e2e_flaky_by_sticko_bot'
+const flaky = 'e2e_flaky_by_stickoji_bot'
 
 function seed(text: string) {
   let value = 7

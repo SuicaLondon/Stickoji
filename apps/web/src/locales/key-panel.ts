@@ -1,8 +1,8 @@
 export const keyPanelEn = {
   title: 'OpenAI keys',
   add: 'Add key',
-  environment: 'Sticko is using the server’s OPENAI_API_KEY.',
-  managed: 'The server’s OPENAI_API_KEY is inactive. Sticko tries lower priority numbers first.',
+  environment: 'Stickoji is using the server’s OPENAI_API_KEY.',
+  managed: 'The server’s OPENAI_API_KEY is inactive. Stickoji tries lower priority numbers first.',
   setup:
     'Read only. Set OPENAI_KEY_ENCRYPTION_KEY on the API server and bot, then restart both to manage keys.',
   hostedSetup:
@@ -33,7 +33,7 @@ export const keyPanelEn = {
   remove: 'Remove',
   confirmDisable: 'Disable key •••• {suffix}?',
   confirmRemove: 'Remove key •••• {suffix}?',
-  erase: 'Sticko will erase the key and keep its usage history. You can add it again later.',
+  erase: 'Stickoji will erase the key and keep its usage history. You can add it again later.',
   last: 'This is the last enabled key. AI work will pause until you enable or add a key. The server key stays inactive.',
   added: 'Key added. Use Check to verify access.',
   updated: 'Key •••• {suffix} updated.',
@@ -57,8 +57,8 @@ export const keyPanelEn = {
 export const keyPanelZh = {
   title: 'OpenAI 金鑰',
   add: '新增金鑰',
-  environment: 'Sticko 正在使用伺服器的 OPENAI_API_KEY。',
-  managed: '伺服器的 OPENAI_API_KEY 已停用。Sticko 會優先使用順位數字較小的金鑰。',
+  environment: 'Stickoji 正在使用伺服器的 OPENAI_API_KEY。',
+  managed: '伺服器的 OPENAI_API_KEY 已停用。Stickoji 會優先使用順位數字較小的金鑰。',
   setup:
     '目前僅供檢視。請在 API 伺服器和機器人設定 OPENAI_KEY_ENCRYPTION_KEY，並重新啟動兩者，才能管理金鑰。',
   hostedSetup:
@@ -87,7 +87,7 @@ export const keyPanelZh = {
   remove: '移除',
   confirmDisable: '停用金鑰 •••• {suffix}？',
   confirmRemove: '移除金鑰 •••• {suffix}？',
-  erase: 'Sticko 會刪除金鑰並保留用量紀錄。若要再次使用，請重新新增。',
+  erase: 'Stickoji 會刪除金鑰並保留用量紀錄。若要再次使用，請重新新增。',
   last: '這是最後一把已啟用的金鑰。AI 工作將暫停，直到你啟用或新增金鑰。伺服器的預設金鑰不會恢復。',
   added: '已新增金鑰。請按「檢查」確認存取權。',
   updated: '已更新金鑰 •••• {suffix}。',

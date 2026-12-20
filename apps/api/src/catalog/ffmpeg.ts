@@ -14,7 +14,7 @@ export async function ffmpegFrames(
   positions: number[],
   executable = 'ffmpeg',
 ) {
-  const temp = await mkdtemp(join(tmpdir(), 'sticko-video-'))
+  const temp = await mkdtemp(join(tmpdir(), 'stickoji-video-'))
   try {
     const input = join(temp, 'original')
     await writeFile(input, bytes, { mode: 0o600 })
@@ -31,7 +31,7 @@ export async function ffmpegFrames(
     const prefix: string[] = []
     if (process.platform === 'linux' && executable !== 'ffmpeg') {
       program = '/bin/sh'
-      prefix.push('-c', 'ulimit -v 524288 && exec "$@"', 'sticko-decoder', executable)
+      prefix.push('-c', 'ulimit -v 524288 && exec "$@"', 'stickoji-decoder', executable)
     }
     await promisify(execFile)(
       program,

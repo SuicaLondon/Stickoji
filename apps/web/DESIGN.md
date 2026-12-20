@@ -1,5 +1,5 @@
 ---
-name: Sticko dashboard
+name: Stickoji dashboard
 description: A local sticker album for importing, checking, curating and searching stickers.
 colors:
   canvas: '#fbf3e4'
@@ -245,7 +245,7 @@ components:
     rounded: '{rounded.panel}'
 ---
 
-# Design System: Sticko dashboard
+# Design System: Stickoji dashboard
 
 ## Overview
 
@@ -402,7 +402,7 @@ Tactile, rounded pills.
 
 ### Navigation
 
-The spine places the Sticko illustration beside the Fredoka wordmark, with seven 2.5rem navigation pills and a language switch at the bottom. The compact top bar uses 2.25rem pills with short labels and no icons. Pills share each row equally.
+The spine places the Stickoji illustration beside the Fredoka wordmark, with seven 2.5rem navigation pills and a language switch at the bottom. The compact top bar uses 2.25rem pills with short labels and no icons. Pills share each row equally.
 
 Use on-cover text, cover-hover on hover and a paper focus outline. The current page uses `aria-current="page"`, a cream ground, cover-deep text and the page shadow. Library and Queue show nonzero badges in on-cover on cover-deep, switching to cover-deep on cover-soft for the current page.
 

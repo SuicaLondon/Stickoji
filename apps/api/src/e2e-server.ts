@@ -175,7 +175,7 @@ if (process.argv.includes('--live-telegram')) {
   telegramMode = 'live'
 }
 // Concurrent suites and interrupted runs must never delete one another's data.
-const directory = await mkdtemp(join(tmpdir(), 'sticko-e2e-'))
+const directory = await mkdtemp(join(tmpdir(), 'stickoji-e2e-'))
 const { db, dispose } = await dockerFixture('e2e_')
 const assets = createAssets(directory)
 const { app, worker } = createRuntime(db, assets, provider, telegram)
@@ -203,7 +203,7 @@ if (providerMode === 'simulated' && telegramMode === 'simulated') {
 }
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 4311 }, () =>
   console.log(
-    `Sticko e2e API (${providerMode} provider, ${telegramMode} Telegram): http://127.0.0.1:4311/docs`,
+    `Stickoji e2e API (${providerMode} provider, ${telegramMode} Telegram): http://127.0.0.1:4311/docs`,
   ),
 )
 const stop = new AbortController()

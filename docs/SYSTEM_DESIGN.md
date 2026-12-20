@@ -1,4 +1,4 @@
-# Sticko system design
+# Stickoji system design
 
 Start with the [README](../README.md) for setup and the [glossary](../GLOSSARY.md)
 for terminology. The dashboard and bot share a PostgreSQL catalog. Each process can

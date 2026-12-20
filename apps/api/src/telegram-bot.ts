@@ -32,7 +32,7 @@ try {
     await client.enableInlineSearch(stop.signal)
     console.log('Telegram inline mode is enabled.')
   }
-  console.log(`Sticko Telegram bot: https://t.me/${username}`)
+  console.log(`Stickoji Telegram bot: https://t.me/${username}`)
   let localWorker: ReturnType<typeof createRuntime>['worker'] | undefined
   const handlers = createBotHandlers(db, {
     client,

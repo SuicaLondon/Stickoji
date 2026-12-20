@@ -1,4 +1,4 @@
-# Sticko glossary
+# Stickoji glossary
 
 ## Access
 
@@ -15,7 +15,7 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Library          | All imported stickers, including unassigned ones.                                                                                                                                     |
 | Sticker          | One distinct piece of artwork, static, animated or video. Identical originals share a record.                                                                                         |
-| Sticker set      | A named group imported from Telegram. Sticko keeps a local snapshot of its members.                                                                                                   |
+| Sticker set      | A named group imported from Telegram. Stickoji keeps a local snapshot of its members.                                                                                                   |
 | Collection       | An administrator's selection of stickers. Several collections can contain the same sticker.                                                                                           |
 | Set follow       | A collection includes the saved members of a set. It does not schedule upstream synchronization.                                                                                      |
 | Direct inclusion | One sticker belongs to a collection independently of followed sets.                                                                                                                   |

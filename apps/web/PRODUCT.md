@@ -50,7 +50,7 @@ searchable while a reviewer compares the new analysis with the current version.
 
 ## Brand Commitments
 
-Use the [Sticko album design](DESIGN.md). Give the original artwork visual priority and keep
+Use the [Stickoji album design](DESIGN.md). Give the original artwork visual priority and keep
 status, controls and labels legible around it.
 
 ## Evidence on Hand

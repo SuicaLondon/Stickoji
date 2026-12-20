@@ -2,7 +2,7 @@ name: PR preview
 
 on:
   workflow_run:
-    workflows: [Verify Sticko, PR closed]
+    workflows: [Verify Stickoji, PR closed]
     types: [completed]
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 15
     environment: preview
     concurrency:
-      group: sticko-pr-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.display_title }}
+      group: stickoji-pr-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.display_title }}
       cancel-in-progress: false
     env:
       PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.display_title }}
@@ -103,5 +103,5 @@ jobs:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
         run: |
           gh api --silent --method POST "repos/$GITHUB_REPOSITORY/statuses/$BUILD_SHA" \
-            -f state=success -f context='Sticko preview' -f target_url="$PREVIEW_URL" \
+            -f state=success -f context='Stickoji preview' -f target_url="$PREVIEW_URL" \
             -f description='Open this pull request preview'
