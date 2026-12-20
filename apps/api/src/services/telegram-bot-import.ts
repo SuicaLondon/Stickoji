@@ -9,7 +9,10 @@ import {
 import type { createTelegramBotState } from '../repositories/telegram-bot-state.js'
 import type { createTelegramImportService } from './telegram-imports.js'
 
-type Client = Pick<ReturnType<typeof createTelegramClient>, 'sendMessage' | 'answerCallbackQuery'>
+type Client = Pick<
+  ReturnType<typeof createTelegramClient>,
+  'sendMessage' | 'editMessageText' | 'answerCallbackQuery'
+>
 type Collection = { id: string; name: string }
 type Options = {
   ownerIds: ReadonlySet<string>
@@ -142,9 +145,20 @@ export function createTelegramBotImport(client: Client, options: Options, signal
     await states.save({ sender, stage: 'batch', messageId: message_id, collection })
   }
 
-  async function replyToSticker(chatId: number, text: string) {
-    const send = () =>
-      client.sendMessage(chatId, text + '\nSend another sticker or tap Done.', signal, controls)
+  async function replyToSticker(chatId: number, text: string, progressId?: number) {
+    const receipt = text + '\nSend another sticker or tap Done.'
+    async function send() {
+      if (progressId !== undefined) {
+        try {
+          return await client.editMessageText(chatId, progressId, receipt, signal, controls)
+        } catch (error) {
+          if (signal.aborted || (error instanceof TelegramApiError && error.statusCode === 429))
+            throw error
+          // The user may have deleted the progress message during the download.
+        }
+      }
+      return client.sendMessage(chatId, receipt, signal, controls)
+    }
     try {
       await send()
     } catch (error) {
@@ -174,20 +188,32 @@ export function createTelegramBotImport(client: Client, options: Options, signal
       return replyToSticker(chatId, 'This sticker does not belong to a set.')
     }
 
+    // Start the import immediately. Only slow imports need a message to update.
+    let progress: Promise<number | undefined> | undefined
+    const timer = setTimeout(() => {
+      if (signal.aborted) return
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(2500)])
+      progress = client
+        .sendMessage(chatId, `Importing ${setName} into ${collection.name}…`, deadline)
+        .then((message) => message.message_id)
+        .catch(() => undefined)
+    }, 1000)
     const result = await options
       .importIntoCollection(setName, collection.id, signal, grant)
       .catch(() => {
         console.error('Could not save the Telegram sticker set.')
         return undefined
       })
+      .finally(() => clearTimeout(timer))
+    const progressId = await progress
     if (!result?.ok) {
       let reason = 'Could not save the sticker set.'
       if (result) reason = errors[result.reason]
-      return replyToSticker(chatId, reason)
+      return replyToSticker(chatId, reason, progressId)
     }
     const { name, stickerIds } = result.value
     const receipt = `Added ${name} to ${collection.name}. Stickers: ${stickerIds.length}.`
-    await replyToSticker(chatId, receipt)
+    await replyToSticker(chatId, receipt, progressId)
     console.log('Replied to a Telegram sticker set import.')
   }
 
