@@ -2,8 +2,12 @@ import { LogOut } from 'lucide-react'
 import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { pages, routeHref, type Page } from '../../hooks/app/use-route'
+import { PlaybackButton } from '../sticker/playback-button'
 import { LanguageSwitch } from './language-switch'
 import { NavItem } from './nav-item'
+
+const actionClass =
+  'flex size-9 shrink-0 items-center justify-center gap-2 rounded-full font-semibold text-on-cover hover:bg-cover-hover focus-visible:outline-paper lg:h-10 lg:w-full lg:justify-start lg:px-3'
 
 // The album cover: a red spine on wide screens, a red top bar with rows of pills below 64rem.
 // Each row of pills shares its width evenly, however many pages fit on it.
@@ -39,6 +43,7 @@ export function SideNav({
           />
         ))}
       </nav>
+      <PlaybackButton navClassName={actionClass} />
       {account && (
         <div className="max-lg:order-1">
           <button
@@ -47,7 +52,7 @@ export function SideNav({
             title={messages.management.signOut}
             disabled={account.signingOut}
             onClick={() => void account.signOut()}
-            className="flex size-9 items-center justify-center gap-2 rounded-full font-semibold text-on-cover hover:bg-cover-hover focus-visible:outline-paper lg:h-10 lg:w-full lg:justify-start lg:px-3"
+            className={actionClass}
           >
             <LogOut aria-hidden className="size-4" />
             <span className="max-lg:hidden">{messages.management.signOut}</span>

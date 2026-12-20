@@ -17,6 +17,8 @@ export const zhTW: Messages = {
     unavailable: '線上管理介面不支援這項操作。',
     previewNoMedia: '目前無法顯示貼圖。',
     language: '介面語言',
+    pausePreviews: '暫停貼圖預覽',
+    playPreviews: '播放貼圖預覽',
     previewDown: '無法連線到管理介面 API。請檢查部署設定後重試。',
     apiDown: '無法連線到本機 API。請以 pnpm dev 啟動後再試一次。',
     retry: '重試',

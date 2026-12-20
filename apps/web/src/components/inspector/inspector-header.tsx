@@ -1,6 +1,7 @@
 import type { Sticker } from '../../types/api'
 import { catalogCode } from '../../utils/sticker/catalog-code'
 import { MotionLabel } from '../sticker/motion-label'
+import { PlaybackButton } from '../sticker/playback-button'
 import { CloseButton } from '../ui/close-button'
 
 export function InspectorHeader({ sticker, onClose }: { sticker: Sticker; onClose: () => void }) {
@@ -13,7 +14,10 @@ export function InspectorHeader({ sticker, onClose }: { sticker: Sticker; onClos
       <span className="text-small text-muted">
         <MotionLabel moving={sticker.moving} />
       </span>
-      <CloseButton onClick={onClose} className="ml-auto" />
+      <div className="ml-auto flex items-center gap-1">
+        {sticker.moving && <PlaybackButton />}
+        <CloseButton onClick={onClose} />
+      </div>
     </div>
   )
 }

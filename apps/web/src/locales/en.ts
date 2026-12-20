@@ -18,6 +18,8 @@ export const en = {
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
+    pausePreviews: 'Pause previews',
+    playPreviews: 'Play previews',
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',

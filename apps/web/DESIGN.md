@@ -355,7 +355,7 @@ Depth is physical and warm: page panels sit slightly above the cream canvas, slo
 
 **The Alpha Edge Rule.** Artwork casts its shadow from its own alpha edge with `drop-shadow`, never a `box-shadow` rectangle.
 
-**The Still Album Rule.** Under `prefers-reduced-motion: reduce` the slot lift is disabled (no translate, no transition), and spinners and shimmer stop.
+**The Still Album Rule.** Under `prefers-reduced-motion: reduce` the slot lift is disabled (no translate, no transition), and spinners and shimmer stop. Animated previews in Library and Collections start still under this preference. Play previews and Pause previews share one setting across both pages. Put the control beside the language switch and repeat it for moving stickers in the inspector and review or comparison sheet so it remains reachable when the page behind is inert.
 
 ## Shapes
 
@@ -464,7 +464,7 @@ List followed sets first, then sets with selected stickers, then independent sti
 
 ### Collection Shelf
 
-Collections open on a shelf (`grid-cols-shelf`) of cards: a paper panel with 0.5rem padding and the page shadow, the cover in a square slot, the heading-size name on up to two lines, and one line with the number of sticker sets, the number of stickers and the analysis marks. The whole card is one link. Hover or focus raises the float shadow. Animated covers and sticker tiles play when visible, stop offscreen and restart when they return. Show a still preview when the system requests reduced motion. The shelf ends with the New collection card, a dashed line-strong panel of the same size holding the name field and Create, the shelf's one cover-red action. Creating a collection opens its page.
+Collections open on a shelf (`grid-cols-shelf`) of cards: a paper panel with 0.5rem padding and the page shadow, the cover in a square slot, the heading-size name on up to two lines, and one line with the number of sticker sets, the number of stickers and the analysis marks. The whole card is one link. Hover or focus raises the float shadow. When playback is enabled, animated covers and sticker tiles play when visible, stop offscreen and restart when they return. The shelf ends with the New collection card, a dashed line-strong panel of the same size holding the name field and Create, the shelf's one cover-red action. Creating a collection opens its page.
 
 ### Collection Page
 

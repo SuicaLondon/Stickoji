@@ -9,7 +9,9 @@ import { cn } from '../../utils/shared/cn'
 import { TgsPlayer } from './tgs-player'
 
 // Outside Library and Collections, each preview controls its own playback.
-export const StickerAutoplay = createContext<boolean | undefined>(undefined)
+export const StickerPlayback = createContext<{ playing: boolean; toggle: () => void } | undefined>(
+  undefined,
+)
 
 type Props = {
   art: Artwork
@@ -68,7 +70,7 @@ function HostedImage({ art, label, fallbackText }: Props) {
 
 function DeferredArt(props: Props) {
   const { art, className } = props
-  const autoplay = useContext(StickerAutoplay)
+  const autoplay = useContext(StickerPlayback)?.playing
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   // Wait for the slot to enter the scroll area before starting any media request.
   const observe = useCallback((slot: HTMLSpanElement | null) => {
