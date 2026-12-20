@@ -1,10 +1,10 @@
-import { api, expect, seedCatalog, settle, test } from './test'
+import { api, expect, mockSync, seedCatalog, settle, test } from './test'
 
 test('the dashboard and queue stop polling when idle', async ({ page }) => {
   await page.clock.install()
   let reads = 0
   page.on('request', (request) => {
-    if (request.url() === `${api}/jobs`) reads++
+    if (request.url() === `${api}/jobs` || request.url() === `${api}/jobs/sync`) reads++
   })
   const stream = page.waitForResponse('**/api/jobs/events')
   await page.goto('/#/queue')
@@ -218,9 +218,7 @@ test('holds identify the operation and key without offering to replay unrelated 
   })
   // This job failed on a later attempt. Recording the older charge must not retry it.
   const attempt = crypto.randomUUID()
-  await page.route('**/api/jobs', (route) =>
-    route.fulfill({ json: [{ id: job, attempt_id: attempt, state: 'failed' }] }),
-  )
+  await mockSync(page, 'jobs', [{ id: job, attempt_id: attempt, state: 'failed' }])
   await page.goto('/#/usage')
   const articles = page.getByRole('article')
   await expect(articles).toHaveCount(3)

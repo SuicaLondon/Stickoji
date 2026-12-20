@@ -101,9 +101,10 @@ const unavailable = { status: 503, contentType: 'application/json', body: '{"err
 async function holdJobSnapshot(page: Page) {
   const jobs = await page.request.get(`${api}/jobs`)
   expect(jobs.ok()).toBe(true)
-  const json = await jobs.json()
+  // Resume from the earliest cursor so the first live read sees every intervening change.
+  const json = { cursor: '1', reset: true, items: await jobs.json() }
   let held = true
-  await page.route('**/api/jobs', (route) => {
+  await page.route('**/api/jobs/sync', (route) => {
     if (held) return route.fulfill({ json })
     return route.continue()
   })
@@ -785,7 +786,7 @@ test('a retried lookup reaches a collection that listed the sticker meanwhile', 
   })
   await expect(review).toContainText(/Search in .*Shared space.* now uses the new version\./)
   await expect(review).not.toContainText('in no collection')
-  await page.unroute('**/api/jobs')
+  await page.unroute('**/api/jobs/sync')
 
   // Taken out again, the next publication says so once its lookup succeeds.
   const removed = await page.request.post(`${api}/collections/sticker`, {

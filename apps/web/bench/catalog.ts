@@ -143,6 +143,7 @@ export function createCatalog(size: number) {
       error: errorOf(state),
       created_at: created,
       updated_at: created,
+      redeliverable: false,
     })
   }
   const publish = (sticker: BenchSticker, n: number) => {
@@ -187,12 +188,13 @@ export function createCatalog(size: number) {
   }
   const batch = Math.max(20, Math.floor(size * 0.3))
   const batchStart = cursor
+  const batchMinute = Math.max(10_000, batchStart)
   for (let k = 0; k < batch && cursor < size; k += 1) {
-    addJob(stickers[cursor], 'queued', 10_000)
+    addJob(stickers[cursor], 'queued', batchMinute)
     cursor += 1
   }
-  // The API lists jobs newest first.
-  jobs.reverse()
+  // The API lists jobs newest first, breaking ties by ascending ID.
+  jobs.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
 
   const usageRow = {
     period: '2026-11-30',
@@ -230,7 +232,7 @@ export function createCatalog(size: number) {
     usage: { daily: [usageRow], monthly: [usageRow], held },
     batchStart,
     revision: size,
-    clock: start + 10_001 * 60_000,
+    clock: start + (batchMinute + 1) * 60_000,
   }
   return state
 }
@@ -258,8 +260,7 @@ export function advanceBatch(catalog: Catalog, count: number) {
   catalog.clock += 4000
   const now = new Date(catalog.clock).toISOString()
   const open = catalog.jobs.filter((job) => job.state === 'queued' || job.state === 'running')
-  // Oldest first: the batch was inserted in order, and the list is newest first.
-  open.reverse()
+  // The batch was inserted in ID order.
   const finishing = open.slice(0, count)
   const byId = new Map(catalog.stickers.map((sticker, n) => [sticker.id, { sticker, n }]))
   const bound = new Set(catalog.bindings.map((binding) => binding.stickerId))
@@ -295,7 +296,7 @@ export function pendingCount(catalog: Catalog) {
 
 // Retry the whole batch, as an admin would after a provider outage. Retried jobs keep their IDs.
 export function requeueBatch(catalog: Catalog) {
-  const now = new Date(catalog.clock).toISOString()
+  const now = new Date(++catalog.clock).toISOString()
   for (const job of catalog.jobs) {
     if (job.created_at !== catalog.jobs[0].created_at) continue
     job.state = 'queued'

@@ -1,32 +1,33 @@
 import { useMutationState, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
-import { get, jobEventsUrl, post } from '../../api/client'
+import { useCallback, useEffect, useRef } from 'react'
+import { jobEventsUrl, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
+import { jobsQuery, type Snapshot } from '../../api/sync'
 import { hostedDashboard, hostedStickerAnalysis } from '../../dashboard'
 import type { Job, Sticker } from '../../types/api'
-import { hasPendingJobs, latestJobs, sameStickerIds } from '../../utils/queue/jobs'
+import { hasPendingJobs, latestJobs, sameIds } from '../../utils/queue/jobs'
 import { pendingDeadlines } from '../../utils/queue/hosted-progress'
 import { useAction } from '../app/use-action'
-
-const jobsQuery = {
-  queryKey: keys.jobs,
-  queryFn: ({ signal }: { signal: AbortSignal }) => get('/jobs', undefined, signal),
-}
 
 export function useJobs() {
   return useQuery({
     ...jobsQuery,
     // Keep progress moving through a temporary stream disconnect.
     refetchInterval: (query) => {
-      if (!hostedDashboard && hasPendingJobs(query.state.data)) return 2000
+      if (!hostedDashboard && hasPendingJobs(query.state.data?.items)) return 2000
       return false
     },
   })
 }
 
-// One fact about the queue. The caller renders again only when that fact changes, not on every
-// progress update. Pass a stable `select`.
-export const useJobFact = <T>(select: (jobs: Job[]) => T) => useQuery({ ...jobsQuery, select }).data
+// Select just the queue data a component needs. Pass a stable `select`.
+export const useJobSelection = <T>(select: (jobs: Job[]) => T) =>
+  useQuery({
+    ...jobsQuery,
+    select: useCallback(({ items }: Snapshot<Job>) => select(items), [select]),
+  })
+
+export const useJobFact = <T>(select: (jobs: Job[]) => T) => useJobSelection(select).data
 
 // The newest job of each given sticker, in the given order. It waits for a job list fetched
 // after the caller mounted, so a receipt never shows the states from before its import.
@@ -42,19 +43,15 @@ export const useRetryJob = () =>
   useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage], retryKey)
 
 // Refreshes the given queries only after a change from a previously loaded value.
-function useRefreshOnChange<T>(
-  value: T | undefined,
-  queryKeys: readonly QueryKey[],
-  same: (before: T, after: T) => boolean = Object.is,
-) {
+function useRefreshOnChange(value: Job[] | Sticker[] | undefined, queryKeys: readonly QueryKey[]) {
   const client = useQueryClient()
   const previous = useRef(value)
   useEffect(() => {
     const before = previous.current
     previous.current = value
-    if (before === undefined || value === undefined || same(before, value)) return
+    if (before === undefined || value === undefined || sameIds(before, value)) return
     for (const queryKey of queryKeys) void client.invalidateQueries({ queryKey })
-  }, [value, client, queryKeys, same])
+  }, [value, client, queryKeys])
 }
 
 // A new revision can change which characters a sticker shows and which subjects are unresolved.
@@ -73,8 +70,9 @@ if (!hostedDashboard) catalogKeys.push(keys.sets)
 const membershipKeys = [keys.collections, keys.sets, keys.scope]
 const usageKeys = [keys.usage]
 const reviewKeys = [keys.reviews]
+// One job can replace another in the same state between reads. Compare IDs, not counts.
 const inState = (jobs: Job[] | undefined, state: Job['state']) =>
-  jobs?.filter((job) => job.state === state).length
+  jobs?.filter((job) => job.state === state)
 
 // When a job finishes, refresh the stickers whose active revision may have changed. A job that
 // becomes held adds a held charge, and one that leaves held settled it. A reanalysis that ends
@@ -121,7 +119,7 @@ export function useQueueSync(jobs: Job[] | undefined, stickers: Sticker[] | unde
     }
   }, [client])
 
-  useRefreshOnChange(stickers, membershipKeys, sameStickerIds)
+  useRefreshOnChange(stickers, membershipKeys)
   useRefreshOnChange(inState(jobs, 'completed'), catalogKeys)
   useRefreshOnChange(inState(jobs, 'held'), usageKeys)
   useRefreshOnChange(inState(jobs, 'review'), reviewKeys)

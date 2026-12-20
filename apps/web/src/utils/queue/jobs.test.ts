@@ -1,15 +1,22 @@
 import { expect, it } from 'vitest'
 import { job, sticker } from '../../testing/fixtures'
-import { countJobs, hasPendingJobs, isOpen, latestJobs, sameStickerIds } from './jobs'
+import { countJobs, hasPendingJobs, isOpen, latestJobs, sameIds } from './jobs'
 
 it('refreshes membership on sticker additions, removals and replacements but not new revisions', () => {
   const original = [sticker('a'), sticker('b')]
-  expect(sameStickerIds(original, [sticker('a', { active_revision: 'new' }), sticker('b')])).toBe(
-    true,
-  )
-  expect(sameStickerIds(original, [...original, sticker('c')])).toBe(false)
-  expect(sameStickerIds(original, [sticker('a')])).toBe(false)
-  expect(sameStickerIds(original, [sticker('a'), sticker('c')])).toBe(false)
+  expect(sameIds(original, [sticker('a', { active_revision: 'new' }), sticker('b')])).toBe(true)
+  expect(sameIds(original, [...original, sticker('c')])).toBe(false)
+  expect(sameIds(original, [sticker('a')])).toBe(false)
+  expect(sameIds(original, [sticker('a'), sticker('c')])).toBe(false)
+})
+
+it('detects a replacement even when the number of jobs in review stays the same', () => {
+  expect(sameIds([job('1', { state: 'review' })], [job('2', { state: 'review' })])).toBe(false)
+})
+
+it('refreshes usage when a different attempt of the same job becomes held', () => {
+  const held = job('1', { state: 'held', attempt_id: 'first' })
+  expect(sameIds([held], [{ ...held, attempt_id: 'second' }])).toBe(false)
 })
 
 it('counts jobs for every queue filter', () => {

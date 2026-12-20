@@ -1,5 +1,5 @@
 import { collection, sticker, stickerSet } from '../src/testing/fixtures'
-import { api, expect, test } from './test'
+import { api, expect, mockSync, test } from './test'
 
 test.beforeEach(async ({ page }) => {
   await page.route(api + '/**', (route) => {
@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
       })
     return route.fulfill({ json: [] })
   })
+  await mockSync(page, 'jobs', [])
 })
 
 test('closing a deep-linked drawer focuses the sticker beyond the initial scroll area', async ({
@@ -22,8 +23,10 @@ test('closing a deep-linked drawer focuses the sticker beyond the initial scroll
   await page.setViewportSize({ width: 390, height: 844 })
   const ids = Array.from({ length: 24 }, (_, i) => String(i))
   const sets = ids.map((id) => stickerSet('set-' + id, [id]))
-  await page.route(api + '/stickers', (route) =>
-    route.fulfill({ json: ids.map((id) => sticker(id)) }),
+  await mockSync(
+    page,
+    'stickers',
+    ids.map((id) => sticker(id)),
   )
   await page.route(api + '/sets', (route) => route.fulfill({ json: sets }))
   const last = ids.at(-1)!
@@ -44,7 +47,7 @@ test('removing one of two direct picks keeps focus in the remaining group', asyn
   const waiting = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route(api + '/stickers', (route) => route.fulfill({ json: stickers }))
+  await mockSync(page, 'stickers', stickers)
   await page.route(api + '/collections/sticker', (route) => {
     picks = picks.filter((id) => id !== route.request().postDataJSON().stickerId)
     return route.fulfill({ json: {} })

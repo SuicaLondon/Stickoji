@@ -47,7 +47,9 @@ VITE_CATALOG_EDITS=true VITE_DASHBOARD_MEDIA=true VITE_STICKER_ANALYSIS=true \
   dashboard's 4-second poll run under Playwright's clock. The batch is requeued
   before it drains, so small libraries keep working. A timing pass records
   script and task time from Chrome's performance metrics, JSON requests and
-  uncompressed bytes, and long tasks. Each update checks that the queue badge
+  uncompressed response bytes, and long tasks. The mock serves full lists on the
+  first sync, then only changed jobs and stickers for each list's cursor.
+  It also serves full lists to older builds using GET. Each update checks that the queue badge
   reflects the simulated jobs. A second pass of up to 20 cycles counts React renders
   with a stand-in for the DevTools hook, which is too slow to leave on while
   timing.

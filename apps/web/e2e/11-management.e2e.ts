@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { api, expect, test } from './test'
+import { api, expect, mockSync, test } from './test'
 
 const owner = { mode: 'telegram', account: { userId: '1234567890', role: 'owner' } }
 const link = 'https://t.me/ExampleBot?start=invite_test'
@@ -45,14 +45,10 @@ test('invited admins can edit the catalog without owner links, requests or deep 
     route.fulfill({ json: { mode: 'telegram', account: { userId: '456', role: 'admin' } } }),
   )
   const job = { stage: 'analysis', created_at: '2026-12-11T00:00:00Z', attempts: 1 }
-  await page.route(api + '/jobs', (route) =>
-    route.fulfill({
-      json: [
-        { ...job, id: '1', sticker_id: 'a', state: 'held' },
-        { ...job, id: '2', sticker_id: 'b', state: 'paused', error: 'No usable OpenAI key.' },
-      ],
-    }),
-  )
+  await mockSync(page, 'jobs', [
+    { ...job, id: '1', sticker_id: 'a', state: 'held' },
+    { ...job, id: '2', sticker_id: 'b', state: 'paused', error: 'No usable OpenAI key.' },
+  ])
 
   const library = page.getByRole('heading', { name: 'Sticker library' })
   const privateLinks = page.locator('a[href^="#/usage"], a[href^="#/management"]')
@@ -81,6 +77,8 @@ for (const change of ['signing out', 'switching accounts']) {
       const url = route.request().url()
       // Keep the stream pending. A disconnect would trigger an unrelated session check.
       if (url === api + '/jobs/events') return
+      if (url === api + '/jobs/sync' || url === api + '/stickers/sync')
+        return route.fulfill({ json: { cursor: '1', reset: true, items: [] } })
       if (url === api + '/auth/session')
         return route.fulfill({ json: { mode: 'telegram', account } })
       if (url === api + '/auth/logout') {
@@ -308,14 +306,10 @@ test('a missing key and a spent budget have separate remedies', async ({ page })
     sticker_id: 'a',
   }
   await page.route(api + '/auth/session', (route) => route.fulfill({ json: owner }))
-  await page.route(api + '/jobs', (route) =>
-    route.fulfill({
-      json: [
-        { ...job, id: '1', error: 'No usable OpenAI key.' },
-        { ...job, id: '2', error: 'Monthly AI budget exhausted.' },
-      ],
-    }),
-  )
+  await mockSync(page, 'jobs', [
+    { ...job, id: '1', error: 'No usable OpenAI key.' },
+    { ...job, id: '2', error: 'Monthly AI budget exhausted.' },
+  ])
   await page.goto('/#/queue')
   await expect(
     page.getByText('Paused jobs: 1. No usable OpenAI key.', { exact: false }),

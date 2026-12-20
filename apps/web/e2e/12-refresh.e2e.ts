@@ -21,6 +21,8 @@ test('a refresh starts one membership read without waiting for the collection li
         headers: { 'cache-control': 'no-store' },
       })
     if (path === '/api/jobs/events') return
+    if (path === '/api/jobs/sync' || path === '/api/stickers/sync')
+      return route.fulfill({ json: { cursor: '1', reset: true, items: [] } })
     if (path === '/api/collections') {
       await waiting
       return route.fulfill({ json: collections })
