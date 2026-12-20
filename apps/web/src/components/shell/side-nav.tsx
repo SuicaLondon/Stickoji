@@ -21,7 +21,7 @@ export function SideNav({
   const { account, canOpen } = useAccess()
   const { messages } = useI18n()
   return (
-    <header className="flex flex-wrap items-center gap-3 bg-cover p-3 text-paper lg:h-full lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-6 lg:overflow-y-auto lg:px-4 lg:pt-6 lg:pb-5">
+    <header className="flex flex-wrap items-center gap-1.5 bg-cover p-3 text-paper sm:gap-3 lg:h-full lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-6 lg:overflow-y-auto lg:px-4 lg:pt-6 lg:pb-5">
       <a
         href={routeHref('library')}
         className="mr-auto flex items-center gap-2 rounded-control font-display text-heading focus-visible:outline-paper lg:mx-2"
@@ -64,9 +64,7 @@ export function SideNav({
           )}
         </div>
       )}
-      <div className="lg:px-2">
-        <LanguageSwitch />
-      </div>
+      <LanguageSwitch />
     </header>
   )
 }
