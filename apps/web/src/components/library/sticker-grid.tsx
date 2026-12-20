@@ -36,19 +36,24 @@ export const StickerGrid = memo(function StickerGrid({
   const [attach, mounted] = useNearScrollArea(selected)
   return (
     <ul ref={attach} aria-labelledby={labelledBy} className="-mx-1 grid grid-cols-tiles gap-2">
-      {!mounted &&
-        stickers.map((sticker) => <li key={sticker.id} aria-hidden className="aspect-square" />)}
-      {mounted &&
-        stickers.map((sticker) => (
-          <LibraryTile
-            key={sticker.id}
-            sticker={sticker}
-            status={analysis.statusOf(sticker)}
-            lettering={analyses.get(sticker.id)?.text}
-            selected={sticker.id === selectedId}
-            onSelect={onSelect}
-          />
-        ))}
+      {stickers.map((sticker) => (
+        <li
+          key={sticker.id}
+          data-sticker-slot={sticker.id}
+          aria-hidden={!mounted}
+          className="flex aspect-square"
+        >
+          {mounted && (
+            <LibraryTile
+              sticker={sticker}
+              status={analysis.statusOf(sticker)}
+              lettering={analyses.get(sticker.id)?.text}
+              selected={sticker.id === selectedId}
+              onSelect={onSelect}
+            />
+          )}
+        </li>
+      ))}
     </ul>
   )
 })
@@ -69,16 +74,14 @@ const LibraryTile = memo(function LibraryTile({
   onSelect: (id: string) => void
 }) {
   return (
-    <li className="flex">
-      <StickerTile
-        art={sticker}
-        id={sticker.id}
-        status={status}
-        lettering={lettering}
-        label={[catalogCode(sticker.digest), lettering].filter(Boolean).join(' ')}
-        selected={selected}
-        onSelect={() => onSelect(sticker.id)}
-      />
-    </li>
+    <StickerTile
+      art={sticker}
+      id={sticker.id}
+      status={status}
+      lettering={lettering}
+      label={[catalogCode(sticker.digest), lettering].filter(Boolean).join(' ')}
+      selected={selected}
+      onSelect={() => onSelect(sticker.id)}
+    />
   )
 })
