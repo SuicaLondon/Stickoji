@@ -1,12 +1,12 @@
 import { combinedRetry } from '../../utils/shared/combined-retry'
-import { useCollections, useScopes, useSets } from './use-collections'
+import { useCollections, useScopes, useSets, type CatalogReadOptions } from './use-collections'
 
 // A collection can be created in another tab between these independent reads.
 // Never report a missing scope as an empty collection.
-export function useMembership() {
-  const collections = useCollections()
-  const sets = useSets()
-  const scopes = useScopes()
+export function useMembership(options?: CatalogReadOptions) {
+  const collections = useCollections(options)
+  const sets = useSets(options)
+  const scopes = useScopes(options)
   const list = collections.data ?? []
   const members = scopes.data ?? new Map<string, Set<string>>()
   const complete = members.size === list.length && list.every(({ id }) => members.has(id))

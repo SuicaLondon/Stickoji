@@ -3,6 +3,7 @@ import { api, expect, test } from './test'
 test('a refresh starts one membership read without waiting for the collection list', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T00:00:00Z'))
   const ids = ['alpha', 'beta', 'gamma']
   const collections = ids.map((id) => ({ id, name: id, sets: [], overrides: [] }))
   const scopes = ids.map((collectionId) => ({ collectionId, stickerIds: [] }))
@@ -37,4 +38,10 @@ test('a refresh starts one membership read without waiting for the collection li
   expect(requests.filter((path) => path === '/api/sets')).toHaveLength(1)
   expect(requests.filter((path) => path === '/api/auth/session')).toHaveLength(1)
   expect(requests.filter((path) => path === '/api/scope')).toHaveLength(1)
+
+  // A different tab can edit the collection before the very next click.
+  collections[0].name = 'Updated album'
+  await page.getByRole('button', { name: 'Add stickers' }).click()
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('Add stickers to “Updated album”')
+  await expect.poll(() => requests.filter((path) => path === '/api/scope')).toHaveLength(2)
 })

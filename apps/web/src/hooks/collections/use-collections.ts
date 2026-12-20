@@ -5,19 +5,15 @@ import type { GetResponse } from '../../types/api'
 import type { MembershipMode } from '../../utils/collections/collection-members'
 import { useAction } from '../app/use-action'
 
-// An album mounts more readers when its collection arrives. Share the initial
-// response across those mounts. Mutations still invalidate it immediately.
-const catalogStaleTime = 3000
+// Nested album components already have a reader on the page. New pages and
+// pickers must still check for changes made elsewhere, even on fast navigation.
+export type CatalogReadOptions = { refetchOnMount?: boolean }
 
-export const useSets = () =>
-  useQuery({ queryKey: keys.sets, queryFn: () => get('/sets'), staleTime: catalogStaleTime })
+export const useSets = (options?: CatalogReadOptions) =>
+  useQuery({ queryKey: keys.sets, queryFn: () => get('/sets'), ...options })
 
-export const useCollections = () =>
-  useQuery({
-    queryKey: keys.collections,
-    queryFn: () => get('/collections'),
-    staleTime: catalogStaleTime,
-  })
+export const useCollections = (options?: CatalogReadOptions) =>
+  useQuery({ queryKey: keys.collections, queryFn: () => get('/collections'), ...options })
 
 // Effective members of the given collections, as decided by the API.
 export function useScope(collections: string[]) {
@@ -33,12 +29,12 @@ function indexScopes(rows: GetResponse<'/scope'>) {
   return new Map(rows.map(({ collectionId, stickerIds }) => [collectionId, new Set(stickerIds)]))
 }
 
-export const useScopes = () =>
+export const useScopes = (options?: CatalogReadOptions) =>
   useQuery({
     queryKey: [...keys.scope, 'all'],
     queryFn: () => get('/scope'),
     select: indexScopes,
-    staleTime: catalogStaleTime,
+    ...options,
   })
 
 export const useCreateCollection = () =>
