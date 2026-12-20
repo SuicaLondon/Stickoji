@@ -91,7 +91,12 @@ export function KeyPanel() {
             {!hostedDashboard && m.setup}
           </Notice>
         )}
-        {editable && !environmentActive && enabled === 0 && <Notice tone="warn">{m.paused}</Notice>}
+        {editable && !environmentActive && enabled === 0 && (
+          <Notice tone="warn">
+            {hostedDashboard && m.hostedPaused}
+            {!hostedDashboard && m.paused}
+          </Notice>
+        )}
         {feedback && feedback.message !== 'setup' && (
           <Notice tone={feedback.tone}>
             {t(m[feedback.message], {

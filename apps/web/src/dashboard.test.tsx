@@ -20,7 +20,13 @@ afterEach(() => {
 
 async function dashboard(
   role: 'owner' | 'admin',
-  { production = true, analysis = true, encryptionReady = true, locale = 'en' } = {},
+  {
+    production = true,
+    analysis = true,
+    encryptionReady = true,
+    environmentActive = true,
+    locale = 'en',
+  } = {},
 ) {
   vi.stubEnv('MODE', 'preview')
   vi.stubEnv('VITE_CATALOG_EDITS', String(production))
@@ -32,7 +38,7 @@ async function dashboard(
   const { useRoute } = await import('./hooks/app/use-route')
   const client = new QueryClient()
   client.setQueryData(keys.session, { mode: 'telegram', account: { userId: '42', role } })
-  client.setQueryData(keys.openAIKeys, { items: [], environmentActive: true, encryptionReady })
+  client.setQueryData(keys.openAIKeys, { items: [], environmentActive, encryptionReady })
   client.setQueryData(keys.settings, { budget: 100, toolLimit: 5, dailySearchLimit: 3 })
   client.setQueryData(keys.usage, {
     daily: [],
@@ -67,6 +73,14 @@ it('lets production owners manage spending even with paid tools switched off', a
   expect(usage).toContain('>Save<')
   expect(render('search')).not.toContain('Compare all four')
   expect(render('characters', 'character=new')).not.toContain('Draft with AI')
+})
+
+it.each([
+  ['en', 'retry paused jobs in the analysis queue'],
+  ['zh-TW', '到分析佇列重試已暫停的工作'],
+])('guides owners to retry paused jobs after enabling a key in %s', async (locale, hint) => {
+  const render = await dashboard('owner', { environmentActive: false, locale })
+  expect(render('management', 'tab=keys')).toContain(hint)
 })
 
 it('requires server encryption for key edits and limits corrections to eligible stickers', async () => {
