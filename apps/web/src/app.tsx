@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from 'react'
+import { useCallback, useMemo, useState, type ComponentType } from 'react'
 import {
   canEditCatalog,
   hostedDashboard,
@@ -13,7 +13,7 @@ import { StickerPlayback } from './components/sticker/sticker-art'
 import { drawerQuery, useMediaQuery } from './hooks/app/use-media-query'
 import { useRoute, type Page } from './hooks/app/use-route'
 import { useJobs, useQueueSync } from './hooks/queue/use-jobs'
-import { useStickers } from './hooks/sticker/use-stickers'
+import { useStickerFact, useStickers } from './hooks/sticker/use-stickers'
 import { CharactersPage } from './pages/characters-page'
 import { CollectionsPage } from './pages/collections-page'
 import { ImportPage } from './pages/import-page'
@@ -22,7 +22,7 @@ import { ManagementPage } from './pages/management-page'
 import { QueuePage } from './pages/queue-page'
 import { SearchPage } from './pages/search-page'
 import { UsagePage } from './pages/usage-page'
-import { isOpen } from './utils/queue/jobs'
+import type { Sticker } from './types/api'
 
 const views: Record<Page, ComponentType> = {
   library: LibraryPage,
@@ -34,6 +34,8 @@ const views: Record<Page, ComponentType> = {
   usage: UsagePage,
   management: ManagementPage,
 }
+
+const anyMoving = (stickers: Sticker[]) => stickers.some((item) => item.moving)
 
 export function App() {
   return (
@@ -51,10 +53,11 @@ function Dashboard() {
   if (!canOpen(page)) page = 'library'
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [playbackOverride, setPlaybackOverride] = useState<boolean>()
-  const jobs = useJobs()
-  const stickers = useStickers()
+  // The shell reads single facts, so a progress update renders the page only if it reads jobs.
+  // The navigation reads its own badge counts for the same reason.
+  const moving = useStickerFact(anyMoving)
   const album = page === 'library' || page === 'collections'
-  const hasMotion = album && stickerMediaEnabled && stickers.data?.some((item) => item.moving)
+  const hasMotion = album && stickerMediaEnabled && moving
   const playback = useMemo(() => {
     if (!hasMotion) return
     const playing = playbackOverride ?? !reduceMotion
@@ -70,21 +73,20 @@ function Dashboard() {
   }, [hasMotion, playbackOverride, reduceMotion])
   // Only a mounted sticker drawer can take over keyboard navigation.
   const selectedId = params.get('sticker')
+  const selectedExists = useStickerFact(
+    useCallback(
+      (stickers: Sticker[]) => stickers.some(({ id }) => id === selectedId),
+      [selectedId],
+    ),
+  )
   const drawerOpen =
-    useMediaQuery(drawerQuery) &&
-    page === 'library' &&
-    selectedId !== null &&
-    stickers.data?.some((sticker) => sticker.id === selectedId)
-  useQueueSync(jobs.data, stickers.data)
+    useMediaQuery(drawerQuery) && page === 'library' && selectedId !== null && selectedExists
   const View = views[page]
   return (
     <StickerPlayback.Provider value={playback}>
       <div className="flex h-screen flex-col lg:grid lg:grid-cols-shell">
         <div inert={drawerOpen} className="lg:min-h-0">
-          <SideNav
-            current={page}
-            badges={{ library: stickers.data?.length, queue: jobs.data?.filter(isOpen).length }}
-          />
+          <SideNav current={page} />
         </div>
         {/* A collection's or a character's page is a place of its own, so it opens scrolled to its
           top. Every scroll area is `relative`: it then holds its visually hidden text, which would
@@ -104,6 +106,14 @@ function Dashboard() {
           <View />
         </main>
       </div>
+      <QueueSync />
     </StickerPlayback.Provider>
   )
+}
+
+// Follows analysis progress for the whole dashboard. It renders nothing, so each update renders
+// only the components that read the jobs or stickers it refreshed.
+function QueueSync() {
+  useQueueSync(useJobs().data, useStickers().data)
+  return null
 }

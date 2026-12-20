@@ -5,8 +5,17 @@ import { keys } from '../../api/query-keys'
 import type { Sticker } from '../../types/api'
 import { useAction } from '../app/use-action'
 
-export const useStickers = () =>
-  useQuery({ queryKey: keys.stickers, queryFn: () => get('/stickers') })
+const stickersQuery = {
+  queryKey: keys.stickers,
+  queryFn: ({ signal }: { signal: AbortSignal }) => get('/stickers', undefined, signal),
+}
+
+export const useStickers = () => useQuery(stickersQuery)
+
+// One fact about the library. The caller renders again only when that fact changes, not on
+// every refresh of the stickers. Pass a stable `select`.
+export const useStickerFact = <T>(select: (stickers: Sticker[]) => T) =>
+  useQuery({ ...stickersQuery, select }).data
 
 // Stickers by ID, for screens that show jobs or search results next to their artwork.
 export function useStickerMap() {

@@ -14,10 +14,16 @@ export const useCharacters = () =>
   useQuery({ queryKey: keys.characters, queryFn: () => get('/characters') })
 
 export const useCharacterBindings = () =>
-  useQuery({ queryKey: keys.characterBindings, queryFn: () => get('/characters/bindings') })
+  useQuery({
+    queryKey: keys.characterBindings,
+    queryFn: ({ signal }) => get('/characters/bindings', undefined, signal),
+  })
 
 export const useUnidentified = () =>
-  useQuery({ queryKey: keys.unidentified, queryFn: () => get('/characters/unidentified') })
+  useQuery({
+    queryKey: keys.unidentified,
+    queryFn: ({ signal }) => get('/characters/unidentified', undefined, signal),
+  })
 
 // Deleting a profile also drops its bindings, so both lists refresh after any profile change.
 const profileKeys = [keys.characters, keys.characterBindings]

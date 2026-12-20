@@ -1,4 +1,9 @@
-import type { Job, JobState } from '../../types/api'
+import type { Job, JobState, Sticker } from '../../types/api'
+
+// The API lists stickers by ID, so matching memberships need no allocation or sorting.
+export function sameStickerIds(before: Sticker[], after: Sticker[]) {
+  return before.length === after.length && before.every(({ id }, index) => id === after[index].id)
+}
 
 export const jobStates: JobState[] = [
   'queued',
