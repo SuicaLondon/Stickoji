@@ -87,6 +87,13 @@ export function registerStickerRoutes(
     reviews.submit,
   )
   routes.get('/jobs', 'Check queue status', z.array(visibleJob), jobs.listJobs)
+  routes.post(
+    '/jobs/sync',
+    'Read changed jobs and all retryable deliveries. Clear omitted retry flags and replace the list on reset.',
+    schema.syncRequest,
+    schema.syncResponse(visibleJob),
+    ({ cursor }) => jobs.syncJobs(cursor),
+  )
   routes.action('/jobs/retry', 'Retry a failed or paused job', schema.byId, visibleJob, (input) =>
     jobs.retry(input.id),
   )

@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { AdminGrant } from '../contracts/telegram-admin.js'
 import { collectionPrefix } from '../catalog/telegram-query.js'
@@ -14,6 +14,7 @@ import {
 } from '../platform/schema.js'
 import { lockAdminGrant } from './admin-grant.js'
 import { recordAudit } from './audit-store.js'
+import { syncPage, syncWindow } from './dashboard-sync.js'
 import { hasTelegramFile } from './media-store.js'
 import { eligibleStickers } from './scope-store.js'
 
@@ -117,23 +118,42 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     })
   }
 
-  async function listStickers() {
+  async function syncStickers(cursor?: string) {
+    const window = syncWindow(store, 'stickers', cursor)
     // Tile lettering and local filters only need the published revision.
+    const published = store
+      .select({ data: revisions.data })
+      .from(revisions)
+      .where(eq(revisions.id, stickers.active_revision))
+      .limit(1)
+      .as('published')
     const rows = await store
       .select({
-        ...getTableColumns(stickers),
-        text: sql<string>`${revisions.data}->>'text'`,
-        description: sql<string>`${revisions.data}->>'description'`,
-        tags: sql<string[]>`${revisions.data}->'tags'`,
-        telegramBacked: hasTelegramFile(store),
+        cursor: window.cursor,
+        since: window.since,
+        item: {
+          id: stickers.id,
+          digest: stickers.digest,
+          format: stickers.format,
+          moving: stickers.moving,
+          manual_tags: stickers.manual_tags,
+          active_revision: stickers.active_revision,
+          text: sql<string>`${published.data}->>'text'`,
+          description: sql<string>`${published.data}->>'description'`,
+          tags: sql<string[]>`${published.data}->'tags'`,
+          telegramBacked: hasTelegramFile(store),
+        },
       })
-      .from(stickers)
-      .leftJoin(revisions, eq(stickers.active_revision, revisions.id))
+      .from(window)
+      .leftJoin(stickers, gte(stickers.sync_xid, window.since))
+      .leftJoinLateral(published, sql`true`)
       .orderBy(stickers.id)
-    return rows.map(({ text, description, tags, ...sticker }) => {
+    const page = syncPage(rows)
+    const items = page.items.map(({ text, description, tags, ...sticker }) => {
       if (!sticker.active_revision) return sticker
       return { ...sticker, summary: { text, description, tags } }
     })
+    return { ...page, items }
   }
 
   function changeMembership(
@@ -259,7 +279,8 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     listSets,
     updateCollectionContext,
     updateSetContext,
-    listStickers,
+    listStickers: async () => (await syncStickers()).items,
+    syncStickers,
     followSet,
     unfollowSet,
     setOverride,

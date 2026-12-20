@@ -161,5 +161,5 @@ export function createJobService(
     return true
   }
 
-  return { enqueue, listJobs: repository.listJobs, retry, runNext }
+  return { enqueue, listJobs: repository.listJobs, syncJobs: repository.syncJobs, retry, runNext }
 }

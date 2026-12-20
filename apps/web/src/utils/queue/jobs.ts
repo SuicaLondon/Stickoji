@@ -1,8 +1,16 @@
-import type { Job, JobState, Sticker } from '../../types/api'
+import type { Job, JobState } from '../../types/api'
 
-// The API lists stickers by ID, so matching memberships need no allocation or sorting.
-export function sameStickerIds(before: Sticker[], after: Sticker[]) {
-  return before.length === after.length && before.every(({ id }, index) => id === after[index].id)
+type Identity = { id: string; attempt_id?: string | null }
+
+// Lists keep a stable order. A retried job can return to held with a new charge
+// between reads, even though the job ID and state are unchanged.
+export function sameIds(before: Identity[], after: Identity[]) {
+  return (
+    before.length === after.length &&
+    before.every(
+      (row, index) => row.id === after[index].id && row.attempt_id === after[index].attempt_id,
+    )
+  )
 }
 
 export const jobStates: JobState[] = [

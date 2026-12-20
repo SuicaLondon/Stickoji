@@ -458,7 +458,15 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
     const schema = await (await get('/openapi.json', cookie)).json()
     expect(schema.servers).toEqual([{ url: '/api' }])
     expect(schema.paths['/settings'].post).toBeDefined()
+    const syncReads = ['/jobs/sync', '/stickers/sync']
+    for (const path of syncReads) {
+      expect((await post(path, '')).status).toBe(401)
+      const response = await post(path, cookie)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ reset: true, cursor: expect.any(String) })
+    }
     const exceptions = new Set([
+      ...syncReads,
       '/auth/logout',
       '/scope',
       '/search',
@@ -870,12 +878,28 @@ describe('hosted analysis', () => {
     expect((await app.post(confirm, admin, scope(sticker.id))).status).toBe(200)
     expect(send).toHaveBeenCalledTimes(1)
     const [[jobId]] = send.mock.calls
+    const sync = async (cookie: string, cursor?: string) => {
+      const response = await app.post('/jobs/sync', cookie, { cursor })
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    const snapshot = await sync(admin)
+    expect(snapshot.reset).toBe(true)
+    expect((await app.post('/stickers/sync', admin)).status).toBe(200)
     const charge = {
       state: 'held' as const,
       attempt_id: crypto.randomUUID(),
       error: 'Check billing.',
     }
     await store.update(jobs).set(charge).where(eq(jobs.id, jobId))
+    const delta = await sync(admin, snapshot.cursor)
+    expect(delta.reset).toBe(false)
+    expect(delta.items).toContainEqual(
+      expect.objectContaining({ id: jobId, state: 'held', attempt_id: null, error: null }),
+    )
+    expect((await sync(owner, snapshot.cursor)).items).toContainEqual(
+      expect.objectContaining({ id: jobId, ...charge }),
+    )
     const queue = async (cookie: string) => (await app.get('/jobs', cookie)).json()
     expect(await queue(owner)).toContainEqual(expect.objectContaining({ id: jobId, ...charge }))
     expect(await queue(admin)).toContainEqual(

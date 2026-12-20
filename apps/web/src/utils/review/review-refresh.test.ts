@@ -11,8 +11,8 @@ function cached() {
   for (const id of ids) client.setQueryData([...keys.history, id, `r-${id}`], [])
   client.setQueryData([...keys.reviews, 's0'], [])
   client.setQueryData([...keys.reviews, 's1'], [])
-  client.setQueryData(keys.stickers, [])
-  client.setQueryData(keys.jobs, [])
+  client.setQueryData(keys.stickers, { cursor: 'initial', items: [] })
+  client.setQueryData(keys.jobs, { cursor: 'initial', items: [] })
   return client
 }
 

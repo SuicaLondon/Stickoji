@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { StagedTelegramSticker } from '../catalog/telegram-source.js'
 import { orm } from '../platform/db.js'
@@ -6,11 +6,14 @@ import { previews, stickers, telegramStickerFiles } from '../platform/schema.js'
 import { visibleTelegramPreview } from './import-store.js'
 
 export function hasTelegramFile(store: ReturnType<typeof orm>) {
-  return exists(
+  // A single indexed lookup per changed sticker avoids hashing every Telegram file
+  // when the change set is small or empty.
+  return isNotNull(
     store
-      .select({ id: telegramStickerFiles.file_unique_id })
+      .select({ id: telegramStickerFiles.sticker_id })
       .from(telegramStickerFiles)
-      .where(eq(telegramStickerFiles.sticker_id, stickers.id)),
+      .where(eq(telegramStickerFiles.sticker_id, stickers.id))
+      .limit(1),
   )
 }
 

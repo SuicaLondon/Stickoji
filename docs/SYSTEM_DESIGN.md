@@ -146,7 +146,7 @@ identity. Explicit bindings and manual tags survive reanalysis.
 2. The [local worker](../apps/api/src/services/job-worker.ts) drains ready work at startup and
    after relevant changes. When idle, it waits for a wake-up or the next deadline. A
    [server-sent event](../apps/api/src/http/routes/job-events.ts) prompts the dashboard
-   to reload jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
+   to sync jobs on connection and after changes. The [queue hook](../apps/web/src/hooks/queue/use-jobs.ts)
    also refreshes every two seconds while jobs are pending. The production dashboard
    checks pending jobs every four seconds in a visible tab and stops after
    five minutes without progress.
@@ -164,6 +164,18 @@ identity. Explicit bindings and manual tags survive reanalysis.
    The current revision stays searchable while an admin compares, keeps, accepts or
    merges fields. [Keyword-only changes](../apps/api/src/catalog/analysis-review.ts) can
    reuse the existing embedding.
+
+The [dashboard cache](../apps/web/src/api/sync.ts) keeps separate cursors for
+`POST /jobs/sync` and `POST /stickers/sync`. Each starts with an empty request
+object and a full list. Later reads send the last successful cursor and merge
+changed rows by ID. A deletion resets the affected list. Hosted responses also
+include stalled jobs so a retry button can appear or disappear as leases expire.
+
+The [sync query](../apps/api/src/repositories/dashboard-sync.ts) reads the rows
+and the oldest open transaction ID in the same PostgreSQL snapshot. The next
+read includes that ID. A slow transaction can cause repeated rows, which the
+client merges without duplicates. Apply the [sync migration](../apps/api/migrations/0018_dashboard_sync.sql)
+before running this API. Existing stickers and analyses need no backfill.
 
 The production dashboard [sends](../apps/api/src/platform/analysis-queue.ts) each
 committed job ID to Vercel Queues with its own delivery key. It sends up to four

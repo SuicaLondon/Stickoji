@@ -45,10 +45,13 @@ async function dashboard(
     monthly: [],
     held: [{ id: 'a', operation: 'query', reserved: 10, created_at: '2026-12-01T00:00:00Z' }],
   })
-  client.setQueryData(keys.stickers, [
-    sticker('one', { format: 'webp', telegramBacked: true, active_revision: 'v1' }),
-    sticker('local', { active_revision: 'v1' }),
-  ])
+  client.setQueryData(keys.stickers, {
+    cursor: 'initial',
+    items: [
+      sticker('one', { format: 'webp', telegramBacked: true, active_revision: 'v1' }),
+      sticker('local', { active_revision: 'v1' }),
+    ],
+  })
   return (page: Page, query = '') => {
     vi.mocked(useRoute).mockReturnValue({
       page,

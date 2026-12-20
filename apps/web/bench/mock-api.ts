@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
+import { syncFeed } from '../e2e/sync'
 import { scopeOf, type Catalog } from './catalog'
 
 const fixture = (name: string) =>
@@ -29,6 +30,8 @@ function publicJob(job: Catalog['jobs'][number]) {
 // Answers every API request the dashboard makes from the synthetic catalog, as the owner of a
 // production deployment. Counts each JSON response and its size. Artwork is not counted.
 export async function mockApi(page: Page, catalog: Catalog, traffic: { current: Traffic }) {
+  const jobs = syncFeed(catalog.jobs, (job) => job.updated_at)
+  const stickers = syncFeed(catalog.stickers, (sticker) => sticker.active_revision)
   const json = (route: Route, path: string, body: unknown) => {
     const text = JSON.stringify(body)
     const bytes = Buffer.byteLength(text)
@@ -92,11 +95,18 @@ export async function mockApi(page: Page, catalog: Catalog, traffic: { current: 
           return json(route, path, { items: [], nextBefore: null })
       }
     }
+    if (method === 'POST' && path === '/jobs/sync') {
+      const changes = jobs(route.request().postDataJSON().cursor)
+      return json(route, path, { ...changes, items: changes.items.map(publicJob) })
+    }
+    if (method === 'POST' && path === '/stickers/sync')
+      return json(route, path, stickers(route.request().postDataJSON().cursor))
     if (method === 'POST' && path === '/jobs/retry') {
       const { id } = route.request().postDataJSON() as { id: string }
       const job = catalog.jobs.find((item) => item.id === id)
-      if (job) job.state = 'queued'
       if (!job) return json(route, path, {})
+      job.state = 'queued'
+      job.updated_at = new Date(++catalog.clock).toISOString()
       return json(route, path, publicJob(job))
     }
     if (method === 'POST' && path === '/stickers/reviews') return json(route, path, [])

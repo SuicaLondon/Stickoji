@@ -1,11 +1,45 @@
 import { expect, test, vi } from 'vitest'
 import type { Provider } from '../contracts/inference.js'
+import { transaction } from '../platform/db.js'
 import { dockerFixture } from '../testing/docker-fixture.js'
-import { createJobRepository } from '../repositories/job-store.js'
+import { createJobRepository, enqueue } from '../repositories/job-store.js'
 import { createContextRepository } from '../repositories/context-store.js'
 import { createUsageRepository } from '../repositories/usage-store.js'
 import { createJobService } from '../services/jobs.js'
 import { analysisEstimate, createUsageService } from '../services/usage.js'
+
+test.runIf(process.env.DOCKER_TEST === '1')(
+  'job sync includes an older transaction that commits after a newer job was read',
+  async () => {
+    const { db, dispose } = await dockerFixture()
+    try {
+      const jobs = createJobRepository(db)
+      const {
+        rows: [first, second],
+      } = await db.query<{ id: string }>(
+        "INSERT INTO stickers(digest,format,moving) VALUES ('a','png',false),('b','png',false) RETURNING id",
+      )
+      const initial = await jobs.syncJobs()
+      const cursor = await transaction(db, async (client) => {
+        await enqueue(client, first.id)
+        // The pool commits the second job on a separate connection while the first is open.
+        await jobs.enqueue(second.id)
+        const page = await jobs.syncJobs(initial.cursor)
+        expect(page.reset).toBe(false)
+        expect(page.items.map((job) => job.sticker_id)).toEqual([second.id])
+        return page.cursor
+      })
+
+      const next = await jobs.syncJobs(cursor)
+      expect(next.reset).toBe(false)
+      // The second job may be replayed when the cursor includes the older writer.
+      expect(next.items.map((job) => job.sticker_id)).toContain(first.id)
+    } finally {
+      await dispose()
+    }
+  },
+  15000,
+)
 
 test.runIf(process.env.DOCKER_TEST === '1')(
   'two PostgreSQL workers cannot reserve the last catalog allowance twice',

@@ -68,9 +68,10 @@ export function logout() {
   return request('/auth/logout', { method: 'POST' })
 }
 
-export function post<P extends PostPath>(path: P, body: PostBody<P>) {
+export function post<P extends PostPath>(path: P, body: PostBody<P>, signal?: AbortSignal) {
   return request<PostResponse<P>>(path, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })

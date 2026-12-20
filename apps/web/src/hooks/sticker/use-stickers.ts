@@ -1,21 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { get, post } from '../../api/client'
+import { useCallback, useMemo } from 'react'
+import { post } from '../../api/client'
 import { keys } from '../../api/query-keys'
+import { stickersQuery, type Snapshot } from '../../api/sync'
 import type { Sticker } from '../../types/api'
 import { useAction } from '../app/use-action'
-
-const stickersQuery = {
-  queryKey: keys.stickers,
-  queryFn: ({ signal }: { signal: AbortSignal }) => get('/stickers', undefined, signal),
-}
 
 export const useStickers = () => useQuery(stickersQuery)
 
 // One fact about the library. The caller renders again only when that fact changes, not on
 // every refresh of the stickers. Pass a stable `select`.
 export const useStickerFact = <T>(select: (stickers: Sticker[]) => T) =>
-  useQuery({ ...stickersQuery, select }).data
+  useQuery({
+    ...stickersQuery,
+    select: useCallback(({ items }: Snapshot<Sticker>) => select(items), [select]),
+  }).data
 
 // Stickers by ID, for screens that show jobs or search results next to their artwork.
 export function useStickerMap() {

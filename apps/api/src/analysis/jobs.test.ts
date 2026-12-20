@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { orm } from '../platform/db.js'
 import {
   jobs,
@@ -49,6 +49,7 @@ async function sticker() {
     )
   ).rows[0].id
 }
+
 const data = {
   description: 'Waving',
   text: 'Hello!',
@@ -81,6 +82,78 @@ function valueOf<T>(result: Result<T>): T {
 }
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+test('sticker sync follows edits and file reassignments, then resets on deletion', async () => {
+  const library = createLibraryRepository(db)
+  const store = orm(db)
+  const first = await sticker()
+  const second = await sticker()
+  const third = await sticker()
+  const initial = await library.syncStickers()
+  expect(initial.reset).toBe(true)
+  expect(initial.items).toEqual(await library.listStickers())
+  await library.setTags(first, ['edited'])
+  const edited = await library.syncStickers(initial.cursor)
+  expect(edited.reset).toBe(false)
+  expect(edited.items).toEqual([expect.objectContaining({ id: first, manual_tags: ['edited'] })])
+  await store.insert(telegramStickerFiles).values({
+    file_unique_id: 'unique',
+    file_id: 'file',
+    sticker_id: first,
+  })
+  const added = await library.syncStickers(edited.cursor)
+  expect(added.items).toEqual([expect.objectContaining({ id: first, telegramBacked: true })])
+  await store.update(telegramStickerFiles).set({ sticker_id: first })
+  expect((await library.syncStickers(added.cursor)).items).toEqual([])
+  await store.update(telegramStickerFiles).set({ sticker_id: second })
+  const moved = await library.syncStickers(added.cursor)
+  expect(moved.items).toHaveLength(2)
+  expect(moved.items).toContainEqual(expect.objectContaining({ id: first, telegramBacked: false }))
+  expect(moved.items).toContainEqual(expect.objectContaining({ id: second, telegramBacked: true }))
+  await store.delete(stickers).where(eq(stickers.id, third))
+  const removed = await library.syncStickers(moved.cursor)
+  expect(removed.reset).toBe(true)
+  expect(removed.items).toEqual(await library.listStickers())
+  expect(await library.syncStickers(removed.cursor)).toMatchObject({ reset: false, items: [] })
+  expect(await library.syncStickers('999999999999999999')).toMatchObject({
+    reset: true,
+    items: removed.items,
+  })
+})
+
+test('job sync breaks ties at the millisecond precision sent to the dashboard', async () => {
+  const first = '00000000-0000-4000-8000-000000000001'
+  const second = '00000000-0000-4000-8000-000000000002'
+  await orm(db)
+    .insert(jobs)
+    .values([
+      { id: first, sticker_id: await sticker(), created_at: sql`'2026-01-01 00:00:00.000100+00'` },
+      { id: second, sticker_id: await sticker(), created_at: sql`'2026-01-01 00:00:00.000900+00'` },
+    ])
+  const { items } = await queue.syncJobs()
+  expect(items.map((job) => job.id)).toEqual([first, second])
+})
+
+test('sync sends only the completed job and its published sticker, never the draft', async () => {
+  const library = createLibraryRepository(db)
+  const id = await sticker()
+  await queue.enqueue(await sticker())
+  await queue.runNext()
+  await queue.runNext()
+  const job = valueOf(await queue.enqueue(id))
+  const catalog = await library.syncStickers()
+  const pending = await queue.syncJobs()
+  expect(await queue.runNext()).toBe(true)
+  expect(await library.syncStickers(catalog.cursor)).toMatchObject({ reset: false, items: [] })
+  expect(await queue.runNext()).toBe(true)
+  const finished = await queue.syncJobs(pending.cursor)
+  expect(finished.reset).toBe(false)
+  expect(finished.items).toEqual([expect.objectContaining({ id: job.id, state: 'completed' })])
+  const published = await library.syncStickers(catalog.cursor)
+  expect(published.reset).toBe(false)
+  expect(published.items).toHaveLength(1)
+  expect(published.items[0]).toMatchObject({ id, summary: { text: data.text } })
+})
 
 test('traces each batch sticker and review without copying the proposal or edits', async () => {
   const id = await sticker()
@@ -585,11 +658,19 @@ test('a waiting sticker cannot be redelivered while the hosted queue is progress
   expect(await hosted.retry(waiting.id)).toBeNull()
   await store.update(jobs).set({ state: 'completed' }).where(eq(jobs.id, running.id))
   expect(await listed()).toMatchObject({ redeliverable: false })
+  const beforeExpiry = await hosted.syncJobs()
   await store
     .update(jobs)
     .set({ lease_until: new Date(0) })
     .where(eq(jobs.id, running.id))
   expect(await listed()).toMatchObject({ redeliverable: true })
+  // The waiting row itself never changed. It must still be sent while the retry is available.
+  const afterExpiry = await hosted.syncJobs(beforeExpiry.cursor)
+  expect(afterExpiry.reset).toBe(false)
+  const unchanged = await hosted.syncJobs(afterExpiry.cursor)
+  expect(unchanged.items).toEqual([
+    expect.objectContaining({ id: waiting.id, redeliverable: true }),
+  ])
 })
 
 test('manual redelivery only rescues stalled hosted jobs and retains attempts and charges', async () => {

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { sticker } from '../src/testing/fixtures'
-import { api, expect, test } from './test'
+import { api, expect, mockSync, test } from './test'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -63,9 +63,7 @@ test('the language picker lines up with phone actions and desktop menu items', a
   await page.route(api + '/auth/session', (route) =>
     route.fulfill({ json: { mode: 'telegram', account: { userId: '123', role: 'owner' } } }),
   )
-  await page.route(api + '/stickers', (route) =>
-    route.fulfill({ json: [sticker('motion', { format: 'webm', moving: true })] }),
-  )
+  await mockSync(page, 'stickers', [sticker('motion', { format: 'webm', moving: true })])
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/#/collections')
   const picker = page.getByRole('combobox', { name: 'Interface language' })

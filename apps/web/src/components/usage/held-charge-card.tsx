@@ -1,10 +1,10 @@
-import { useId } from 'react'
+import { useCallback, useId } from 'react'
 import { canAnalyzeSticker } from '../../dashboard'
 import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
-import { useJobs } from '../../hooks/queue/use-jobs'
-import { useStickerMap } from '../../hooks/sticker/use-stickers'
+import { useJobSelection } from '../../hooks/queue/use-jobs'
+import { useStickerFact } from '../../hooks/sticker/use-stickers'
 import type { HeldRow } from '../../hooks/usage/use-held-charges'
 import type { HeldCharge, Job, Sticker } from '../../types/api'
 import { formatDate, formatMicros } from '../../utils/i18n/format'
@@ -27,12 +27,22 @@ export function HeldChargeCard(props: Props) {
   return <JobChargeCard {...props} />
 }
 
+// Reads only its own job and sticker, so analysis progress renders the card only when they change.
 function JobChargeCard(props: Props) {
-  const jobs = useJobs()
-  const job = jobs.data?.find((item) => item.id === props.row.charge.job_id)
-  const sticker = useStickerMap().get(job?.sticker_id ?? '')
-  if (!jobs.isSuccess) return <ChargeCard {...props} />
-  return <ChargeCard {...props} job={job} sticker={sticker} />
+  const jobId = props.row.charge.job_id
+  const job = useJobSelection(
+    useCallback((jobs: Job[]) => jobs.find((item) => item.id === jobId), [jobId]),
+  )
+  const stickerId = job.data?.sticker_id
+  const sticker = useStickerFact(
+    useCallback(
+      (stickers: Sticker[]) => stickers.find((item) => item.id === stickerId),
+      [stickerId],
+    ),
+  )
+  // A failed refresh keeps the cached job, but another attempt may have replaced it.
+  if (!job.isSuccess) return <ChargeCard {...props} />
+  return <ChargeCard {...props} job={job.data} sticker={sticker} />
 }
 
 function ChargeCard({

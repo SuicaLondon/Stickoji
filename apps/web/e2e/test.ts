@@ -1,4 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
+import { syncFeed } from './sync'
+
 export const api = 'http://127.0.0.1:5174/api'
 
 // Every test fails on uncaught page errors and on console errors other than HTTP failures
@@ -20,6 +22,17 @@ export const test = base.extend<{ consoleErrors: string[] }>({
 })
 
 export { expect }
+
+export async function mockSync<T extends { id: string }>(
+  page: Page,
+  resource: 'jobs' | 'stickers',
+  rows: T[],
+) {
+  const read = syncFeed(rows)
+  await page.route(`${api}/${resource}/sync`, (route) =>
+    route.fulfill({ json: read(route.request().postDataJSON().cursor) }),
+  )
+}
 
 export async function seedCatalog(
   page: Page,
