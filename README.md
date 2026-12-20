@@ -75,8 +75,9 @@ the selected artwork and relevant notes to OpenAI. Follow progress in **Analysis
 When you reanalyze a sticker, the current version stays searchable while you
 compare the two. Keep it, accept the new version or merge individual fields.
 
-Use the local **Search playground** to compare Lettering, Description, Vector and Agent
-on the same query. Vector and Agent can incur charges. Check the shared monthly
+In **Search playground**, local users and production owners can compare Lettering,
+Description, Vector and Agent on the same query. Pressing Enter on the hosted
+dashboard runs a free Description search. Vector, Agent and Compare can incur charges. Check the shared monthly
 budget in **Usage & settings**. Verify uncertain charges with the provider
 before retrying.
 
@@ -133,10 +134,10 @@ sharing a database with production so they recognize which jobs belong to Vercel
    The [job migration](apps/api/migrations/0017_hosted_jobs.sql) keeps existing
    jobs assigned to the local worker.
 2. Set the production origin, pooled database URL, Telegram client ID, login
-   secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`
-   and a random `CRON_SECRET` as sensitive, production-only variables. On Vercel,
-   private AI search and confirmed sticker analysis use the OpenAI key. Databases that have
-   used managed keys need a separate key migration before enabling the webhook.
+   secret and owner IDs. Configure `TELEGRAM_BOT_TOKEN` and a random `CRON_SECRET`
+   as sensitive, production-only variables. For AI features, configure an initial
+   `OPENAI_API_KEY` or [managed keys](#manage-openai-keys). Keep both OpenAI
+   settings sensitive and restricted to Production. Keyword search works without them.
 3. Deploy the [production build](.github/workflows/production.yml). Keep the local
    poller running until the deployment is ready. Stop it before enabling delivery.
    Replace the example domain below with the exact HTTPS production origin.
@@ -154,6 +155,9 @@ Both switches preserve pending updates. Deployment alone never registers a webho
 The GitHub workflows [build a small FFmpeg executable](.github/scripts/build-webm.sh)
 for the queue function on Linux. They [check synthetic WebM and TGS animations](.github/scripts/verify-media.mjs)
 in the built function before deployment. Local development uses FFmpeg on your PATH.
+The build log records the decoder configuration and license. Before sharing a built
+function or its binaries, review [FFmpeg's licensing guidance](https://ffmpeg.org/legal.html)
+and retain the exact source and build instructions.
 
 ### Owner access
 
@@ -165,6 +169,23 @@ and set `TELEGRAM_LOGIN_SECRET`. Restart the API and bot after changing owners.
 In production, only owners can open **Management** and **Usage**. This keeps
 invitations, audit history, key details, spending and settings private.
 Local sign-in and read-only PR previews remain owner-only.
+
+### Manage OpenAI keys
+
+To enable **Management → API keys**, set `OPENAI_KEY_ENCRYPTION_KEY` on each server
+that uses the same database, including the bot and worker. For a new installation,
+generate 32 random bytes encoded as Base64 with `openssl rand -base64 32`. Keep a
+backup separate from the database. For an existing installation, reuse the original
+value. Restart local processes or redeploy Production after changing the setting.
+
+Adding the first key permanently retires `OPENAI_API_KEY` for this database.
+Add an enabled key and test it before removing the old setting. Deleting or
+disabling the last key pauses AI work. If the master key is missing or incorrect,
+key management is read-only. Restore it before retrying work.
+
+Owners can prioritize keys, test them and see spending in **Usage**. All keys share
+the same monthly budget. Check uncertain charges against the provider's bill before
+reconciling them. Retry affected production jobs from **Analysis queue**.
 
 ### Invite an admin
 
@@ -182,13 +203,27 @@ and confirm paid analysis. Revoke any access you don't want to carry forward.
    and review replacement results. They see the estimate before confirming.
 
 Cancel an unused invitation or remove an admin from the same page. Removal blocks
-further dashboard requests and bot imports. It preserves collection subscriptions.
+further dashboard requests and bot management actions. It preserves collection subscriptions.
+
+### Manage stickers in private chat
 
 Owners and admins can send `/import` in private chat. Choose a collection
 if prompted, then send one sticker from each set you want to add. Each sticker
 imports its entire set into the same collection. Tap **Change collection** to
 switch, or **Done** to finish. Sending `/cancel` or leaving the import idle for
 10 minutes also stops it. Sets already added stay in the collection.
+
+- Send `/manage` to browse all collections, sets and stickers. Create a collection
+  with `/newcollection NAME`. Each account has its own menu, valid for ten minutes.
+- Unlinking a set keeps it in the library. Deleting a collection requires two
+  confirmations and removes subscriptions and membership links. It keeps the
+  underlying stickers, sets, characters and analysis history.
+- Choose **Analyze set** after import or select a sticker or set in the menu.
+  Check the eligible count before confirming paid work. To analyze a whole
+  collection, use the dashboard.
+- Open **Pending reviews** to compare the current version with a proposal.
+  Accept or keep one version at a time, or apply a decision to the remaining
+  proposals in that selection. A newer proposal needs a fresh review.
 
 ### API and dashboard types
 

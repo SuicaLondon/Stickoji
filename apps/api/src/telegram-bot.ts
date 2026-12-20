@@ -1,3 +1,6 @@
+import { createRuntime } from './bootstrap.js'
+import { createAssets } from './catalog/assets.js'
+import { provider } from './platform/provider.js'
 import { database } from './platform/db.js'
 import { createTelegramClient, TelegramApiError } from './platform/telegram/client.js'
 import { telegramOwnerIds } from './platform/telegram/owners.js'
@@ -21,6 +24,7 @@ const db = await database().catch(() => {
   process.exit(1)
 })
 
+let running: Promise<void> | undefined
 try {
   const client = createTelegramClient(token)
   const { username, supports_inline_queries } = await client.getMe(stop.signal)
@@ -29,12 +33,25 @@ try {
     console.log('Telegram inline mode is enabled.')
   }
   console.log(`Sticko Telegram bot: https://t.me/${username}`)
+  let localWorker: ReturnType<typeof createRuntime>['worker'] | undefined
   const handlers = createBotHandlers(db, {
     client,
     username,
     ownerIds,
     signal: stop.signal,
     env: process.env,
+    analysis: {
+      hosted: false,
+      async deliver() {
+        // The poller starts a local consumer only after a confirmed submission.
+        if (!localWorker) {
+          localWorker = createRuntime(db, createAssets('.local/assets'), provider, {
+            client,
+          }).worker
+          running = localWorker.run(stop.signal)
+        } else localWorker.wake()
+      },
+    },
   })
   scheduleSearchTurnCleanup(() => deleteExpiredSearchTurns(db), stop.signal)
   await runTelegramBot(client, stop.signal, handlers)
@@ -49,5 +66,6 @@ try {
   }
 } finally {
   stop.abort()
+  await running
   await db.end()
 }

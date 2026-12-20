@@ -1,5 +1,6 @@
 import type { Sticker } from '../../types/api'
 import { catalogCode } from '../../utils/sticker/catalog-code'
+import { PlaybackButton } from '../sticker/playback-button'
 import { StickerArt } from '../sticker/sticker-art'
 
 // The sticker stays in view while its versions are compared: a column beside them from the md
@@ -12,7 +13,10 @@ export function ReviewArtwork({ sticker }: { sticker: Sticker }) {
       <div className="flex size-16 shrink-0 items-center justify-center rounded-slot slot p-1.5 md:aspect-square md:size-auto md:p-4">
         <StickerArt art={sticker} animate label={code} />
       </div>
-      <p className="font-mono text-data text-muted">{code}</p>
+      <div className="flex flex-1 items-center justify-between gap-2">
+        <p className="font-mono text-data text-muted">{code}</p>
+        {sticker.moving && <PlaybackButton />}
+      </div>
     </div>
   )
 }

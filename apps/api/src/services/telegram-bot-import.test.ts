@@ -20,7 +20,7 @@ const receiptButtons = [
   ],
 ]
 
-async function importSession() {
+async function importSession(manageSets = false) {
   vi.useFakeTimers()
   onTestFinished(() => {
     vi.useRealTimers()
@@ -40,6 +40,7 @@ async function importSession() {
       username: 'SampleBot',
       listCollections: async () => [collection],
       importIntoCollection,
+      manageSets,
     },
     signal,
   )
@@ -49,6 +50,26 @@ async function importSession() {
     handle({ update_id: 2, message: { chat: privateChat, from: admin, sticker } })
   return { client, signal, importIntoCollection, sendSticker }
 }
+
+it.each([0, 1500])('keeps the optional analysis preview on a %i ms import receipt', async (ms) => {
+  const { client, signal, importIntoCollection, sendSticker } = await importSession(true)
+  importIntoCollection.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    return imported
+  })
+  const done = sendSticker()
+  await vi.advanceTimersByTimeAsync(ms)
+  await done
+  const buttons = [
+    [{ text: 'Analyze set…', callback_data: 'manage:preview:' + imported.value.setId }],
+    ...receiptButtons,
+  ]
+  const receipt = expect.stringContaining(added)
+  if (ms > 1000)
+    expect(client.editMessageText).toHaveBeenCalledExactlyOnceWith(1, 42, receipt, signal, buttons)
+  else expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(1, receipt, signal, buttons)
+  expect(importIntoCollection).toHaveBeenCalledOnce()
+})
 
 it('sends only a receipt for a fast import', async () => {
   const { client, signal, sendSticker } = await importSession()

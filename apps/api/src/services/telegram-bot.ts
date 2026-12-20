@@ -11,6 +11,7 @@ import type { createTelegramPrivateSearch } from './telegram-private-search.js'
 
 type Client = Pick<ReturnType<typeof createTelegramClient>, 'getUpdates'>
 type BotHandlers = {
+  handleAdmin?: (update: TelegramUpdate) => Promise<boolean>
   handleCollections?: ReturnType<typeof createTelegramCollections>
   handleImport?: (update: TelegramUpdate) => Promise<void>
   inline?: ReturnType<typeof createTelegramInlineSearch>
@@ -38,6 +39,7 @@ export function handlePrivateUpdate(
   onBackgroundError?: () => void,
 ) {
   return withSender(update, async () => {
+    if (await handlers.handleAdmin?.(update)) return
     if (await handlers.handleCollections?.(update)) return
     await handlers.handleImport?.(update)
     const search = handlers.privateSearch?.receive(update)

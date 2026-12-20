@@ -5,9 +5,13 @@ export const keyPanelEn = {
   managed: 'The server’s OPENAI_API_KEY is inactive. Sticko tries lower priority numbers first.',
   setup:
     'Read only. Set OPENAI_KEY_ENCRYPTION_KEY on the API server and bot, then restart both to manage keys.',
+  hostedSetup:
+    'Read only. Set OPENAI_KEY_ENCRYPTION_KEY in the production environment and redeploy to manage keys.',
   empty: 'No managed keys',
   start: 'Add a key to manage access to OpenAI here.',
   paused: 'AI work is paused. Enable or add a key to resume. Keyword search still works.',
+  hostedPaused:
+    'Enable or add a key, then retry paused jobs in the analysis queue. Keyword search still works.',
   first:
     'Adding your first key permanently turns off the server key for this database. If the new key is disabled, AI work pauses.',
   retain:
@@ -57,9 +61,12 @@ export const keyPanelZh = {
   managed: '伺服器的 OPENAI_API_KEY 已停用。Sticko 會優先使用順位數字較小的金鑰。',
   setup:
     '目前僅供檢視。請在 API 伺服器和機器人設定 OPENAI_KEY_ENCRYPTION_KEY，並重新啟動兩者，才能管理金鑰。',
+  hostedSetup:
+    '目前僅供檢視。請在正式環境設定 OPENAI_KEY_ENCRYPTION_KEY 並重新部署，才能管理金鑰。',
   empty: '尚未加入任何金鑰',
   start: '新增金鑰後，即可在這裡管理 OpenAI 存取權。',
   paused: 'AI 工作已暫停。請啟用或新增金鑰以繼續。關鍵字搜尋仍可使用。',
+  hostedPaused: '請先啟用或新增金鑰，再到分析佇列重試已暫停的工作。關鍵字搜尋仍可使用。',
   first:
     '加入第一把金鑰後，這個資料庫將永久停用伺服器的預設金鑰。若未立即啟用新金鑰，AI 工作將暫停。',
   retain: '若要沿用原本的帳號，請在此加入相同的金鑰並檢查權限，再移除伺服器上的設定。',

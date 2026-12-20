@@ -149,10 +149,12 @@ export async function openAIRequest<T>(call: () => Promise<T>, signal = requestD
     for (let attempt = 0; ; attempt++) {
       if (signal.aborted) throw sanitized('rejected')
       const apiKey = await tryKeyStore(() => source.select(id))
-      if (!apiKey) {
-        await tryKeyStore(() => source.report(id, 'unavailable'))
-        throw sanitized('unavailable')
+      if (apiKey === null) {
+        // Rate-limit retries must stay on the original key.
+        if (attempt > 0) throw sanitized('rate-limit')
+        break
       }
+      if (!apiKey) throw sanitized('unavailable')
       if (signal.aborted) throw sanitized('rejected')
       try {
         return await keys.run({ source, apiKey, signal }, call)

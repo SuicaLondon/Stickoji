@@ -1,7 +1,6 @@
 import { PenLine } from 'lucide-react'
 import { useId, useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { AnalysisReview } from '../../hooks/review/use-analysis-review'
 import { fieldLabels } from '../../utils/review/field-labels'
@@ -34,7 +33,7 @@ export function FieldChoice({
   const source = sourceOf(draft, field, proposed)
   const corrected = draft.corrections[field] !== undefined
   // A still image has no motion to correct.
-  const correctable = !hostedDashboard && (field !== 'motion' || moving)
+  const correctable = field !== 'motion' || moving
   let single = r.current
   if (proposed) single = r.bothVersions
   return (

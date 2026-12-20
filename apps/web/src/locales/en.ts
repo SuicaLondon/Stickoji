@@ -12,12 +12,14 @@ export const en = {
     preview:
       'Read-only dashboard. Search by lettering or description. Imports, edits and AI requests are disabled.',
     catalog:
-      'You can import Telegram sets and edit collections, characters and sticker tags. Use the local dashboard for AI tools and administration.',
+      'You can import Telegram sets and edit collections, characters and sticker tags. Online analysis is disabled.',
     hostedAnalysis:
       'Online analysis supports static WebP stickers, WebM videos and TGS stickers from Telegram.',
     unavailable: 'This action is unavailable on the hosted dashboard.',
     previewNoMedia: 'Sticker images are unavailable.',
     language: 'Interface language',
+    pausePreviews: 'Pause previews',
+    playPreviews: 'Play previews',
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',
@@ -628,6 +630,8 @@ export const en = {
     checkStalled: 'Check stalled job',
     pausedBanner:
       'Paused jobs: {count}. The monthly AI budget is exhausted. Raising it will resume these jobs.',
+    hostedPausedBanner:
+      'Paused jobs: {count}. The monthly AI budget is exhausted. Raise it, then retry the jobs in the queue.',
     keyBanner:
       'Paused jobs: {count}. No usable OpenAI key. Check your key settings before retrying.',
     keyLocal:
@@ -645,6 +649,9 @@ export const en = {
     noCollections: 'Create a collection first. Search never covers the whole library.',
     selectPrompt: 'Select at least one collection. Search never covers the whole library.',
     compare: 'Compare all four',
+    searchDescriptions: 'Search descriptions',
+    paidCompare: 'Compare all four (paid)',
+    paidRun: 'Run (paid)',
     runMode: 'Run',
     scopeSize:
       '{count} sticker in scope · {analyzed} analyzed|{count} stickers in scope · {analyzed} analyzed',

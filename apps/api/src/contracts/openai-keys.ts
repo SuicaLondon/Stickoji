@@ -26,6 +26,7 @@ export type KeySummary = {
 
 export type KeySource = {
   candidates(): Promise<string[]>
-  select(id: string): Promise<string>
+  // Only a confirmed inactive candidate returns null. Lookup errors must stop dispatch.
+  select(id: string): Promise<string | null>
   report(id: string, error: KeyError): Promise<void>
 }

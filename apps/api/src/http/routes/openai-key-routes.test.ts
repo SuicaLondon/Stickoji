@@ -12,7 +12,7 @@ const id = randomUUID()
 function fixture(master = randomBytes(32).toString('base64')) {
   const store = {
     list: vi.fn<OpenAIKeyRepository['list']>().mockResolvedValue([]),
-    add: vi.fn<OpenAIKeyRepository['add']>(),
+    add: vi.fn<OpenAIKeyRepository['add']>().mockResolvedValue(true),
     update: vi.fn<OpenAIKeyRepository['update']>().mockResolvedValue(true),
     remove: vi.fn<OpenAIKeyRepository['remove']>().mockResolvedValue(true),
     find: vi.fn<OpenAIKeyRepository['find']>(),
@@ -49,6 +49,7 @@ it('masks stored credentials, wakes on writes and keeps the environment fallback
   expect(row).toMatchObject({ enabled: true, priority: 100, suffix: 'tial' })
   expect(JSON.stringify(row)).not.toContain(apiKey)
   expect(vault!.decrypt(row.id, row.encrypted)).toBe(apiKey)
+  store.find.mockResolvedValue(row)
   await post('update', { id: row.id, enabled: false, priority: 0 })
   expect(store.update).toHaveBeenCalledWith(row.id, { enabled: false, priority: 0 })
   await post('delete', added)

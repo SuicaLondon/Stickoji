@@ -37,13 +37,6 @@ async function configure() {
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     })
-    if (probe.status === 409) {
-      console.error(
-        'This database uses managed AI keys. The hosted bot cannot use its environment key.',
-      )
-      process.exitCode = 1
-      return
-    }
     if (probe.status !== 204) throw new Error('Webhook probe failed.')
     await client.setWebhook(target, secret)
   }

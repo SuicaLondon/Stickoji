@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { SearchSession } from '../../hooks/search/use-search-session'
 import type { SearchMode } from '../../types/api'
@@ -20,6 +21,8 @@ export function SearchPanel({ mode, session }: { mode: SearchMode; session: Sear
   const titleId = useId()
   const panel = session.run?.panels[mode]
   const running = session.isRunning(mode)
+  let runLabel = m.runMode
+  if (hostedDashboard && (mode === 'vector' || mode === 'agent')) runLabel = m.paidRun
   return (
     <Panel
       as="section"
@@ -44,7 +47,7 @@ export function SearchPanel({ mode, session }: { mode: SearchMode; session: Sear
             busy={session.running === mode}
             onClick={() => session.search(mode)}
           >
-            {m.runMode}
+            {runLabel}
             <span className="sr-only"> {m.modes[mode]}</span>
           </Button>
         </header>

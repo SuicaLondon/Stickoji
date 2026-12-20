@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import type { Pool } from 'pg'
 import sharp from 'sharp'
@@ -8,6 +8,8 @@ import { analysisEstimate } from '../../shared/analysis-cost.js'
 import * as ffmpeg from './catalog/ffmpeg.js'
 import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
+import { openAIRequest } from './platform/openai/client.js'
+import { provider } from './platform/provider.js'
 import { TelegramApiError } from './platform/telegram/client.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
 import { webhookPath, webhookSecret } from './platform/telegram/webhook.js'
@@ -19,6 +21,7 @@ import {
   auditLog,
   collections,
   jobs,
+  openAIKeys,
   previews,
   setStickers,
   stickers,
@@ -26,6 +29,7 @@ import {
   telegramStickerFiles,
   usageEvents,
 } from './platform/schema.js'
+import type { OpenAIConfig } from './services/openai-dispatch.js'
 import { createHostedAnalysisWorker } from './vercel-analysis.js'
 import { acceptCandidate } from './testing/accept-candidate.js'
 import { dockerFixture } from './testing/docker-fixture.js'
@@ -67,7 +71,7 @@ beforeAll(async () => {
 afterAll(async () => dispose?.())
 
 function dashboard(
-  env: typeof preview & { TELEGRAM_BOT_TOKEN?: string },
+  env: typeof preview & OpenAIConfig & { TELEGRAM_BOT_TOKEN?: string },
   client?: ReturnType<typeof simulatedTelegram>,
   send?: (jobId: string) => Promise<void>,
 ) {
@@ -351,7 +355,12 @@ it('keeps owner sessions bound to one environment and login origin', async () =>
 })
 
 it('rejects production credentials in PR previews', () => {
-  for (const key of ['OPENAI_API_KEY', 'CRON_SECRET', 'TELEGRAM_BOT_TOKEN']) {
+  for (const key of [
+    'OPENAI_API_KEY',
+    'OPENAI_KEY_ENCRYPTION_KEY',
+    'CRON_SECRET',
+    'TELEGRAM_BOT_TOKEN',
+  ]) {
     expect(() => hostedDashboardAccess({ ...preview, [key]: '1234:synthetic' })).toThrow()
   }
 })
@@ -359,7 +368,7 @@ it('rejects production credentials in PR previews', () => {
 describe.each([preview, production])('$VERCEL_ENV', (env) => {
   const origin = env.DASHBOARD_ORIGIN
 
-  it('requires a fixed HTTPS origin, owner login and no worker or migration secrets', () => {
+  it('requires a fixed HTTPS origin, owner login and no migration credentials', () => {
     for (const invalid of [
       { DASHBOARD_ORIGIN: undefined },
       { DASHBOARD_ORIGIN: 'http://preview.example.test' },
@@ -371,7 +380,6 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       { TELEGRAM_OWNER_IDS: 'invalid' },
       { TELEGRAM_OWNER_IDS: undefined, TELEGRAM_ADMIN_ID: '1234' },
       { TELEGRAM_BOT_TOKEN: 'not-allowed' },
-      { OPENAI_KEY_ENCRYPTION_KEY: 'not-allowed' },
       { DATABASE_URL_UNPOOLED: 'not-allowed' },
     ])
       expect(() => hostedDashboardAccess({ ...env, ...invalid })).toThrow()
@@ -458,6 +466,12 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/analysis/preview',
     ])
     const productionEdits = new Set([
+      '/openai-keys/add',
+      '/openai-keys/update',
+      '/openai-keys/delete',
+      '/openai-keys/test',
+      '/settings',
+      '/usage/reconcile',
       '/admins/invitations/create',
       '/admins/invitations/revoke',
       '/admins/revoke',
@@ -485,6 +499,7 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
         expect((await post(path, cookie, {}, preview.DASHBOARD_ORIGIN)).status, path).toBe(403)
         const response = await post(path, cookie)
         if (path === '/admins/invitations/create') expect(response.status, path).toBe(502)
+        else if (path === '/settings') expect(response.status, path).toBe(200)
         else if (path.startsWith('/imports/')) expect(response.status, path).toBe(503)
         else expect(response.status, path).toBe(400)
         continue
@@ -495,7 +510,7 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
     expect(await orm(db).select().from(usageEvents)).toEqual([])
   })
 
-  it('reports expired pending charges without changing billing state', async () => {
+  it('lets only production owners reconcile expired interactive charges', async () => {
     const { get, login } = dashboard(env)
     const cookie = await login()
     const store = orm(db)
@@ -512,6 +527,20 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
     try {
       const response = await get('/usage', cookie)
       expect(response.status).toBe(200)
+      if (env.VERCEL_ENV === 'production') {
+        expect(await response.json()).toMatchObject({
+          daily: [{ outcome: 'uncertain', reserved: 20 }],
+          held: [{ id: pending.id, reserved: 20 }],
+        })
+        const settle = () =>
+          dashboard(env).post('/usage/reconcile', cookie, { id: pending.id, cost: 7 })
+        expect((await settle()).status).toBe(200)
+        expect((await settle()).status).toBe(409)
+        expect(await store.select().from(usageEvents).where(event)).toMatchObject([
+          { held: false, cost: 7, reserved: 0 },
+        ])
+        return
+      }
       expect(await response.json()).toMatchObject({
         daily: [{ outcome: 'pending', reserved: 20 }],
         held: [],
@@ -775,8 +804,15 @@ describe('hosted analysis', () => {
       '/openai-keys/update',
       '/openai-keys/delete',
       '/openai-keys/test',
+      '/characters/draft/preview',
+      '/characters/draft',
     ])
       expect((await app.post(path, admin)).status, path).toBe(403)
+
+    for (const mode of ['agent', 'compare', 'vector']) {
+      const input = { mode, collections: [collectionId], query: 'hello' }
+      expect((await app.post('/search', admin, input)).status).toBe(403)
+    }
 
     const { setId, eligible } = await mixedSet('Admin analysis')
     const collection = await app.post('/collections', admin, { name: 'Admin collection' })
@@ -979,6 +1015,40 @@ describe('hosted analysis', () => {
     expect(charges.map((e) => e.operation).sort()).toEqual(['analysis', 'embedding'])
     expect(charges.every((e) => e.outcome === 'success' && e.reserved === 0)).toBe(true)
 
+    const collection = await request('/collections', { name: 'Searchable version' })
+    await request('/collections/set', {
+      collectionId: collection.id,
+      setId: receipt.setId,
+      follow: true,
+    })
+    const query = vi
+      .spyOn(provider, 'embed')
+      .mockImplementation(() =>
+        openAIRequest(async () => ({ value: Array<number>(dimensions).fill(0.1), inputTokens: 5 })),
+      )
+    const decide = vi.spyOn(provider, 'decide').mockImplementation(() =>
+      openAIRequest(async () => ({
+        value: { calls: [], ids: [], clarification: 'Which smile?' },
+        inputTokens: 20,
+        outputTokens: 4,
+      })),
+    )
+    try {
+      const search = await request('/search', {
+        mode: 'compare',
+        query: 'smile',
+        collections: [collection.id],
+      })
+      expect(search.panels).toMatchObject([
+        { mode: 'text', providerCalls: 0 },
+        { mode: 'description', providerCalls: 0 },
+        { mode: 'vector', status: 'ok', providerCalls: 1 },
+        { mode: 'agent', status: 'clarify', providerCalls: 1 },
+      ])
+    } finally {
+      query.mockRestore()
+      decide.mockRestore()
+    }
     const history = () => request('/stickers/history', { id })
     const original = await history()
     expect(original).toHaveLength(1)
@@ -1007,12 +1077,28 @@ describe('hosted analysis', () => {
       fromCandidate: [],
       edits: { text: 'Manual correction' },
     })
-    expect(correction.status).toBe(403)
-    expect(send).toHaveBeenCalledTimes(2)
-    await acceptCandidate(request, id)
+    expect(correction.status).toBe(200)
+    expect(await history()).toEqual(original)
     expect(send).toHaveBeenNthCalledWith(3, reviewId)
     await deliver(reviewId)
-    expect(await history()).toMatchObject([{ active: true }, { active: false, id: original[0].id }])
+    const edited = await history()
+    expect(edited).toMatchObject([
+      { active: true, data: { text: 'Manual correction' } },
+      { active: false, id: original[0].id },
+    ])
+    const manual = await request('/stickers/reviews/edit', {
+      baseRevisionId: edited[0].id,
+      stickerId: id,
+      edits: { text: 'Another suggestion' },
+    })
+    expect(manual.state).toBe('review')
+    await request('/stickers/reviews/decide', {
+      reviewId: manual.id,
+      baseRevisionId: edited[0].id,
+      stickerId: id,
+      action: 'keep',
+    })
+    expect(await history()).toEqual(edited)
     expect(await request(confirm, reanalysis)).toEqual({ stickerIds: [], queued: 0 })
     expect(send).toHaveBeenCalledTimes(3)
     expect(analyze).toHaveBeenCalledTimes(2)
@@ -1287,4 +1373,95 @@ describe('hosted analysis', () => {
       await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId)),
     ).toMatchObject([{ outcome: 'uncertain', held: true }])
   })
+})
+
+it('manages encrypted credentials across production instances without reactivating the fallback', async () => {
+  const store = orm(db)
+  const env = {
+    ...production,
+    TELEGRAM_BOT_TOKEN: '1234:fixture',
+    OPENAI_KEY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  }
+  const apiKey = 'sk-synthetic-first-owner-key'
+  const first = dashboard(env, simulatedTelegram(), vi.fn())
+  const owner = await first.login()
+  const path = '/openai-keys'
+  const list = async () => (await first.get(path, owner)).json()
+  const missing = dashboard(production)
+  expect((await missing.post(path + '/add', owner, { apiKey })).status).toBe(409)
+  expect(await list()).toEqual({ encryptionReady: true, environmentActive: true, items: [] })
+  const added = await first.post(path + '/add', owner, { apiKey })
+  expect(added.status).toBe(200)
+  const { id } = await added.json()
+  const second = dashboard({ ...env, OPENAI_API_KEY: '' }, simulatedTelegram(), vi.fn())
+  const action = (verb: string, input = {}) =>
+    second.post(path + '/' + verb, owner, { id, ...input })
+  expect((await action('update', { priority: 9 })).status).toBe(200)
+  const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ data: [] }))
+  vi.stubGlobal('fetch', fake)
+  const draft = { description: 'A face', aliases: [], species: '', visualFeatures: 'Round' }
+  const generate = vi
+    .spyOn(provider, 'draftCharacter')
+    .mockImplementation(() =>
+      openAIRequest(async () => ({ value: draft, inputTokens: 100, outputTokens: 2 })),
+    )
+  const input = { name: 'Example', collectionIds: [collectionId] }
+  const confirm = () => second.post('/characters/draft', owner, { ...input, confirmed: true })
+  const settings = await (await first.get('/settings', owner)).json()
+  try {
+    expect(await (await action('test')).json()).toEqual({ ok: true, error: null })
+    expect(fake).toHaveBeenCalledOnce()
+    expect(new Headers(fake.mock.calls[0][1]?.headers).get('authorization')).toBe(
+      'Bearer ' + apiKey,
+    )
+    expect((await second.post('/characters/draft/preview', owner, input)).status).toBe(200)
+    expect((await second.post('/characters/draft', owner, input)).status).toBe(400)
+    expect((await first.post('/settings', owner, { budget: 0 })).status).toBe(200)
+    expect((await confirm()).status).toBe(409)
+    expect(generate).not.toHaveBeenCalled()
+    expect((await first.post('/settings', owner, { budget: 1_000_000 })).status).toBe(200)
+    expect(await (await confirm()).json()).toMatchObject({ draft })
+    expect(await list()).toMatchObject({
+      environmentActive: false,
+      items: [{ id, priority: 9, calls: 1, suffix: '-key', reserved: 0 }],
+    })
+    const locked = dashboard({
+      ...env,
+      OPENAI_KEY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    })
+    expect(await (await locked.get(path, owner)).json()).toMatchObject({ encryptionReady: false })
+    expect((await locked.post(path + '/delete', owner, { id })).status).toBe(409)
+    expect((await action('update', { enabled: false })).status).toBe(200)
+    expect((await action('delete')).status).toBe(200)
+    expect(
+      (await first.post('/characters/draft', owner, { ...input, confirmed: true })).status,
+    ).toBe(502)
+    expect(await list()).toMatchObject({
+      environmentActive: false,
+      items: [{ deleted: true, calls: 1 }],
+    })
+    const [row] = await store.select().from(openAIKeys).where(eq(openAIKeys.id, id))
+    expect(row.encrypted).toBeNull()
+    const log = await store.select().from(auditLog).where(eq(auditLog.targetId, id))
+    expect(log.map((entry) => entry.action)).toEqual(
+      expect.arrayContaining([
+        'openai-key.add',
+        'openai-key.test',
+        'openai-key.update',
+        'openai-key.delete',
+      ]),
+    )
+    const visible = JSON.stringify([
+      await list(),
+      log.map((entry) => entry.changes),
+      await (await first.get('/usage', owner)).json(),
+    ])
+    expect(visible).not.toContain(apiKey)
+    expect(visible).not.toContain(env.OPENAI_KEY_ENCRYPTION_KEY)
+    expect(fake).toHaveBeenCalledOnce()
+  } finally {
+    generate.mockRestore()
+    vi.unstubAllGlobals()
+    await first.post('/settings', owner, settings)
+  }
 })

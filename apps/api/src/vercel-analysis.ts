@@ -6,7 +6,6 @@ import { createContextRepository } from './repositories/context-store.js'
 import { createJobRepository } from './repositories/job-store.js'
 import { createFileLookup } from './repositories/media-store.js'
 import { createJobService, type AnalysisProvider } from './services/jobs.js'
-import type { Dispatch } from './services/openai-dispatch.js'
 import { analysisDownloads, createTelegramAssetStorage } from './services/telegram-assets.js'
 import type { TelegramIntakeOptions } from './services/telegram-imports.js'
 import { handleCallback } from '@vercel/queue'
@@ -18,13 +17,13 @@ import { analyze } from './platform/openai/analysis.js'
 import { embedText } from './platform/openai/embedding.js'
 import { createOpenAIKeyRepository } from './repositories/openai-key-store.js'
 import { createJobConsumer, RetryDelivery } from './services/hosted-analysis.js'
-import { createOpenAIAccounts } from './services/openai-dispatch.js'
+import { createOpenAIAccounts, type OpenAIConfig } from './services/openai-dispatch.js'
 
 export function createHostedAnalysisWorker(
   db: Pool,
   client: TelegramIntakeOptions['client'],
   provider: AnalysisProvider,
-  dispatch?: Dispatch,
+  openAI: OpenAIConfig = {},
 ) {
   const source = createTelegramAssetStorage(createFileLookup(db), analysisDownloads(client), {
     async read() {
@@ -32,6 +31,8 @@ export function createHostedAnalysisWorker(
     },
   })
   const repository = createJobRepository(db, { hosted: true })
+  // Resolve keys per attempt so a warm worker sees changes and pauses on missing keys.
+  const { dispatch } = createOpenAIAccounts(createOpenAIKeyRepository(db), openAI)
   const jobs = createJobService(
     repository,
     createContextRepository(db),
@@ -46,11 +47,10 @@ export function createHostedAnalysisWorker(
 const message = z.strictObject({ jobId: z.uuid() })
 
 function createWorker(env: NodeJS.ProcessEnv) {
-  const { telegram } = hostedDashboardAccess(env)
-  if (!telegram || !env.OPENAI_API_KEY?.trim()) throw new Error('Analysis is not configured.')
+  const { telegram, openAI } = hostedDashboardAccess(env)
+  if (!telegram || !openAI) throw new Error('Analysis is not configured.')
   const db = createRuntimePool(env)
-  const { dispatch } = createOpenAIAccounts(createOpenAIKeyRepository(db), env)
-  return createHostedAnalysisWorker(db, telegram.client, { analyze, embed: embedText }, dispatch)
+  return createHostedAnalysisWorker(db, telegram.client, { analyze, embed: embedText }, openAI)
 }
 
 let work: ReturnType<typeof createWorker> | undefined

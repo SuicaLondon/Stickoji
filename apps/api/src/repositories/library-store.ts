@@ -1,6 +1,8 @@
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
-import { orm, transaction } from '../platform/db.js'
+import type { AdminGrant } from '../contracts/telegram-admin.js'
+import { collectionPrefix } from '../catalog/telegram-query.js'
+import { DuplicateName, orm, transaction } from '../platform/db.js'
 import {
   collections,
   collectionSets,
@@ -10,11 +12,12 @@ import {
   stickers,
   stickerSets,
 } from '../platform/schema.js'
+import { lockAdminGrant } from './admin-grant.js'
 import { recordAudit } from './audit-store.js'
 import { hasTelegramFile } from './media-store.js'
 import { eligibleStickers } from './scope-store.js'
 
-export function createLibraryRepository(db: Pool) {
+export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
   const store = orm(db)
 
   function listCollections() {
@@ -44,7 +47,14 @@ export function createLibraryRepository(db: Pool) {
 
   function createCollection(name: string) {
     return transaction(db, async (client) => {
-      const [collection] = await orm(client).insert(collections).values({ name }).returning()
+      const tx = orm(client)
+      await lockAdminGrant(tx, grant)
+      // Serialize competing dashboard and bot creations for the same search prefix.
+      const prefix = collectionPrefix(name)
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'collection:' + prefix}))`)
+      const existing = await tx.select({ name: collections.name }).from(collections)
+      if (existing.some((row) => collectionPrefix(row.name) === prefix)) throw new DuplicateName()
+      const [collection] = await tx.insert(collections).values({ name }).returning()
       await recordAudit(client, {
         action: 'collection.create',
         targetType: 'collection',
@@ -73,6 +83,7 @@ export function createLibraryRepository(db: Pool) {
 
   function updateCollectionContext(id: string, context: string) {
     return transaction(db, async (client) => {
+      await lockAdminGrant(orm(client), grant)
       const result = await orm(client)
         .update(collections)
         .set({ context })
@@ -90,6 +101,7 @@ export function createLibraryRepository(db: Pool) {
 
   function updateSetContext(id: string, context: string, source: 'pending' | 'manual') {
     return transaction(db, async (client) => {
+      await lockAdminGrant(orm(client), grant)
       const result = await orm(client)
         .update(stickerSets)
         .set({ context, context_source: source })
@@ -131,7 +143,9 @@ export function createLibraryRepository(db: Pool) {
     apply: (tx: typeof store) => Promise<{ rowCount: number | null }>,
   ) {
     return transaction(db, async (client) => {
-      const { rowCount } = await apply(orm(client))
+      const tx = orm(client)
+      await lockAdminGrant(tx, grant)
+      const { rowCount } = await apply(tx)
       await recordAudit(client, {
         action: 'collection.membership',
         targetType: 'collection',
@@ -193,6 +207,7 @@ export function createLibraryRepository(db: Pool) {
 
   function setTags(id: string, tags: string[]) {
     return transaction(db, async (client) => {
+      await lockAdminGrant(orm(client), grant)
       const [sticker] = await orm(client)
         .update(stickers)
         .set({ manual_tags: tags })

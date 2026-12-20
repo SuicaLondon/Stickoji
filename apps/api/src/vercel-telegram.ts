@@ -2,7 +2,6 @@ import { createHmac } from 'node:crypto'
 import type { Pool } from 'pg'
 import { checkDatabase } from './platform/database-check.js'
 import { orm } from './platform/db.js'
-import { createOpenAIKeyRepository } from './repositories/openai-key-store.js'
 import { createTelegramClient, telegramUpdate } from './platform/telegram/client.js'
 import { telegramOwnerIds } from './platform/telegram/owners.js'
 import {
@@ -13,7 +12,11 @@ import {
 } from './platform/telegram/webhook.js'
 import { createTelegramBotState } from './repositories/telegram-bot-state.js'
 import { createTelegramUpdates } from './repositories/telegram-updates.js'
+import { hostedOpenAIConfig } from './services/openai-dispatch.js'
 import { handlePrivateUpdate } from './services/telegram-bot.js'
+import { createJobRepository } from './repositories/job-store.js'
+import { sendAnalysis } from './platform/analysis-queue.js'
+import { createDelivery } from './services/hosted-analysis.js'
 import { createBotHandlers } from './telegram-runtime.js'
 
 function reply(status: number) {
@@ -21,7 +24,7 @@ function reply(status: number) {
 }
 
 // Dashboard cookies never authenticate Telegram deliveries or scheduled cleanup.
-export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
+export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv, send = sendAnalysis) {
   const token = env.TELEGRAM_BOT_TOKEN?.trim() ?? ''
   const origin = env.DASHBOARD_ORIGIN
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()
@@ -34,14 +37,15 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
     !token.startsWith(clientId + ':') ||
     !ownerIds.size ||
     !env.TELEGRAM_OWNER_IDS?.trim() ||
-    env.DATABASE_URL_UNPOOLED ||
-    env.OPENAI_KEY_ENCRYPTION_KEY
+    env.DATABASE_URL_UNPOOLED
   )
     throw new Error('Invalid hosted bot configuration.')
 
   const secret = webhookSecret(token)
+  const openAI = hostedOpenAIConfig(env)
   const client = createTelegramClient(token)
   const deliveries = createTelegramUpdates(db)
+  const deliver = createDelivery(createJobRepository(db, { hosted: true }), send)
   const state = createTelegramBotState(db, token)
   let username: string | undefined
 
@@ -66,8 +70,7 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
     if (id === 0 && !inline && !message && !callback) {
       // The operator probes the deployed runtime before asking Telegram to switch.
       await checkDatabase(orm(db))
-      if (!env.CRON_SECRET?.trim() || !env.OPENAI_API_KEY?.trim()) return reply(503)
-      if (await createOpenAIKeyRepository(db).candidates()) return reply(409)
+      if (!env.CRON_SECRET?.trim()) return reply(503)
       return reply(204)
     }
     const from = inline?.from ?? callback?.from ?? message?.from
@@ -100,7 +103,8 @@ export function createHostedBot(db: Pool, env: NodeJS.ProcessEnv) {
         dashboardOrigin: origin,
         signal,
         state,
-        env: { OPENAI_API_KEY: env.OPENAI_API_KEY },
+        env: openAI,
+        analysis: { hosted: true, deliver },
       })
       if (inline)
         await handlers.inline.receiveWebhook(inline, () => deliveries.isCurrent(id, sender))

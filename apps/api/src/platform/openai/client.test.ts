@@ -11,7 +11,7 @@ afterEach(() => {
 function fixture(ids = ['first', 'second']) {
   const source = {
     candidates: vi.fn(async () => ids),
-    select: vi.fn(async (id: string) => 'secret-' + id),
+    select: vi.fn<KeySource['select']>(async (id) => 'secret-' + id),
     report: vi.fn<KeySource['report']>(async () => {}),
   }
   const embed = (signal?: AbortSignal) =>
@@ -80,7 +80,7 @@ it('stops before sending on a key selection error', async () => {
   source.select.mockRejectedValueOnce(new Error('sensitive diagnostic'))
   await expect(embed()).rejects.toMatchObject({ name: 'NoUsableKey' })
   expect(source.select).toHaveBeenCalledTimes(1)
-  expect(source.report).toHaveBeenCalledWith('first', 'unavailable')
+  expect(source.report).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
 })
 
@@ -111,6 +111,17 @@ it('bounds rate-limit retries on the same key without advancing', async () => {
   expect(send).toHaveBeenCalledTimes(3)
   expect(source.select.mock.calls).toEqual([['first'], ['first'], ['first']])
   expect(source.report).toHaveBeenCalledWith('first', 'rate-limit')
+})
+
+it('never switches to a different key if the rate-limited key is disabled during backoff', async () => {
+  const { embed, source } = fixture()
+  const send = mockNetwork().mockResolvedValueOnce(rejection(429))
+  source.report.mockImplementationOnce(async () => {
+    source.select.mockResolvedValueOnce(null)
+  })
+  await expect(embed()).rejects.toMatchObject({ name: 'RateLimited' })
+  expect(source.select.mock.calls).toEqual([['first'], ['first']])
+  expect(send).toHaveBeenCalledTimes(1)
 })
 
 it('honors cancellation during rate-limit backoff', async () => {

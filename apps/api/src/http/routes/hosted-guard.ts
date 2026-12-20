@@ -21,7 +21,14 @@ const ownerActions = new Set([
   '/admins/invitations/create',
   '/admins/invitations/revoke',
   '/admins/revoke',
+  '/openai-keys/add',
+  '/openai-keys/update',
+  '/openai-keys/delete',
+  '/openai-keys/test',
+  '/settings',
+  '/usage/reconcile',
 ])
+const ownerInference = new Set(['/characters/draft/preview', '/characters/draft', '/search'])
 
 // Imports never submit analysis jobs.
 const catalogEdits = new Set([
@@ -60,11 +67,10 @@ export function hostedGuard(
       if (owner && environment === 'production' && ownerActions.has(c.req.path)) return next()
       if (environment === 'production' && catalogEdits.has(c.req.path)) return next()
       if (environment === 'production' && hostedAnalysis) {
+        if (owner && ownerInference.has(c.req.path)) return next()
         if (c.req.path === '/jobs/retry') return next()
-        if (c.req.path === '/stickers/reviews/decide') {
-          const decision = await c.req.json().catch(() => null)
-          if (!decision?.edits) return next()
-        }
+        if (c.req.path === '/stickers/reviews/decide' || c.req.path === '/stickers/reviews/edit')
+          return next()
         if (c.req.path === '/analysis/confirm') {
           const input = analysisBatchConfirm.safeParse(await c.req.json().catch(() => null))
           if (!input.success) return c.json({ error: 'Invalid analysis selection.' }, 400)

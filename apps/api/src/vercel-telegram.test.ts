@@ -1,7 +1,9 @@
+import { randomBytes } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { orm } from './platform/db.js'
+import * as database from './platform/database-check.js'
 import { openAIRequest } from './platform/openai/client.js'
 import { provider } from './platform/provider.js'
 import {
@@ -18,7 +20,9 @@ import {
 } from './platform/schema.js'
 import { createTelegramClient, type TelegramButtons } from './platform/telegram/client.js'
 import { cleanupPath, webhookPath, webhookSecret } from './platform/telegram/webhook.js'
+import { createOpenAIKeyRepository } from './repositories/openai-key-store.js'
 import { createTelegramUpdates } from './repositories/telegram-updates.js'
+import { createOpenAIAccounts } from './services/openai-dispatch.js'
 import { dockerFixture } from './testing/docker-fixture.js'
 import { simulatedTelegram } from './testing/simulated-telegram.js'
 import { testDatabase } from './testing/test-db.js'
@@ -37,6 +41,8 @@ const env = {
   CRON_SECRET: 'synthetic-scheduler-secret',
 }
 const secret = webhookSecret(token)
+const withoutAI = { ...env, OPENAI_API_KEY: undefined, OPENAI_KEY_ENCRYPTION_KEY: 'invalid' }
+const managed = { ...withoutAI, OPENAI_KEY_ENCRYPTION_KEY: randomBytes(32).toString('base64') }
 const sender = { id: 123, first_name: 'Example' }
 const chat = { id: sender.id, type: 'private' }
 const privateMessage = (id: number, text: string) => ({
@@ -82,6 +88,7 @@ it('rejects previews and unsigned requests before looking up senders', async () 
   expect((await handler.fetch(new Request(origin + cleanupPath))).status).toBe(404)
   expect(() => createHostedBot(db, { ...env, VERCEL_ENV: 'preview' })).toThrow()
   expect(() => createHostedBot(db, { ...env, TELEGRAM_CLIENT_ID: '123' })).toThrow()
+  expect(() => createHostedBot(db, { ...managed, DATABASE_URL_UNPOOLED: 'direct' })).toThrow()
   const receive = createHostedBot(db, env)
   expect((await receive(request(message, 'wrong'))).status).toBe(401)
   expect((await receive(request(message, ''))).status).toBe(401)
@@ -92,13 +99,26 @@ it('rejects previews and unsigned requests before looking up senders', async () 
   expect(fetcher).not.toHaveBeenCalled()
 })
 
+it('checks webhook delivery independently of optional AI credentials', async () => {
+  const check = vi.spyOn(database, 'checkDatabase').mockResolvedValue(undefined)
+  const query = vi.spyOn(db, 'query')
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  for (const config of [env, withoutAI, managed, { ...env, OPENAI_API_KEY: '' }]) {
+    expect((await createHostedBot(db, config)(request({ update_id: 0 }))).status).toBe(204)
+  }
+  expect(check).toHaveBeenCalledTimes(4)
+  expect(query).not.toHaveBeenCalled()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
 it.runIf(process.env.DOCKER_TEST === '1')(
   'checks hosted readiness before switching Telegram',
   async () => {
     const probe = () => request({ update_id: 0 })
     const receive = createHostedBot(db, env)
     expect((await receive(probe())).status).toBe(204)
-    expect((await createHostedBot(db, { ...env, OPENAI_API_KEY: ' ' })(probe())).status).toBe(503)
+    expect((await createHostedBot(db, withoutAI)(probe())).status).toBe(204)
     expect((await createHostedBot(db, { ...env, CRON_SECRET: '' })(probe())).status).toBe(503)
     // Keep the relation in this test schema so the search path cannot fall back to public.
     await db.query('ALTER TABLE telegram_bot_state RENAME COLUMN expires_at TO unavailable')
@@ -173,6 +193,11 @@ it('handles subscriptions, batch imports and search retries across cold starts',
         return ok(true)
       }
       if (method === 'sendChatAction' || method === 'answerCallbackQuery') return ok(true)
+      if (method === 'editMessageText') {
+        messages[body.message_id - 1] = body.text
+        buttons = body.reply_markup?.inline_keyboard?.flat() ?? []
+        return ok({ message_id: body.message_id })
+      }
       if (method === 'sendMessage') {
         if (throttleNextReceipt && body.text.startsWith('Added')) {
           throttleNextReceipt = false
@@ -206,8 +231,12 @@ it('handles subscriptions, batch imports and search retries across cold starts',
       outputTokens: 5,
     })),
   )
-  async function deliver(update: object) {
-    const response = await createHostedBot(db, env)(request(update))
+  const enqueue = vi.fn(async (jobId: string) => {
+    const [persisted] = await store.select().from(jobs).where(eq(jobs.id, jobId))
+    expect(persisted).toMatchObject({ hosted: true, state: 'queued' })
+  })
+  async function deliver(update: object, config: NodeJS.ProcessEnv = withoutAI) {
+    const response = await createHostedBot(db, config, enqueue)(request(update))
     expect(response.status).toBe(204)
   }
   function click(id: number, label: string) {
@@ -239,6 +268,8 @@ it('handles subscriptions, batch imports and search retries across cold starts',
     expect.objectContaining({ actorId: 123n, source: 'telegram' }),
   )
   expect(await store.select().from(jobs)).toEqual([])
+  const analyze = click(49, 'Analyze set…')
+  expect(enqueue).not.toHaveBeenCalled()
   await store.update(stickers).set({ manual_tags: ['sunny'] })
   await deliver(privateMessage(13, 'sunny'))
   expect(sent).toHaveLength(3)
@@ -253,20 +284,23 @@ it('handles subscriptions, batch imports and search retries across cold starts',
   expect(decide).not.toHaveBeenCalled()
   expect(await store.select().from(usageEvents)).toEqual([])
   const ask = privateMessage(15, '/ask sunny')
-  await deliver(ask)
-  await deliver(ask)
+  await deliver(ask, env)
+  await deliver(ask, env)
   expect(decide).toHaveBeenCalledTimes(1)
   expect(await store.select().from(usageEvents)).toMatchObject([{ key_id: 'environment' }])
   expect(messages.at(-1)).toContain('Which color?')
-  await deliver({
-    update_id: 16,
-    message: {
-      chat,
-      from: sender,
-      text: 'blue',
-      reply_to_message: { message_id: messages.length },
+  await deliver(
+    {
+      update_id: 16,
+      message: {
+        chat,
+        from: sender,
+        text: 'blue',
+        reply_to_message: { message_id: messages.length },
+      },
     },
-  })
+    env,
+  )
   expect(decide).toHaveBeenCalledTimes(2)
   expect(decide.mock.calls[1][0].constraints?.subject).toEqual('garden')
 
@@ -307,6 +341,48 @@ it('handles subscriptions, batch imports and search retries across cold starts',
   const imports = await store.select().from(auditLog).where(eq(auditLog.action, 'set.import'))
   expect(imports).toHaveLength(3)
   expect(await store.select().from(jobs)).toEqual([])
+
+  const { keys } = createOpenAIAccounts(createOpenAIKeyRepository(db), managed)
+  const added = await keys.add({ apiKey: 'sk-test-managed', priority: 10, enabled: true })
+  if (!added.ok) throw new Error('Expected an encrypted key.')
+  const { id } = added.value
+  await deliver(privateMessage(46, '/ask sunny'), managed)
+  expect(messages.at(-1)).toContain('Which color?')
+  expect(await store.select().from(usageEvents).where(eq(usageEvents.key_id, id))).toMatchObject([
+    { operation: 'agent', outcome: 'success' },
+  ])
+
+  // The environment-only deployment must not reuse its key after activation or deletion.
+  await store.update(stickers).set({ manual_tags: ['sunny'] })
+  for (const updateId of [47, 48]) {
+    if (updateId === 48) await keys.remove({ id })
+    sent.length = 0
+    await deliver(privateMessage(updateId, '/ask sunny'), env)
+    expect(messages.at(-1)).toContain('Using keywords')
+    expect(sent).toHaveLength(3)
+    expect(sent.every((file) => file.startsWith(pack + ':'))).toBe(true)
+  }
+  expect(
+    await store.select().from(usageEvents).where(eq(usageEvents.outcome, 'failed')),
+  ).toMatchObject([
+    { cost: 0, reserved: 0, key_id: null },
+    { cost: 0, reserved: 0, key_id: null },
+  ])
+  // A successful import only opens a preview. Each click runs on a fresh instance.
+  await deliver(analyze)
+  expect(messages.at(-1)).toContain('5 eligible')
+  expect(enqueue).not.toHaveBeenCalled()
+  const approval = click(50, 'Confirm analysis')
+  await deliver(approval)
+  expect(messages.at(-1)).toContain('Queued 5')
+  await deliver(approval)
+  await deliver({ ...approval, update_id: 51 })
+  expect(messages.at(-1)).toContain('no longer active')
+  expect(enqueue).toHaveBeenCalledTimes(5)
+  expect(new Set(enqueue.mock.calls.flat()).size).toBe(5)
+  expect(enqueue.mock.settledResults.every((result) => result.type === 'fulfilled')).toBe(true)
+  await deliver(privateMessage(52, '/manage'))
+  expect(messages.at(-1)).toContain('Manage library')
   expect(unexpected).toEqual([])
 }, 15_000)
 
@@ -342,7 +418,7 @@ it('requires a separate scheduler secret and cleans expired entries only', async
   await store
     .insert(telegramBotState)
     .values({ key: 'expired', owner: 'one', value: 'opaque', expiresAt: old })
-  const receive = createHostedBot(db, env)
+  const receive = createHostedBot(db, withoutAI)
   function clean(value: string) {
     return receive(
       new Request(origin + cleanupPath, { headers: { authorization: 'Bearer ' + value } }),

@@ -1,3 +1,4 @@
+import { hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { Job } from '../../types/api'
@@ -9,6 +10,8 @@ export function QueueBanners({ jobs, owner }: { jobs: Job[]; owner: boolean }) {
   const paused = jobs.filter((job) => job.state === 'paused')
   const missingKey = paused.filter((job) => job.error === 'No usable OpenAI key.').length
   const budget = paused.length - missingKey
+  let budgetMessage = m.pausedBanner
+  if (hostedDashboard) budgetMessage = m.hostedPausedBanner
   const held = jobs.filter((job) => job.state === 'held').length
 
   return (
@@ -37,7 +40,7 @@ export function QueueBanners({ jobs, owner }: { jobs: Job[]; owner: boolean }) {
             </a>
           }
         >
-          {t(m.pausedBanner, { count: budget })}
+          {t(budgetMessage, { count: budget })}
         </Notice>
       )}
       {held > 0 && (

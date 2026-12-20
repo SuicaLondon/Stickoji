@@ -33,7 +33,7 @@ import {
   type TelegramIntakeOptions,
 } from './services/telegram-imports.js'
 import { createUsageService } from './services/usage.js'
-import { createOpenAIAccounts } from './services/openai-dispatch.js'
+import { createOpenAIAccounts, type OpenAIConfig } from './services/openai-dispatch.js'
 
 export function createRuntime(
   db: Pool,
@@ -41,6 +41,7 @@ export function createRuntime(
   provider: Provider,
   telegram?: TelegramIntakeOptions,
   access?: AccessOptions,
+  openAI?: OpenAIConfig,
 ) {
   let assets = legacy
   let telegramImports
@@ -59,11 +60,12 @@ export function createRuntime(
       telegram,
     )
   }
-  const { keys, dispatch } = createOpenAIAccounts(
-    createOpenAIKeyRepository(db),
-    access?.hosted ? {} : process.env,
-  )
-  const ledger = createUsageRepository(db, { recoverPendingOnRead: !access?.hosted })
+  // A hosted request must never inherit credentials from a local server or preview.
+  let credentials: OpenAIConfig = process.env
+  if (access?.hosted) credentials = {}
+  if (access?.hosted === 'production' && openAI) credentials = openAI
+  const { keys, dispatch } = createOpenAIAccounts(createOpenAIKeyRepository(db), credentials)
+  const ledger = createUsageRepository(db, { recoverPendingOnRead: access?.hosted !== 'preview' })
   const usage = createUsageService(ledger, dispatch)
   const hosted = access?.hosted === 'production' && !!access.sendAnalysis
   const repository = createJobRepository(db, { hosted })

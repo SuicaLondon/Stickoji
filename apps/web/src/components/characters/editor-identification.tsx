@@ -1,6 +1,6 @@
 import { ContactRound } from 'lucide-react'
 import { useId } from 'react'
-import { hostedDashboard } from '../../dashboard'
+import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { CharacterForm } from '../../hooks/characters/use-character-form'
 import { limits } from '../../utils/characters/character-form'
@@ -12,6 +12,7 @@ import { DraftWell } from './draft-well'
 import { ReferenceField } from './reference-field'
 
 export function EditorIdentification({ form }: { form: CharacterForm }) {
+  const { canUseAiSearchAndDrafts } = useAccess()
   const { messages } = useI18n()
   const m = messages.characters
   const headingId = useId()
@@ -24,7 +25,7 @@ export function EditorIdentification({ form }: { form: CharacterForm }) {
         </h2>
         <Hint>{m.identificationHint}</Hint>
       </div>
-      {!hostedDashboard && form.character === undefined && <DraftWell form={form} />}
+      {canUseAiSearchAndDrafts && form.character === undefined && <DraftWell form={form} />}
       <Field label={m.visualFeatures} hint={m.visualFeaturesHint}>
         {(describedBy) => (
           <Textarea

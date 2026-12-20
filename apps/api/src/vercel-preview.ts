@@ -5,6 +5,7 @@ import { createRuntime } from './bootstrap.js'
 import { createAssets } from './catalog/sticker-assets.js'
 import { AssetUnavailable } from './contracts/asset-storage.js'
 import { sendAnalysis } from './platform/analysis-queue.js'
+import { provider } from './platform/provider.js'
 
 async function unavailable(): Promise<never> {
   throw new Error('Inference is disabled on the hosted dashboard.')
@@ -21,12 +22,20 @@ export function createHostedDashboard(
   options: HostedDashboardAccess,
   send?: (jobId: string) => Promise<void>,
 ) {
-  const { telegram, ...access } = options
+  const { telegram, openAI, ...access } = options
   if (telegram && access.hosted === 'production') access.sendAnalysis = send
   const imports = telegram && { ...telegram, analysisEnabled: Boolean(access.sendAnalysis) }
   const assets = createAssets(unavailableMedia)
-  const provider = { analyze: unavailable, embed: unavailable, decide: unavailable }
-  const { app } = createRuntime(db, assets, provider, imports, access)
+  const disabled = { analyze: unavailable, embed: unavailable, decide: unavailable }
+  const interactive = access.hosted === 'production' && access.sendAnalysis
+  const { app } = createRuntime(
+    db,
+    assets,
+    interactive ? provider : disabled,
+    imports,
+    access,
+    openAI,
+  )
 
   return (request: Request) => {
     const url = new URL(request.url)
@@ -45,7 +54,7 @@ export default {
       try {
         const access = hostedDashboardAccess(process.env)
         let send
-        if (process.env.OPENAI_API_KEY?.trim()) send = sendAnalysis
+        if (access.hosted === 'production') send = sendAnalysis
         handle = createHostedDashboard(createRuntimePool(process.env), access, send)
       } catch {
         return Response.json(

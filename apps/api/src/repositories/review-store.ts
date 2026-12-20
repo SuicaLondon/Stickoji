@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
+import type { AdminGrant } from '../contracts/telegram-admin.js'
+import { lockAdminGrant } from './admin-grant.js'
 import type { Analysis } from '../contracts/inference.js'
 import type { ManualReview, ReviewDecision } from '../catalog/analysis-review.js'
 import { orm, transaction } from '../platform/db.js'
@@ -16,7 +18,10 @@ import { hostedSticker, jobFields } from './job-store.js'
 
 type Target = Pick<ManualReview, 'stickerId' | 'baseRevisionId'>
 
-export function createReviewRepository(db: Pool, { hosted = false } = {}) {
+export function createReviewRepository(
+  db: Pool,
+  { hosted = false, grant }: { hosted?: boolean; grant?: AdminGrant } = {},
+) {
   const store = orm(db)
   function list(id: string) {
     return store
@@ -121,6 +126,7 @@ export function createReviewRepository(db: Pool, { hosted = false } = {}) {
   ) {
     return transaction(db, async (client) => {
       const tx = orm(client)
+      await lockAdminGrant(tx, grant)
       const [current] = await tx
         .select({ id: stickers.id })
         .from(stickers)
@@ -138,6 +144,7 @@ export function createReviewRepository(db: Pool, { hosted = false } = {}) {
           .insert(jobs)
           .values({
             sticker_id: input.stickerId,
+            hosted,
             stage: 'embedding',
             state: 'review',
             base_revision: input.baseRevisionId,

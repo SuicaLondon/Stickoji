@@ -4,6 +4,7 @@ import { createTelegramClient } from './telegram/client.js'
 import { createTelegramLogin } from './telegram/login.js'
 import { telegramOwnerIds } from './telegram/owners.js'
 import type { AccessOptions } from '../services/access.js'
+import { hostedOpenAIConfig, type OpenAIConfig } from '../services/openai-dispatch.js'
 import type { TelegramIntakeOptions } from '../services/telegram-imports.js'
 
 function loginOptions(
@@ -46,6 +47,7 @@ export function dashboardAccess(env: NodeJS.ProcessEnv): AccessOptions | undefin
 export type HostedDashboardAccess = AccessOptions & {
   hosted: NonNullable<AccessOptions['hosted']>
   telegram?: TelegramIntakeOptions
+  openAI?: OpenAIConfig
 }
 
 function productionBot(env: NodeJS.ProcessEnv, clientId: string | undefined) {
@@ -91,10 +93,13 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
     throw new Error('Set a fixed HTTPS origin for the hosted dashboard.')
   if (!env.TELEGRAM_OWNER_IDS?.trim())
     throw new Error('Set TELEGRAM_OWNER_IDS explicitly for the hosted dashboard.')
-  if (env.VERCEL_ENV === 'preview' && (env.OPENAI_API_KEY || env.CRON_SECRET))
-    throw new Error('Remove bot and scheduler credentials from previews.')
-  if (env.OPENAI_KEY_ENCRYPTION_KEY || env.DATABASE_URL_UNPOOLED)
-    throw new Error('Remove private worker and migration credentials from the hosted dashboard.')
+  if (
+    env.VERCEL_ENV === 'preview' &&
+    (env.OPENAI_API_KEY || env.OPENAI_KEY_ENCRYPTION_KEY || env.CRON_SECRET)
+  )
+    throw new Error('Remove OpenAI and scheduler credentials from previews.')
+  if (env.DATABASE_URL_UNPOOLED)
+    throw new Error('Remove migration credentials from the hosted dashboard.')
   const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()
   const login = loginOptions(env, url.origin, clientId, cookieScope)
@@ -102,6 +107,7 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
   return {
     ...login,
     hosted: env.VERCEL_ENV,
+    openAI: env.VERCEL_ENV === 'production' ? hostedOpenAIConfig(env) : undefined,
     telegram: bot && dashboardImports(bot, login.cookieKey),
     async botUsername() {
       if (!bot) throw new Error('The production bot is unavailable.')

@@ -1,9 +1,9 @@
 import { and, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { orm, transaction } from '../platform/db.js'
+import { currentGrant } from './admin-grant.js'
 import { recordAudit } from './audit-store.js'
 import {
-  administrators,
   collections,
   collectionSets,
   previews,
@@ -137,18 +137,8 @@ function importTransaction(client: PoolClient, scope?: string) {
         changes: { collectionId: collectionId ?? null, stickerCount: receipt.stickerIds.length },
       })
     },
-    async lockAdminGrant(userId: string, grantId: string) {
-      const [grant] = await store
-        .select({ id: administrators.grant_id })
-        .from(administrators)
-        .where(
-          and(
-            eq(administrators.telegram_user_id, BigInt(userId)),
-            eq(administrators.grant_id, grantId),
-          ),
-        )
-        .for('share')
-      return grant
+    lockAdminGrant(userId: string, grantId: string) {
+      return currentGrant(store, { userId, grantId })
     },
     async lockTelegramPreview(id: string) {
       const [preview] = await telegramPreview(store, id, scope).for('update')

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq, inArray, isNotNull, isNull, ne, notExists } from 'drizzle-orm'
 import type { Pool } from 'pg'
+import type { AdminGrant } from '../contracts/telegram-admin.js'
+import { lockAdminGrant } from './admin-grant.js'
 import {
   validHostedSelection,
   type AnalysisConfirmation,
@@ -50,7 +52,10 @@ function candidates(
     .orderBy(stickers.id)
 }
 
-export function createAnalysisBatchRepository(db: Pool, { hosted = false } = {}) {
+export function createAnalysisBatchRepository(
+  db: Pool,
+  { hosted = false, grant }: { hosted?: boolean; grant?: AdminGrant } = {},
+) {
   return {
     async preview(scope: AnalysisScope) {
       return candidates(orm(db), scope, hosted)
@@ -61,6 +66,7 @@ export function createAnalysisBatchRepository(db: Pool, { hosted = false } = {})
       if (hosted && !validHostedSelection(scope)) return []
       return transaction(db, async (client) => {
         const store = orm(client)
+        await lockAdminGrant(store, grant)
         const rows = await candidates(store, scope, hosted, stickerIds).for('update', {
           of: stickers,
         })
