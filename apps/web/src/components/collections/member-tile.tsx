@@ -1,8 +1,8 @@
 import { Undo2, X, type LucideIcon } from 'lucide-react'
+import { memo } from 'react'
 import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
-import type { SetMembership } from '../../hooks/collections/use-collections'
 import {
   flippedMode,
   type MembershipMode,
@@ -21,7 +21,12 @@ const actions = {
   restore: { icon: Undo2, label: 'restore' },
 } as const satisfies Record<string, { icon: LucideIcon; label: string }>
 
-function actionFor(tile: Tile, mode: MembershipMode) {
+type Action = (typeof actions)[keyof typeof actions]
+
+// Changes one sticker's rule. `label` says what the corner button did.
+export type ChangeMember = (stickerId: string, mode: MembershipMode, label: Action['label']) => void
+
+function actionFor(tile: Pick<Tile, 'state'>, mode: MembershipMode) {
   if (tile.state === 'excluded') return actions.restore
   if (mode === 'exclude') return actions.exclude
   return actions.inherit
@@ -31,19 +36,23 @@ function actionFor(tile: Tile, mode: MembershipMode) {
 // library, where it can be analyzed and tagged; the corner button changes its membership here.
 // A button per member would cover the artwork, so it appears on hover and focus, and stays on
 // touch screens. The way back for an excluded sticker always shows.
-export function MemberTile({
-  tile,
+// Every prop is a value or keeps its identity while the sticker is unchanged, so a progress update
+// renders only the tiles whose sticker or state changed.
+export const MemberTile = memo(function MemberTile({
+  sticker,
+  state,
+  inherited,
   status,
-  membership,
-  onRemoved,
-}: {
-  tile: Tile
+  busy,
+  onChange,
+}: Pick<Tile, 'sticker' | 'state' | 'inherited'> & {
   status: Status
-  membership: SetMembership
-  onRemoved: () => void
+  // This sticker's rule is being saved.
+  busy: boolean
+  onChange: ChangeMember
 }) {
   const { messages } = useI18n()
-  const { sticker } = tile
+  const tile = { state, inherited }
   const mode = flippedMode(tile)
   const { icon: Icon, label } = actionFor(tile, mode)
   const name = messages.collections[label]
@@ -53,25 +62,16 @@ export function MemberTile({
         href={routeHref('library', { sticker: sticker.id })}
         className="group flex w-full rounded-control"
       >
-        <MemberSlot sticker={sticker} excluded={tile.state === 'excluded'} status={status} />
+        <MemberSlot sticker={sticker} excluded={state === 'excluded'} status={status} />
       </a>
       <Button
         size="corner"
         disabled={!canEditCatalog}
         aria-label={`${name} ${catalogCode(sticker.digest)}`}
         title={name}
-        busy={membership.isPending && membership.variables.stickerId === sticker.id}
+        busy={busy}
         busyLabel=""
-        onClick={() =>
-          membership.mutate(
-            { stickerId: sticker.id, mode },
-            {
-              onSuccess: () => {
-                if (label === 'remove') onRemoved()
-              },
-            },
-          )
-        }
+        onClick={() => onChange(sticker.id, mode, label)}
         className={cn(
           'absolute top-1 right-1 text-muted transition hover:text-ink',
           label !== 'restore' &&
@@ -82,4 +82,4 @@ export function MemberTile({
       </Button>
     </li>
   )
-}
+})

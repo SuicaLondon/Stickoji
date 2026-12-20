@@ -1,5 +1,11 @@
+import type { Collection, StickerSet } from '../../types/api'
 import { combinedRetry } from '../../utils/shared/combined-retry'
 import { useCollections, useScopes, useSets, type CatalogReadOptions } from './use-collections'
+
+// Stable while loading, so memoized readers of the catalog do not recompute on every render.
+const noCollections: Collection[] = []
+const noSets: StickerSet[] = []
+const noScopes = new Map<string, Set<string>>()
 
 // A collection can be created in another tab between these independent reads.
 // Never report a missing scope as an empty collection.
@@ -7,8 +13,8 @@ export function useMembership(options?: CatalogReadOptions) {
   const collections = useCollections(options)
   const sets = useSets(options)
   const scopes = useScopes(options)
-  const list = collections.data ?? []
-  const members = scopes.data ?? new Map<string, Set<string>>()
+  const list = collections.data ?? noCollections
+  const members = scopes.data ?? noScopes
   const complete = members.size === list.length && list.every(({ id }) => members.has(id))
   const known =
     collections.data !== undefined &&
@@ -33,7 +39,7 @@ export function useMembership(options?: CatalogReadOptions) {
   return {
     collections: list,
     listed: collections.isSuccess,
-    sets: sets.data ?? [],
+    sets: sets.data ?? noSets,
     scopes: members,
     known,
     failed,

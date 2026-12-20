@@ -12,5 +12,7 @@ export type Catalog = {
   scopes: Scopes
 }
 
-export const inAnyCollection = (stickerId: string, scopes: Scopes) =>
-  [...scopes.values()].some((members) => members.has(stickerId))
+export function inAnyCollection(stickerId: string, scopes: Scopes) {
+  for (const members of scopes.values()) if (members.has(stickerId)) return true
+  return false
+}

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 
 // When the drawer closes, focus returns to the tile that opened it, which is interactive again.
 // A sticker can have a tile on several collection pages, so the hook remembers the exact tile.
 export function useTileFocusReturn(selectedId: string | null, drawer: boolean) {
   const opened = useRef<string | null>(null)
   const origin = useRef<HTMLElement | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = opened.current
     opened.current = selectedId
     if (!drawer || previous === null || selectedId !== null) return

@@ -45,17 +45,45 @@ export function flippedMode(tile: Pick<MemberTile, 'state' | 'inherited'>): Memb
   return 'include'
 }
 
+// Lookups shared by every collection of one catalog, built once instead of per collection.
+export type CatalogIndex = {
+  byId: Map<string, Sticker>
+  // Stickers that belong to no set, in catalog order.
+  independent: Sticker[]
+  // The IDs of the collections that contain each sticker.
+  containing: Map<string, string[]>
+}
+
+export function indexCatalog({ sets, stickers, scopes }: Catalog): CatalogIndex {
+  const inSet = new Set(sets.flatMap((set) => set.stickers))
+  const containing = new Map<string, string[]>()
+  for (const [collectionId, members] of scopes) {
+    for (const id of members) {
+      const list = containing.get(id)
+      if (list) list.push(collectionId)
+      else containing.set(id, [collectionId])
+    }
+  }
+  return {
+    byId: new Map(stickers.map((sticker) => [sticker.id, sticker])),
+    independent: stickers.filter((sticker) => !inSet.has(sticker.id)),
+    containing,
+  }
+}
+
 // Every sticker set in API order, then the independent stickers, each with every sticker it
 // holds. The order never depends on membership, so a tile stays in place when its rule changes.
 export function collectionGroups(
   collection: Collection,
-  { collections, sets, stickers, scopes }: Catalog,
+  catalog: Catalog,
+  { byId, independent, containing }: CatalogIndex = indexCatalog(catalog),
 ): MemberGroup[] {
-  const byId = new Map(stickers.map((sticker) => [sticker.id, sticker]))
+  const { collections, sets, scopes } = catalog
   const members = scopes.get(collection.id)
   const modes = new Map(collection.overrides.map(({ stickerId, mode }) => [stickerId, mode]))
+  const followedSets = new Set(collection.sets)
   const inherited = new Set(
-    sets.filter((set) => collection.sets.includes(set.id)).flatMap((set) => set.stickers),
+    sets.filter((set) => followedSets.has(set.id)).flatMap((set) => set.stickers),
   )
   const stateOf = (id: string): MemberState => {
     const mode = modes.get(id)
@@ -66,15 +94,17 @@ export function collectionGroups(
     if (mode === 'exclude') return 'excluded'
     return 'out'
   }
-  const othersWith = (tiles: MemberTile[]) =>
-    collections
-      .filter(({ id }) => {
-        if (id === collection.id) return false
-        return tiles.some((tile) => tile.state !== 'out' && scopes.get(id)?.has(tile.sticker.id))
-      })
-      .map(({ name }) => name)
+  const othersWith = (tiles: MemberTile[]) => {
+    const others = new Set<string>()
+    for (const tile of tiles) {
+      if (tile.state === 'out') continue
+      for (const id of containing.get(tile.sticker.id) ?? []) others.add(id)
+    }
+    others.delete(collection.id)
+    return collections.filter(({ id }) => others.has(id)).map(({ name }) => name)
+  }
   const group = (key: string, set: StickerSet | undefined, own: Sticker[]): MemberGroup => {
-    const followed = set !== undefined && collection.sets.includes(set.id)
+    const followed = set !== undefined && followedSets.has(set.id)
     const tiles = own.map((sticker) => ({
       sticker,
       state: stateOf(sticker.id),
@@ -92,7 +122,6 @@ export function collectionGroups(
     }
   }
 
-  const inSet = new Set(sets.flatMap((set) => set.stickers))
   const groups = sets.map((set) =>
     group(
       set.id,
@@ -100,12 +129,36 @@ export function collectionGroups(
       set.stickers.flatMap((id) => byId.get(id) ?? []),
     ),
   )
-  groups.push(
-    group(
-      'independent',
-      undefined,
-      stickers.filter((sticker) => !inSet.has(sticker.id)),
-    ),
-  )
+  groups.push(group('independent', undefined, independent))
   return groups.filter((item) => item.tiles.length > 0)
+}
+
+// The members a collection's own page lists, in page order, and how many sticker sets list them.
+// The same as reading the listed groups of `collectionGroups`, without building every tile.
+export function listedMembers(
+  collection: Collection,
+  { sets, scopes }: Catalog,
+  { byId, independent }: CatalogIndex,
+) {
+  const members = scopes.get(collection.id)
+  const followedSets = new Set(collection.sets)
+  const direct = new Set(
+    collection.overrides
+      .filter(({ stickerId, mode }) => mode === 'include' && members?.has(stickerId))
+      .map(({ stickerId }) => stickerId),
+  )
+  const listed: Sticker[] = []
+  let setCount = 0
+  const add = (own: Sticker[], followed: boolean) => {
+    if (own.length === 0) return
+    if (!followed && !own.some((sticker) => direct.has(sticker.id))) return
+    listed.push(...own.filter((sticker) => members?.has(sticker.id)))
+    return true
+  }
+  for (const set of sets) {
+    const own = set.stickers.flatMap((id) => byId.get(id) ?? [])
+    if (add(own, followedSets.has(set.id))) setCount += 1
+  }
+  add(independent, false)
+  return { members: listed, sets: setCount }
 }

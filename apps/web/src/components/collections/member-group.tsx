@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { canEditCatalog } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { FollowSet, SetMembership } from '../../hooks/collections/use-collections'
@@ -14,7 +14,7 @@ import { GroupHeader } from '../ui/group-header'
 import { Panel } from '../ui/panel'
 import { FollowToggle } from './follow-toggle'
 import { FollowingBadge } from './following-badge'
-import { MemberTile } from './member-tile'
+import { MemberTile, type ChangeMember } from './member-tile'
 
 // The second level of a collection: one sticker set, or its independent stickers. The set's first
 // sticker stands for it. Excluded stickers keep their place, with a way back.
@@ -59,6 +59,29 @@ export function MemberGroup({
     if (group.followed || picks > 1) heading.current?.focus({ preventScroll: true })
     else onEmptied()
   }
+  const removed = useRef(afterRemoval)
+  useEffect(() => {
+    removed.current = afterRemoval
+  })
+  // Keeps its identity, so tiles render again only when their own sticker or state changes.
+  const { mutate } = membership
+  const change: ChangeMember = useCallback(
+    (stickerId, mode, label) => {
+      // The focus target depends on how many picks existed before the refresh.
+      const onRemoved = removed.current
+      mutate(
+        { stickerId, mode },
+        {
+          onSuccess: () => {
+            if (label === 'remove') onRemoved()
+          },
+        },
+      )
+    },
+    [mutate],
+  )
+  let saving: string | undefined
+  if (membership.isPending) saving = membership.variables.stickerId
 
   return (
     <Panel role="group" aria-labelledby={headingId} className="flex flex-col gap-4 p-4 sm:p-5">
@@ -113,10 +136,12 @@ export function MemberGroup({
           {tiles.map((tile) => (
             <MemberTile
               key={tile.sticker.id}
-              tile={tile}
+              sticker={tile.sticker}
+              state={tile.state}
+              inherited={tile.inherited}
               status={analysis.statusOf(tile.sticker)}
-              membership={membership}
-              onRemoved={afterRemoval}
+              busy={tile.sticker.id === saving}
+              onChange={change}
             />
           ))}
         </ul>
