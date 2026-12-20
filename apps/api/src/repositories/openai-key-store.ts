@@ -121,18 +121,29 @@ export function createOpenAIKeyRepository(db: Pool) {
     })
   }
 
-  async function attribute(attemptId: string, keyId: string) {
+  async function attribute(
+    attemptId: string,
+    keyId: string,
+  ): Promise<'assigned' | 'inactive' | 'unavailable'> {
     // Recheck eligibility at dispatch in case an owner changed the pool during failover.
     const managed = store.select({ id: keys.id }).from(keys)
     let allowed = notExists(managed)
     if (keyId !== 'environment') {
       allowed = exists(managed.where(and(current(keyId), eq(keys.enabled, true))))
     }
-    const result = await store
-      .update(usage)
-      .set({ key_id: keyId })
-      .where(and(eq(usage.id, attemptId), eq(usage.outcome, 'pending'), allowed))
-    return result.rowCount === 1
+    const pending = and(eq(usage.id, attemptId), eq(usage.outcome, 'pending'))
+    const result = await store.update(usage).set({ key_id: keyId }).where(and(pending, allowed))
+    if (result.rowCount === 1) return 'assigned'
+    if (keyId === 'environment') return 'unavailable'
+
+    // Only skip a disabled or removed key while the reservation is still pending.
+    const [inactive] = await store
+      .select({ id: keys.id })
+      .from(keys)
+      .innerJoin(usage, pending)
+      .where(and(eq(keys.id, keyId), eq(keys.enabled, false)))
+    if (inactive) return 'inactive'
+    return 'unavailable'
   }
 
   async function report(id: string, error: KeyError | null, test = false) {

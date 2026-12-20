@@ -45,7 +45,10 @@ export function createOpenAIAccounts(store: OpenAIKeyRepository, env: OpenAIConf
         if (id === 'environment') key = legacy
         const envelope = encrypted.get(id)
         if (envelope && vault) key = vault.decrypt(id, envelope)
-        if (!key || !(await store.attribute(attemptId, id))) throw new Error('Key unavailable.')
+        if (!key) throw new Error('Key unavailable.')
+        const status = await store.attribute(attemptId, id)
+        if (status === 'inactive') return null
+        if (status !== 'assigned') throw new Error('Key unavailable.')
         return key
       },
       report: store.report,

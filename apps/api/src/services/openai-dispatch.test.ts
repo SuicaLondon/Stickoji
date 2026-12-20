@@ -82,6 +82,35 @@ it('switches once from environment to managed keys and charges the final key onc
   expect((await usage.usage()).held).toEqual([])
 })
 
+it.each(['disabled', 'removed'])(
+  'skips a key %s during failover and charges the next active key on the original reservation',
+  async (change) => {
+    const { keys, send, embed, add } = runtime()
+    const first = await add('sk-test-primary', 1)
+    const second = await add('sk-test-stale', 2)
+    const third = await add('sk-test-backup', 3)
+    send
+      .mockImplementationOnce(async () => {
+        if (change === 'disabled') await keys.update({ id: second, enabled: false })
+        else await keys.remove({ id: second })
+        return Response.json({ error: { code: 'invalid_api_key' } }, { status: 401 })
+      })
+      .mockResolvedValueOnce(vector())
+    await embed()
+    expect(
+      send.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization')),
+    ).toEqual(['Bearer sk-test-primary', 'Bearer sk-test-backup'])
+    expect((await keys.list()).items).toMatchObject([
+      { id: first, lastError: 'invalid', calls: 0 },
+      { id: second, enabled: false, calls: 0 },
+      { id: third, cost: 1, reserved: 0, calls: 1 },
+    ])
+    expect(await orm(fixture.db).select().from(usageEvents)).toMatchObject([
+      { key_id: third, outcome: 'success', cost: 1, reserved: 0 },
+    ])
+  },
+)
+
 it('keeps keys read-only and releases reservations when a deployment cannot open them', async () => {
   const { keys, send, add } = runtime()
   const id = await add('sk-synthetic-owner-key', 1)
