@@ -1,10 +1,12 @@
 import { Smile } from 'lucide-react'
+import { memo } from 'react'
 import type { Sticker } from '../../types/api'
 import { cn } from '../../utils/shared/cn'
 import { StickerArt } from '../sticker/sticker-art'
 
 // On a directory card the photo fills the card, on the profile it leads the name, in lists it
-// sits in the row, and in a chip it is a small token.
+// sits in the row, and in a chip it is a small token. The sticker keeps its identity until it
+// changes, so a refresh of the library leaves unchanged photos alone.
 const sizes = {
   card: { box: 'aspect-square w-full rounded-slot p-5 sm:p-6', mark: 'size-8' },
   page: { box: 'size-20 rounded-slot p-2.5 sm:size-28 sm:p-4', mark: 'size-7' },
@@ -14,7 +16,7 @@ const sizes = {
 
 // A character is known by one of its stickers, floating in a slot. Without any sticker yet, a
 // dashed slot waits for one; while the library loads the slot stays plain.
-export function CharacterPhoto({
+export const CharacterPhoto = memo(function CharacterPhoto({
   sticker,
   size,
   animate,
@@ -43,4 +45,4 @@ export function CharacterPhoto({
       )}
     </span>
   )
-}
+})
