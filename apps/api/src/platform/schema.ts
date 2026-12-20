@@ -47,6 +47,7 @@ export const stickerSets = pgTable('sticker_sets', {
 })
 export const stickers = pgTable('stickers', {
   id: id(),
+  sync_xid: bigint({ mode: 'number' }).notNull().default(0),
   digest: text().notNull(),
   format: text().notNull(),
   moving: boolean().notNull(),
@@ -116,6 +117,7 @@ export const telegramUpdates = pgTable('telegram_updates', {
 })
 export const jobs = pgTable('jobs', {
   id: id(),
+  sync_xid: bigint({ mode: 'number' }).notNull().default(0),
   hosted: boolean().notNull().default(false),
   sticker_id: uuid().notNull(),
   created_at: createdAt(),
@@ -137,6 +139,10 @@ export const jobs = pgTable('jobs', {
   draft: jsonb().$type<Analysis>(),
   model: text(),
   prompt_version: text(),
+})
+export const dashboardSyncResets = pgTable('dashboard_sync_resets', {
+  resource: text({ enum: ['jobs', 'stickers'] }).primaryKey(),
+  sync_xid: bigint({ mode: 'number' }).notNull(),
 })
 export const openAIKeys = pgTable('openai_keys', {
   id: uuid().primaryKey(),

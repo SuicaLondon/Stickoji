@@ -127,6 +127,13 @@
       "when": 1796515200017,
       "tag": "0017_hosted_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796515200018,
+      "tag": "0018_dashboard_sync",
+      "breakpoints": true
     }
   ]
 }
