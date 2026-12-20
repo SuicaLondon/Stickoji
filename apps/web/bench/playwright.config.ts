@@ -13,6 +13,8 @@ if (process.env.BENCH_DIST === undefined)
 export default defineConfig({
   testDir: '.',
   testMatch: '*.bench.ts',
+  // Playwright clears this directory on startup. Keep concurrent runs and E2E traces separate.
+  outputDir: `test-results/${port}`,
   workers: 1,
   timeout: 10 * 60_000,
   reporter: [['list']],

@@ -29,7 +29,7 @@ queued batch covering 30% of the library.
 | `BENCH_CYCLES` | `20`                              | Progress updates per page in the timing pass               |
 | `BENCH_ONLY`   | all                               | `cycles`, `typing`, `scroll`, `navigation` or `idle`       |
 | `BENCH_PAGES`  | all                               | Pages for the `cycles` scenario, such as `library,queue`   |
-| `BENCH_OUT`    | `test-results/bench/results.json` | Where results are written, merged by scenario              |
+| `BENCH_OUT`    | `bench/test-results/results.json` | Where results are written, merged by scenario              |
 | `BENCH_DIST`   | a fresh build                     | Serve an existing build instead, such as a baseline commit |
 | `BENCH_PORT`   | `5175`                            | Port for the static server                                 |
 

@@ -21,7 +21,7 @@ const cycles = Number(process.env.BENCH_CYCLES ?? 20)
 if (!Number.isSafeInteger(cycles) || cycles < 1) throw new Error('BENCH_CYCLES must be positive.')
 if (sizes.some((size) => !Number.isSafeInteger(size) || size < 50))
   throw new Error('Each benchmark size must contain at least 50 stickers.')
-const out = process.env.BENCH_OUT ?? 'test-results/bench/results.json'
+const out = process.env.BENCH_OUT ?? 'bench/test-results/results.json'
 const only = process.env.BENCH_ONLY?.split(',')
 const pagesWanted = process.env.BENCH_PAGES?.split(',')
 
