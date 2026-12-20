@@ -44,6 +44,7 @@ function fixture(deployments, alias) {
     const { searchParams, pathname } = new URL(path, 'https://example.test')
     assert.equal(pathname, '/v7/deployments')
     assert.equal(searchParams.get('projectId'), env.VERCEL_PROJECT_ID)
+    if (searchParams.has('meta-stickoPreview')) return { deployments: [] }
     assert.equal(searchParams.get('meta-stickojiPreview'), '123-pr-14')
     if (searchParams.has('until')) {
       assert.equal(searchParams.get('until'), '50')
@@ -74,6 +75,32 @@ test('two pushes reuse one URL, then closing deletes both deployments and the al
     '/v13/deployments/dpl_456-2',
     '/v13/deployments/dpl_789-2',
   ])
+})
+
+test('a PR opened before the rename can remove its own old preview only', async () => {
+  const writes = []
+  async function api(path, method = 'GET') {
+    if (method === 'DELETE') return writes.push(path)
+    if (path === '/v4/aliases/' + host) return
+    if (path === '/v4/aliases/sticko-123-pr-14.vercel.app') {
+      return { uid: 'old', projectId: env.VERCEL_PROJECT_ID, deploymentId: 'dpl_old' }
+    }
+    const query = new URL(path, 'https://example.test').searchParams
+    assert.equal(query.get('projectId'), env.VERCEL_PROJECT_ID)
+    if (query.has('meta-stickojiPreview')) return { deployments: [] }
+    assert.equal(query.get('meta-stickoPreview'), '123-pr-14')
+    const meta = { stickoPreview: '123-pr-14' }
+    return {
+      deployments: [
+        preview('dpl_old', { meta }),
+        preview('dpl_prod', { meta, target: 'production' }),
+        preview('dpl_other', { meta, projectId: 'prj_other' }),
+        preview('dpl_unrelated', { meta: { stickoPreview: '123-pr-140' } }),
+      ],
+    }
+  }
+  await reconcile('remove', env, api)
+  assert.deepEqual(writes, ['/v2/aliases/old', '/v13/deployments/dpl_old'])
 })
 
 test('cleanup skips unrelated, production, promoted and custom deployments across pages', async () => {
