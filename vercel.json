@@ -25,6 +25,20 @@
     }
   },
   "crons": [{ "path": "/api/telegram/cleanup", "schedule": "0 0 * * *" }],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "stickobot.vercel.app" }],
+      "destination": "https://stickoji.vercel.app/",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "has": [{ "type": "host", "value": "stickobot.vercel.app" }],
+      "destination": "https://stickoji.vercel.app/",
+      "permanent": true
+    }
+  ],
   "rewrites": [{ "source": "/api/((?!analysis$).*)", "destination": "/api/index" }],
   "headers": [
     {
