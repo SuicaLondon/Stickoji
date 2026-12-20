@@ -1,6 +1,11 @@
 import { api, expect, test } from './test'
 
 const owner = { mode: 'telegram', account: { userId: '1234567890', role: 'owner' } }
+const link = 'https://t.me/ExampleBot?start=invite_test'
+const invitation = {
+  id: '435d4468-5d11-495e-9f96-2ccbe17e7a48',
+  expiresAt: '2031-01-01T00:00:00Z',
+}
 
 test('a shared management URL stays private in local mode and while signed out', async ({
   page,
@@ -11,6 +16,7 @@ test('a shared management URL stays private in local mode and while signed out',
   })
   await page.goto('/#/management?tab=keys')
   await expect(page.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
+  await expect(page.locator('a[href="#/usage"]')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Management' })).toHaveCount(0)
   expect(requests).not.toContain(api + '/openai-keys')
   await page.goto('about:blank')
@@ -19,21 +25,152 @@ test('a shared management URL stays private in local mode and while signed out',
     route.fulfill({ json: { mode: 'telegram', account: null } }),
   )
   await page.goto('/#/management?tab=audit')
-  await expect(page.getByRole('link', { name: 'Sign in with Telegram' })).toHaveAttribute(
-    'href',
-    '/api/auth/login',
-  )
+  const signIn = page.getByRole('link', { name: 'Sign in with Telegram' })
+  await expect(signIn).toHaveAttribute('href', '/api/auth/login')
+  await page.goto('/#/collections')
+  await expect(signIn).toHaveAttribute('href', '/api/auth/login?next=collections')
   expect(new Set(requests)).toEqual(new Set([api + '/auth/session']))
+})
+
+test('invited admins can edit the catalog without owner links, requests or deep links', async ({
+  page,
+}) => {
+  const privateRequests: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (/^\/api\/(admins|audit|openai-keys|settings|usage)\b/.test(path)) privateRequests.push(path)
+  })
+  await page.route(api + '/auth/session', (route) =>
+    route.fulfill({ json: { mode: 'telegram', account: { userId: '456', role: 'admin' } } }),
+  )
+  const job = { stage: 'analysis', created_at: '2026-12-11T00:00:00Z', attempts: 1 }
+  await page.route(api + '/jobs', (route) =>
+    route.fulfill({
+      json: [
+        { ...job, id: '1', sticker_id: 'a', state: 'held' },
+        { ...job, id: '2', sticker_id: 'b', state: 'paused', error: 'No usable OpenAI key.' },
+      ],
+    }),
+  )
+
+  const library = page.getByRole('heading', { name: 'Sticker library' })
+  const privateLinks = page.locator('a[href^="#/usage"], a[href^="#/management"]')
+  await page.goto('/#/management?tab=keys')
+  await expect(library).toBeVisible()
+  await expect(privateLinks).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: 'Collections' }).click()
+  const create = page.getByRole('form', { name: 'New collection' })
+  await create.getByRole('textbox').fill('Admin picks')
+  await expect(create.getByRole('button', { name: 'Create' })).toBeEnabled()
+  await page.goto('/#/usage')
+  await expect(library).toBeVisible()
+  await page.goto('/#/queue')
+  await expect(page.getByRole('table')).toBeVisible()
+  await expect(privateLinks).toHaveCount(0)
+  await page.goto('/#/management?tab=audit')
+  await expect(library).toBeVisible()
+  expect(privateRequests).toEqual([])
+})
+
+for (const change of ['signing out', 'switching accounts']) {
+  test(`${change} in another tab clears the owner's open invitation`, async ({ page, context }) => {
+    let account: typeof owner.account | null = owner.account
+    await context.route(api + '/**', (route) => {
+      const url = route.request().url()
+      // Keep the stream pending. A disconnect would trigger an unrelated session check.
+      if (url === api + '/jobs/events') return
+      if (url === api + '/auth/session')
+        return route.fulfill({ json: { mode: 'telegram', account } })
+      if (url === api + '/auth/logout') {
+        account = null
+        return route.fulfill({ json: { ok: true } })
+      }
+      if (url === api + '/admins')
+        return route.fulfill({ json: { ownerIds: [owner.account.userId], adminIds: [] } })
+      if (url === api + '/admins/invitations/create')
+        return route.fulfill({ json: { ...invitation, link } })
+      return route.fulfill({ json: [] })
+    })
+
+    await page.goto('/#/management')
+    await expect(page.getByText(owner.account.userId)).toBeVisible()
+    await page.getByRole('button', { name: 'Invite admin' }).click()
+    const invite = page.getByRole('dialog').getByLabel('Invitation link')
+    await expect(invite).toHaveValue(link)
+
+    async function expectOwnerDataCleared() {
+      await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0)
+      await expect(page.getByText(owner.account.userId)).toHaveCount(0)
+      await expect(page.locator('a[href^="#/usage"], a[href^="#/management"]')).toHaveCount(0)
+    }
+
+    const other = await context.newPage()
+    const signIn = page.getByRole('link', { name: 'Sign in with Telegram' })
+    if (change === 'signing out') {
+      const checked = page.waitForResponse(api + '/auth/session')
+      await other.goto('/')
+      await checked
+      await expect(other.getByRole('link', { name: 'Management' })).toBeVisible()
+      await expect(invite).toBeVisible()
+      await expect(invite).toHaveValue(link)
+      await other.getByRole('button', { name: 'Sign out' }).click()
+      await expect(other.getByRole('link', { name: 'Sign in with Telegram' })).toBeVisible()
+      await expect(signIn).toBeVisible()
+      await expectOwnerDataCleared()
+    }
+
+    // Simulate returning from Telegram in the second tab without touching the first.
+    let release = () => {}
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(api + '/auth/session', async (route) => {
+      await delayed
+      await route.fallback()
+    })
+    account = { userId: '456', role: 'admin' }
+    await other.goto('/')
+    await expect(other.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
+    await expect(other.getByRole('link', { name: 'Management' })).toHaveCount(0)
+    // Neither the portal nor the original page can stay readable during a stalled check.
+    try {
+      await expect(invite).toBeHidden({ timeout: 2500 })
+      await expect(page.getByText(owner.account.userId)).toBeHidden()
+    } finally {
+      release()
+    }
+    await expect(page.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
+    await expectOwnerDataCleared()
+  })
+}
+
+test('a denied owner request rechecks the role even when the account ID is unchanged', async ({
+  page,
+}) => {
+  let role = 'owner'
+  await page.route(api + '/auth/session', (route) =>
+    route.fulfill({ json: { mode: 'telegram', account: { ...owner.account, role } } }),
+  )
+  await page.route(api + '/admins', (route) =>
+    route.fulfill({ json: { ownerIds: [owner.account.userId], adminIds: [] } }),
+  )
+  await page.route(api + '/admins/invitations', (route) => route.fulfill({ json: [] }))
+  await page.route(api + '/openai-keys', (route) => {
+    role = 'admin'
+    return route.fulfill({ status: 403, json: { error: 'Owner access required.' } })
+  })
+  await page.goto('/#/management')
+  await expect(page.getByText(owner.account.userId)).toBeVisible()
+  await page.getByRole('link', { name: 'API keys' }).click()
+  await expect(page.getByRole('heading', { name: 'Sticker library' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Management' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Usage' })).toHaveCount(0)
 })
 
 test('owner invitations are shown once and a protected 401 clears owner views', async ({
   page,
 }) => {
-  const link = 'https://t.me/ExampleBot?start=invite_test'
-  const invitation = {
-    id: '435d4468-5d11-495e-9f96-2ccbe17e7a48',
-    expiresAt: '2031-01-01T00:00:00Z',
-  }
   let creates = 0
   await page.route(api + '/auth/session', (route) => route.fulfill({ json: owner }))
   await page.route(api + '/admins', (route) =>
@@ -54,6 +191,7 @@ test('owner invitations are shown once and a protected 401 clears owner views', 
   await expect(page.getByRole('button', { name: 'Remove admin' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Invite admin' }).click()
   await expect(page.getByRole('dialog').getByLabel('Invitation link')).toHaveValue(link)
+  await expect(page.getByRole('dialog')).toContainText('owner’s AI budget')
   await page.keyboard.press('Escape')
   // Escape hides the native dialog before its close event unmounts the invitation.
   await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(0)
@@ -64,6 +202,48 @@ test('owner invitations are shown once and a protected 401 clears owner views', 
   await expect(page.getByRole('link', { name: 'Sign in with Telegram' })).toBeVisible()
   await expect(page.getByRole('navigation')).toHaveCount(0)
   expect(await page.content()).not.toContain(owner.account.userId)
+})
+
+test('owners confirm cancellation and removal separately and see the updated roster', async ({
+  page,
+}) => {
+  const admin = '456'
+  const cancelled: unknown[] = []
+  const removed: unknown[] = []
+  await page.route(api + '/auth/session', (route) => route.fulfill({ json: owner }))
+  await page.route(api + '/admins', (route) =>
+    route.fulfill({
+      json: { ownerIds: [owner.account.userId], adminIds: [admin].slice(removed.length) },
+    }),
+  )
+  await page.route(api + '/admins/invitations', (route) =>
+    route.fulfill({ json: [invitation].slice(cancelled.length) }),
+  )
+  await page.route(api + '/admins/invitations/revoke', (route) => {
+    cancelled.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.route(api + '/admins/revoke', (route) => {
+    removed.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#/management')
+  const cancel = page.getByRole('button', { name: 'Cancel invitation' })
+  const remove = page.getByRole('button', { name: 'Remove admin' })
+  const dialog = page.getByRole('dialog')
+  await cancel.click()
+  await expect(dialog).toContainText('The link will stop working')
+  expect(cancelled).toEqual([])
+  await dialog.getByRole('button', { name: 'Cancel invitation' }).click()
+  await expect(cancel).toHaveCount(0)
+  expect(cancelled).toEqual([{ id: invitation.id }])
+  await remove.click()
+  await expect(dialog).toContainText('immediately lose dashboard access')
+  expect(removed).toEqual([])
+  await dialog.getByRole('button', { name: 'Remove admin' }).click()
+  await expect(remove).toHaveCount(0)
+  expect(removed).toEqual([{ userId: admin }])
+  await expect(page.getByText(owner.account.userId)).toBeVisible()
 })
 
 test('a missing key and a spent budget have separate remedies', async ({ page }) => {

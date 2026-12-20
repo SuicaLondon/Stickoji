@@ -284,9 +284,10 @@ export function createSearchService(
     const { ids, total } = await repository.scope(collections, characterIds, variants)
     let snapshot = ids
     if (match.ambiguous) snapshot = []
-    const { toolLimit } = await usage.settings()
     let requested: readonly SearchMode[] = searchModes
     if (mode !== 'compare') requested = [mode]
+    let toolLimit = 0
+    if (requested.includes('agent')) toolLimit = (await usage.settings()).toolLimit
 
     const context = {
       catalog,

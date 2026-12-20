@@ -1,5 +1,6 @@
 import { ClipboardCheck, RotateCw } from 'lucide-react'
 import { canAnalyzeSticker, hostedDashboard } from '../../dashboard'
+import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { RetryJob } from '../../hooks/queue/use-jobs'
@@ -19,6 +20,7 @@ export function JobActions({
   sticker: Sticker | undefined
   retry: RetryJob
 }) {
+  const { canReconcile } = useAccess()
   const { messages } = useI18n()
   if (job.state === 'review')
     return (
@@ -46,7 +48,7 @@ export function JobActions({
         {label}
       </Button>
     )
-  if (!hostedDashboard && job.state === 'held')
+  if (canReconcile && job.state === 'held')
     return (
       <a href={routeHref('usage')} className="text-small font-medium text-warn underline">
         {messages.usage.reconcile}

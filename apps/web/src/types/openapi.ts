@@ -33,7 +33,7 @@ export interface paths {
                             account: {
                                 userId: string;
                                 /** @enum {string} */
-                                role: "owner";
+                                role: "owner" | "admin";
                             } | null;
                         };
                     };
@@ -55,10 +55,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start Telegram sign-in for an owner */
+        /** Start Telegram dashboard sign-in */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    next?: "collections";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -312,7 +314,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List owners and Telegram bot administrators */
+        /** List owners and administrators */
         get: {
             parameters: {
                 query?: never;
@@ -408,7 +410,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke Telegram bot administrator access */
+        /** Revoke dashboard and Telegram administrator access */
         post: {
             parameters: {
                 query?: never;
@@ -505,7 +507,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List pending bot admin invitations without usable links */
+        /** List pending admin invitations without usable links */
         get: {
             parameters: {
                 query?: never;
@@ -603,7 +605,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a single-use bot admin link valid for 24 hours */
+        /** Create a single-use admin invitation valid for 24 hours */
         post: {
             parameters: {
                 query?: never;
@@ -705,7 +707,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel a pending bot admin invitation */
+        /** Cancel a pending admin invitation */
         post: {
             parameters: {
                 query?: never;

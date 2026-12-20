@@ -10,7 +10,18 @@ import type { createAnalysisBatchService } from '../../services/analysis-batch.j
 import type { createJobService } from '../../services/jobs.js'
 import type { createLibraryService } from '../../services/library.js'
 import type { JsonRoutes } from './json-routes.js'
+import { operationalErrors } from '../../contracts/job-errors.js'
+import { dashboardRole } from '../../platform/audit-actor.js'
 import * as schema from '../schemas.js'
+
+// Only owners need the billing reference and account-specific failure details.
+const adminErrors = new Set(Object.values(operationalErrors))
+const visibleJob = schema.jobSchema.overwrite((job) => {
+  if (dashboardRole() !== 'admin') return job
+  let error = null
+  if (job.error && adminErrors.has(job.error)) error = job.error
+  return { ...job, attempt_id: null, error }
+})
 
 export function registerStickerRoutes(
   routes: JsonRoutes,
@@ -30,7 +41,7 @@ export function registerStickerRoutes(
     '/stickers/analyze',
     'Start analysis or request a replacement revision',
     schema.analyzeRequest,
-    schema.jobSchema,
+    visibleJob,
     (input) => jobs.enqueue(input.id, input.reanalyze),
   )
   routes.post(
@@ -65,22 +76,18 @@ export function registerStickerRoutes(
     '/stickers/reviews/edit',
     'Propose changes to the active revision without running inference',
     manualReview,
-    schema.jobSchema,
+    visibleJob,
     reviews.submit,
   )
   routes.action(
     '/stickers/reviews/decide',
     'Keep the active revision or approve a candidate or merge for embedding',
     reviewDecision,
-    schema.jobSchema,
+    visibleJob,
     reviews.submit,
   )
-  routes.get('/jobs', 'Check queue status', z.array(schema.jobSchema), jobs.listJobs)
-  routes.action(
-    '/jobs/retry',
-    'Retry a failed or paused job',
-    schema.byId,
-    schema.jobSchema,
-    (input) => jobs.retry(input.id),
+  routes.get('/jobs', 'Check queue status', z.array(visibleJob), jobs.listJobs)
+  routes.action('/jobs/retry', 'Retry a failed or paused job', schema.byId, visibleJob, (input) =>
+    jobs.retry(input.id),
   )
 }

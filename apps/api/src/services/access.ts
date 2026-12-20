@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { AccessRepository } from '../repositories/access-store.js'
-import type { Identity } from '../platform/audit-actor.js'
+import type { DashboardActor, Identity } from '../platform/audit-actor.js'
 import { failure, success } from '../contracts/result.js'
 import { createAdminInvitations } from './admin-invitations.js'
 
@@ -20,6 +20,8 @@ export type AccessOptions = {
 }
 
 const secret = () => randomBytes(32).toString('base64url')
+const adminPrefix = 'admin.'
+const grantPrefix = (grantId: string) => `${adminPrefix}${grantId}.`
 export const sessionSeconds = 12 * 60 * 60
 
 export function createAccessService(store: AccessRepository, options: AccessOptions) {
@@ -27,9 +29,12 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
   const logouts = new EventEmitter()
   const invitations = createAdminInvitations(store, ownerIds)
 
-  // Keep owner sessions separate from tokens issued by the former shared dashboard.
-  function hash(token: string) {
-    return createHmac('sha256', cookieKey).update(`owner-session:${token}`).digest('hex')
+  // Keep existing owner sessions valid. Changing a token's role changes its lookup key.
+  function sessionKey(token: string) {
+    let role: 'owner' | 'admin' = 'owner'
+    if (token.startsWith(adminPrefix)) role = 'admin'
+    const key = createHmac('sha256', cookieKey).update(`${role}-session:${token}`).digest('hex')
+    return { key, role }
   }
 
   function begin() {
@@ -39,18 +44,32 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
 
   async function finish(code: string, proof: LoginProof) {
     const identity = await login.exchange(code, proof)
-    if (!ownerIds.has(identity.userId)) return null
-    const token = secret()
-    await store.open(hash(token), identity, new Date(Date.now() + sessionSeconds * 1000))
+    let token = secret()
+    if (!ownerIds.has(identity.userId)) {
+      if (options.hosted !== 'production') return null
+      const grant = await store.adminGrant(identity.userId)
+      if (!grant) return null
+      token = grantPrefix(grant) + token
+    }
+    await store.open(sessionKey(token).key, identity, new Date(Date.now() + sessionSeconds * 1000))
     return token
   }
 
   async function session(token?: string) {
     if (!token) return null
-    const key = hash(token)
-    const current = await store.findSession(key)
+    const { key, role } = sessionKey(token)
+    if (role === 'admin' && options.hosted !== 'production') return null
+    const current = await store.findSession(key, role)
     if (!current) return null
-    const { userId, expiry } = current
+    const { userId, displayName, expiry, grant } = current
+    let actor: DashboardActor
+    if (role === 'admin') {
+      // A new invitation must never revive a previous grant's cookie, even if login raced revoke.
+      if (!grant || !token.startsWith(grantPrefix(grant))) return null
+      actor = { source: 'dashboard', role, userId, displayName, grantId: grant }
+    } else {
+      actor = { source: 'dashboard', role, userId, displayName }
+    }
 
     // Only a long-lived response needs a timer. No background database checks.
     const onEnd = (close: () => void) => {
@@ -62,11 +81,11 @@ export function createAccessService(store: AccessRepository, options: AccessOpti
       }
     }
 
-    return { account: { userId, role: 'owner' as const }, displayName: current.displayName, onEnd }
+    return { account: { userId, role }, actor, onEnd }
   }
 
   async function logout(token: string) {
-    const key = hash(token)
+    const { key } = sessionKey(token)
     await store.close(key)
     logouts.emit(key)
   }

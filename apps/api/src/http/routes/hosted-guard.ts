@@ -1,9 +1,27 @@
 import type { MiddlewareHandler } from 'hono'
+import { dashboardRole } from '../../platform/audit-actor.js'
 import { analysisBatchConfirm, validHostedSelection } from '../../catalog/analysis-batch.js'
 import { searchRequest } from '../../search/contracts.js'
 import type { AccessOptions } from '../../services/access.js'
 
 const reads = new Set(['/scope', '/stickers/history', '/stickers/reviews', '/analysis/preview'])
+
+// Access to new endpoints stays with owners until explicitly granted.
+const adminReads = new Set([
+  '/stickers',
+  '/sets',
+  '/collections',
+  '/characters',
+  '/characters/bindings',
+  '/characters/unidentified',
+  '/jobs',
+])
+const adminMedia = /^\/assets\/[a-f0-9]{64}(?:\/preview)?$/
+const ownerActions = new Set([
+  '/admins/invitations/create',
+  '/admins/invitations/revoke',
+  '/admins/revoke',
+])
 
 // Imports never submit analysis jobs.
 const catalogEdits = new Set([
@@ -30,13 +48,16 @@ export function hostedGuard(
   hostedAnalysis = false,
 ): MiddlewareHandler {
   return async (c, next) => {
+    const owner = dashboardRole() === 'owner'
     if (c.req.method === 'GET' || c.req.method === 'HEAD') {
       // No persistent stream on a request-scoped function. 204 stops EventSource retries.
       if (c.req.path === '/jobs/events') return c.body(null, 204)
-      return next()
+      if (owner || adminReads.has(c.req.path) || adminMedia.test(c.req.path)) return next()
+      return c.json({ error: 'Owner access required.' }, 403)
     }
     if (c.req.method === 'POST') {
       if (reads.has(c.req.path)) return next()
+      if (owner && environment === 'production' && ownerActions.has(c.req.path)) return next()
       if (environment === 'production' && catalogEdits.has(c.req.path)) return next()
       if (environment === 'production' && hostedAnalysis) {
         if (c.req.path === '/jobs/retry') return next()

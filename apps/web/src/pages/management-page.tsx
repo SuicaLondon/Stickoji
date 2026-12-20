@@ -2,15 +2,17 @@ import { AdminsPanel } from '../components/management/admins'
 import { AuditPanel } from '../components/management/audit'
 import { KeyPanel } from '../components/management/keys'
 import { PageHeader } from '../components/ui/page-header'
+import { useAccess } from '../hooks/app/use-access'
 import { useI18n } from '../hooks/app/use-i18n'
 import { routeHref, useRoute } from '../hooks/app/use-route'
 
 const tabs = ['admins', 'keys', 'audit'] as const
 
-export function ManagementPage({ userId }: { userId?: string }) {
+export function ManagementPage() {
+  const { account, owner } = useAccess()
   const { messages } = useI18n()
   const { params } = useRoute()
-  if (!userId) return null
+  if (!owner || !account) return null
   const current = tabs.find((tab) => tab === params.get('tab')) ?? 'admins'
   return (
     <div className="flex flex-col">
@@ -31,7 +33,7 @@ export function ManagementPage({ userId }: { userId?: string }) {
             </a>
           ))}
         </nav>
-        {current === 'admins' && <AdminsPanel userId={userId} />}
+        {current === 'admins' && <AdminsPanel userId={account.userId} />}
         {current === 'keys' && <KeyPanel />}
         {current === 'audit' && <AuditPanel />}
       </div>

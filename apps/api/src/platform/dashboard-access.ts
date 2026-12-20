@@ -48,23 +48,27 @@ export type HostedDashboardAccess = AccessOptions & {
   telegram?: TelegramIntakeOptions
 }
 
-function dashboardImports(
-  env: NodeJS.ProcessEnv,
-  clientId: string | undefined,
-  cookieKey: string,
-): TelegramIntakeOptions | undefined {
+function productionBot(env: NodeJS.ProcessEnv, clientId: string | undefined) {
   const token = env.TELEGRAM_BOT_TOKEN?.trim()
   if (!token) return
   if (env.VERCEL_ENV !== 'production' || !token.startsWith(`${clientId}:`))
     throw new Error('Sticker downloads require the production login bot.')
-  const bot = createTelegramClient(token)
+  return createTelegramClient(token)
+}
+
+function dashboardImports(
+  bot: ReturnType<typeof createTelegramClient>,
+  cookieKey: string,
+): TelegramIntakeOptions {
   return {
     analysisEnabled: false,
     previewScope() {
-      // Never store the owner's Telegram ID in a temporary import snapshot.
+      // A new invitation must not restore access to a previous grant's previews.
       const actor = auditActor.getStore()
-      if (actor?.source !== 'dashboard') throw new Error('An owner session is required.')
-      return createHmac('sha256', cookieKey).update(`import:${actor.userId}`).digest('hex')
+      if (actor?.source !== 'dashboard') throw new Error('A dashboard session is required.')
+      const scope = createHmac('sha256', cookieKey).update(`import:${actor.userId}`)
+      if (actor.role === 'admin') scope.update(`:${actor.grantId}`)
+      return scope.digest('hex')
     },
     client: {
       getStickerSet: bot.getStickerSet,
@@ -94,12 +98,14 @@ export function hostedDashboardAccess(env: NodeJS.ProcessEnv): HostedDashboardAc
   const cookieScope = `dashboard-login:${env.VERCEL_ENV}:${url.origin}`
   const clientId = env.TELEGRAM_CLIENT_ID?.trim()
   const login = loginOptions(env, url.origin, clientId, cookieScope)
+  const bot = productionBot(env, clientId)
   return {
     ...login,
     hosted: env.VERCEL_ENV,
-    telegram: dashboardImports(env, clientId, login.cookieKey),
+    telegram: bot && dashboardImports(bot, login.cookieKey),
     async botUsername() {
-      throw new Error('Bot administration is disabled on the hosted dashboard.')
+      if (!bot) throw new Error('The production bot is unavailable.')
+      return (await bot.getMe()).username
     },
   }
 }

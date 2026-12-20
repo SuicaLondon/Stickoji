@@ -10,8 +10,12 @@ import { dimensions } from './contracts/inference.js'
 import { hostedDashboardAccess } from './platform/dashboard-access.js'
 import { TelegramApiError } from './platform/telegram/client.js'
 import { TelegramLoginError } from './platform/telegram/login.js'
+import { webhookPath, webhookSecret } from './platform/telegram/webhook.js'
+import { createHostedBot } from './vercel-telegram.js'
 import { orm } from './platform/db.js'
+import { createUsageRepository } from './repositories/usage-store.js'
 import {
+  administrators,
   auditLog,
   collections,
   jobs,
@@ -215,6 +219,61 @@ it('streams verified Telegram originals to owners and excludes unrelated preview
   }
 })
 
+it.each([false, true])(
+  'rejects an admin import revoked during download (reinvited: %s)',
+  async (reinvited) => {
+    const bot = simulatedTelegram()
+    const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture' }
+    const { post, login, get } = dashboard(env, bot)
+    const store = orm(db)
+    const grant = () => store.insert(administrators).values({ telegram_user_id: 7020n })
+    const owner = await login()
+    const revoke = () => post('/admins/revoke', owner, { userId: '7020' })
+    await grant()
+    const admin = await login('7020')
+    const name = 'e2e_garden_by_sticko_bot'
+    const staged = await post('/imports/telegram/preview', admin, {
+      link: 'https://t.me/addstickers/' + name,
+    })
+    expect(staged.status).toBe(200)
+    const { id, samples } = await staged.json()
+    const sample = '/assets/' + samples[0].digest
+    expect((await get(sample, admin)).status).toBe(200)
+
+    let start!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    const paused = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const download = bot.downloadSticker
+    bot.downloadSticker = async (fileId, signal) => {
+      if (fileId === name + ':3') {
+        start()
+        await paused
+      }
+      return download(fileId, signal)
+    }
+    const confirm = (cookie: string) => post('/imports/telegram/confirm', cookie, { id })
+    const importing = confirm(admin)
+    await started
+    expect((await revoke()).status).toBe(200)
+    if (reinvited) await grant()
+    release()
+    expect((await importing).status).toBe(409)
+    const imported = eq(stickerSets.telegram_short_name, name)
+    expect(await store.select().from(stickerSets).where(imported)).toEqual([])
+    if (reinvited) {
+      const fresh = await login('7020')
+      expect((await get(sample, fresh)).status).toBe(404)
+      expect((await confirm(fresh)).status).toBe(404)
+      await revoke()
+    }
+  },
+)
+
 it('scopes hosted samples to one owner and imports only after confirmation without analysis', async () => {
   const env = { ...production, TELEGRAM_BOT_TOKEN: '1234:fixture', TELEGRAM_OWNER_IDS: '5678,8765' }
   const bot = simulatedTelegram()
@@ -380,7 +439,7 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       const response = await search(mode)
       expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({
-        panels: [{ mode, status: 'ok', providerCalls: 0 }],
+        panels: [{ mode, status: 'ok', providerCalls: 0, toolLimit: 0 }],
       })
     }
     for (const mode of ['vector', 'agent', 'compare'])
@@ -399,6 +458,9 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/analysis/preview',
     ])
     const productionEdits = new Set([
+      '/admins/invitations/create',
+      '/admins/invitations/revoke',
+      '/admins/revoke',
       '/imports/telegram/preview',
       '/imports/telegram/confirm',
       '/collections',
@@ -422,7 +484,8 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
         expect((await post(path, '')).status, path).toBe(401)
         expect((await post(path, cookie, {}, preview.DASHBOARD_ORIGIN)).status, path).toBe(403)
         const response = await post(path, cookie)
-        if (path.startsWith('/imports/')) expect(response.status, path).toBe(503)
+        if (path === '/admins/invitations/create') expect(response.status, path).toBe(502)
+        else if (path.startsWith('/imports/')) expect(response.status, path).toBe(503)
         else expect(response.status, path).toBe(400)
         continue
       }
@@ -609,6 +672,173 @@ describe('hosted analysis', () => {
     await store.insert(setStickers).values(ids.map((id) => ({ set_id: set.id, sticker_id: id })))
     return { setId: set.id, ids, eligible: ids.slice(0, -1).sort() }
   }
+
+  it('grants one private recipient dashboard access until the owner revokes it', async () => {
+    const replies: { text: string; reply_markup?: unknown }[] = []
+    const telegram = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith('/getMe'))
+        return Response.json({ ok: true, result: { username: 'TestBot' } })
+      if (!String(url).endsWith('/sendMessage')) throw new Error('Unexpected request')
+      replies.push(JSON.parse(String(init?.body)))
+      return Response.json({ ok: true, result: { message_id: replies.length } })
+    })
+    vi.stubGlobal('fetch', telegram)
+    const send = vi.fn().mockResolvedValue(undefined)
+    const app = dashboard(env, simulatedTelegram(), send)
+    const receive = createHostedBot(db, env)
+    vi.unstubAllGlobals()
+    const owner = await app.login()
+    const invite = async () => {
+      const response = await app.post('/admins/invitations/create', owner)
+      expect(response.status).toBe(200)
+      const { link, id } = await response.json()
+      expect(link).toMatch(/^https:\/\/t\.me\/TestBot\?start=invite_/)
+      return { id, start: new URL(link).searchParams.get('start') }
+    }
+    async function claim(updateId: number, id: number, start: string | null) {
+      const message = { from: { id }, chat: { id, type: 'private' }, text: '/start ' + start }
+      const response = await receive(
+        new Request(env.DASHBOARD_ORIGIN + webhookPath, {
+          method: 'POST',
+          headers: { 'x-telegram-bot-api-secret-token': webhookSecret(env.TELEGRAM_BOT_TOKEN) },
+          body: JSON.stringify({ update_id: updateId, message }),
+        }),
+      )
+      expect(response.status).toBe(204)
+      expect(replies).toHaveLength(updateId)
+      return replies[updateId - 1]
+    }
+    const cancelled = await invite()
+    expect((await app.post('/admins/invitations/revoke', owner, { id: cancelled.id })).status).toBe(
+      200,
+    )
+    expect((await claim(1, 7001, cancelled.start)).text).toContain('no longer available')
+    expect((await app.callback('7001')).status).toBe(403)
+    const { start } = await invite()
+    expect(await claim(2, 7001, start)).toMatchObject({
+      reply_markup: { inline_keyboard: [[{ text: 'Open dashboard', url: env.DASHBOARD_ORIGIN }]] },
+    })
+    expect((await claim(3, 7002, start)).text).toContain('no longer available')
+    expect((await app.callback('7002')).status).toBe(403)
+    const cookie = await app.login('7001')
+    expect(await (await app.get('/auth/session', cookie)).json()).toMatchObject({
+      account: { role: 'admin', userId: '7001' },
+    })
+    expect((await dashboard(preview).callback('7001')).status).toBe(403)
+    expect((await app.get('/collections', cookie)).status).toBe(200)
+    const input = { userId: '7001' }
+    expect((await app.post('/admins/revoke', owner, input)).status).toBe(200)
+    expect((await app.get('/stickers', cookie)).status).toBe(401)
+    expect((await app.post('/collections', cookie, { name: 'Too late' })).status).toBe(401)
+    expect((await app.callback('7001')).status).toBe(403)
+    await claim(4, 7001, (await invite()).start)
+    expect((await app.get('/collections', cookie)).status).toBe(401)
+    expect((await app.get('/collections', await app.login('7001'))).status).toBe(200)
+    expect((await app.post('/admins/revoke', owner, input)).status).toBe(200)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('lets admins curate and confirm analysis without access to management or usage', async () => {
+    const send = vi.fn().mockResolvedValue(undefined)
+    const app = dashboard(env, simulatedTelegram(), send)
+    const owner = await app.login()
+    const store = orm(db)
+    await store.insert(administrators).values({ telegram_user_id: 7010n })
+    const admin = await app.login('7010')
+    for (const path of [
+      '/usage',
+      '/settings',
+      '/admins',
+      '/admins/invitations',
+      '/audit',
+      '/openai-keys',
+      '/docs',
+      '/openapi.json',
+    ]) {
+      expect((await app.get(path, owner)).status, path).toBe(200)
+      expect((await app.get(path, admin)).status, path).toBe(403)
+      const head = await app.handle(
+        new Request(env.DASHBOARD_ORIGIN + '/api' + path, {
+          method: 'HEAD',
+          headers: { cookie: admin },
+        }),
+      )
+      expect(head.status, path).toBe(403)
+    }
+    for (const path of [
+      '/admins/invitations/create',
+      '/admins/invitations/revoke',
+      '/admins/revoke',
+      '/usage/reconcile',
+      '/settings',
+      '/openai-keys/add',
+      '/openai-keys/update',
+      '/openai-keys/delete',
+      '/openai-keys/test',
+    ])
+      expect((await app.post(path, admin)).status, path).toBe(403)
+
+    const { setId, eligible } = await mixedSet('Admin analysis')
+    const collection = await app.post('/collections', admin, { name: 'Admin collection' })
+    expect(collection.status).toBe(200)
+    const { id } = await collection.json()
+    const link = { collectionId: id, setId, follow: true }
+    expect((await app.post('/collections/set', admin, link)).status).toBe(200)
+    const sticker = { type: 'sticker', id: eligible[0] }
+    const quote = await app.post('/analysis/preview', admin, sticker)
+    expect(await quote.json()).toEqual({
+      stickerIds: [sticker.id],
+      estimatedMicros: analysisEstimate,
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect((await app.post(confirm, admin, scope(sticker.id))).status).toBe(200)
+    expect(send).toHaveBeenCalledTimes(1)
+    const [[jobId]] = send.mock.calls
+    const charge = {
+      state: 'held' as const,
+      attempt_id: crypto.randomUUID(),
+      error: 'Check billing.',
+    }
+    await store.update(jobs).set(charge).where(eq(jobs.id, jobId))
+    const queue = async (cookie: string) => (await app.get('/jobs', cookie)).json()
+    expect(await queue(owner)).toContainEqual(expect.objectContaining({ id: jobId, ...charge }))
+    expect(await queue(admin)).toContainEqual(
+      expect.objectContaining({ id: jobId, state: 'held', attempt_id: null, error: null }),
+    )
+    await store.insert(usageEvents).values({
+      id: charge.attempt_id,
+      job_id: jobId,
+      operation: 'analysis',
+      model: 'test',
+      held: true,
+      outcome: 'uncertain',
+      reserved: 1,
+    })
+    expect(await createUsageRepository(db).reconcileHeldCharge(charge.attempt_id, 1)).toBe(true)
+    expect(await queue(owner)).toContainEqual(
+      expect.objectContaining({
+        id: jobId,
+        state: 'failed',
+        error: 'Charge reconciled. Retry manually.',
+      }),
+    )
+    expect(await queue(admin)).toContainEqual(
+      expect.objectContaining({ id: jobId, state: 'failed', attempt_id: null, error: null }),
+    )
+    await store.delete(usageEvents).where(eq(usageEvents.id, charge.attempt_id))
+    const deliveryError = 'Queue delivery failed. Retry this job.'
+    await store.update(jobs).set({ error: deliveryError }).where(eq(jobs.id, jobId))
+    expect(await queue(admin)).toContainEqual(
+      expect.objectContaining({ id: jobId, attempt_id: null, error: deliveryError }),
+    )
+    const log = await app.get('/audit?actorId=7010', owner)
+    expect((await log.json()).items).toContainEqual(
+      expect.objectContaining({ source: 'dashboard', targetId: id }),
+    )
+    expect((await app.post('/admins/revoke', owner, { userId: '7010' })).status).toBe(200)
+    expect((await app.post(confirm, admin, scope(eligible[1]))).status).toBe(401)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
 
   async function ownerDashboard(bot = simulatedTelegram()) {
     const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)

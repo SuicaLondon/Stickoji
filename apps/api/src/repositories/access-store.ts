@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte, notInArray, or, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, lte, notInArray, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { Identity } from '../platform/audit-actor.js'
 import { orm, transaction } from '../platform/db.js'
@@ -25,11 +25,11 @@ export function createAccessRepository(db: Pool, ownerIds: ReadonlySet<string>) 
 
   function revoke(userId: string) {
     return transaction(db, async (client) => {
-      const removed = await orm(client)
-        .delete(admins)
-        .where(eq(admins.telegram_user_id, BigInt(userId)))
+      const tx = orm(client)
+      const removed = await tx.delete(admins).where(eq(admins.telegram_user_id, BigInt(userId)))
       const event = { action: 'admin.revoke', targetType: 'admin', targetId: userId }
       if (!removed.rowCount) return recordAudit(client, { ...event, outcome: 'skipped' })
+      await tx.delete(sessions).where(eq(sessions.telegram_user_id, BigInt(userId)))
       await recordAudit(client, event)
     })
   }
@@ -124,9 +124,7 @@ export function createAccessRepository(db: Pool, ownerIds: ReadonlySet<string>) 
   async function open(hash: string, identity: Identity, expiresAt: Date) {
     await transaction(db, async (client) => {
       const tx = orm(client)
-      await tx
-        .delete(sessions)
-        .where(or(lte(sessions.expires_at, now), notInArray(sessions.telegram_user_id, owners)))
+      await tx.delete(sessions).where(lte(sessions.expires_at, now))
       await tx.insert(sessions).values({
         token_hash: hash,
         telegram_user_id: BigInt(identity.userId),
@@ -136,21 +134,19 @@ export function createAccessRepository(db: Pool, ownerIds: ReadonlySet<string>) 
     })
   }
 
-  async function findSession(hash: string) {
+  async function findSession(hash: string, role: 'owner' | 'admin') {
+    let eligible = inArray(sessions.telegram_user_id, owners)
+    if (role === 'admin') eligible = notInArray(sessions.telegram_user_id, owners)
     const [row] = await store
       .select({
         userId: sessions.telegram_user_id,
         displayName: sessions.display_name,
         expiry: sessions.expires_at,
+        grant: admins.grant_id,
       })
       .from(sessions)
-      .where(
-        and(
-          eq(sessions.token_hash, hash),
-          inArray(sessions.telegram_user_id, owners),
-          gt(sessions.expires_at, now),
-        ),
-      )
+      .leftJoin(admins, eq(admins.telegram_user_id, sessions.telegram_user_id))
+      .where(and(eq(sessions.token_hash, hash), eligible, gt(sessions.expires_at, now)))
     if (row) return { ...row, userId: String(row.userId) }
   }
 

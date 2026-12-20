@@ -1,5 +1,6 @@
 import { Columns2, PenLine } from 'lucide-react'
 import { hostedDashboard } from '../../dashboard'
+import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref, useRoute } from '../../hooks/app/use-route'
 import { useHistory } from '../../hooks/sticker/use-stickers'
@@ -35,6 +36,7 @@ export function StickerInspector({
   job: Job | undefined
   onClose: () => void
 }) {
+  const { canViewUsage } = useAccess()
   const { messages } = useI18n()
   const { params, navigate } = useRoute()
   const m = messages.inspector
@@ -98,7 +100,7 @@ export function StickerInspector({
           }
         >
           <RevisionHistory revisions={history.data} />
-          <Hint size="data">{m.noUsage}</Hint>
+          {canViewUsage && <Hint size="data">{m.noUsage}</Hint>}
         </Section>
       )}
       <Section title={m.digest}>

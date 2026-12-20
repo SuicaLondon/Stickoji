@@ -26,17 +26,19 @@ vector and agent searches. Make the selected collections visible throughout.
 
 ## Operating Context
 
-Local development opens without sign-in by default. Protected dashboards require an owner
-account. A bot admin invitation grants access to admin commands in private chat only.
-Hosted previews are read-only. Production owners can import Telegram sticker sets by link
-and manage collections, characters and stickers. When enabled, owners can confirm analysis
+Local development opens without sign-in by default. Local sign-in and read-only previews
+are restricted to owners. Production accepts owners and invited admins. Keep Management
+and Usage private to owners, including navigation, direct links and queue actions.
+Admins redeem a single-use invitation in private chat and sign in with the same account.
+Both roles can import Telegram sets by link and manage collections, characters and stickers.
+When enabled, both roles can confirm analysis
 for one sticker, a set or a collection. Online analysis supports static WebP stickers,
 WebM videos and TGS stickers from Telegram. Each analysis uses one image for a still
 sticker or four ordered frames for an animation. Show the eligible count, estimated
 cost and sampling details before confirmation. Explain format restrictions beside
-disabled actions. Owners can retry failed or paused jobs, resume a stalled delivery
+disabled actions. Both roles can retry failed or paused jobs, resume a stalled delivery
 and decide on proposed versions.
-Keep manual corrections and account or billing changes
+Keep manual corrections and key or billing changes
 on the local dashboard. Support desktop workspaces and narrow phone screens. The API handles
 Telegram and paid provider requests. Keep credentials on the server.
 
@@ -44,7 +46,7 @@ Telegram and paid provider requests. Keep credentials on the server.
 
 Import one regular Telegram set by share link. Let admins assign it to collections, add character
 context and confirm an estimated cost before starting analysis. Keep the current version
-searchable while an owner compares the new analysis with the current version.
+searchable while a reviewer compares the new analysis with the current version.
 
 ## Brand Commitments
 

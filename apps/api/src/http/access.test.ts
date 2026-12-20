@@ -60,8 +60,8 @@ function fixture(...ids: string[]) {
       body: JSON.stringify(input),
     })
 
-  async function challenge() {
-    const response = await get('/auth/login')
+  async function challenge(query = '') {
+    const response = await get('/auth/login' + query)
     expect(response.status).toBe(302)
     const state = new URL(response.headers.get('location')!).searchParams.get('state')
     const cookie = response.headers.get('set-cookie')!.split(';')[0]
@@ -97,6 +97,25 @@ function fixture(...ids: string[]) {
   const { redeem } = createAdminInvitations(store, ownerIds)
   return { get, post, login, challenge, app, invite, redeem }
 }
+
+it('returns to Collections only when requested at the start of sign-in', async () => {
+  const { app, challenge, get } = fixture()
+  const alias = await app.request('http://localhost:5173/auth/login?next=collections')
+  expect(alias.headers.get('Location')).toBe(origin + '/api/auth/login?next=collections')
+
+  for (const [query, extra, destination] of [
+    ['?next=collections', '', '/#/collections'],
+    ['?next=https://example.test', '', '/'],
+    ['?next=management', '', '/'],
+    ['', '&next=collections', '/'],
+  ]) {
+    const { cookie, state } = await challenge(query)
+    const callback = '/auth/callback?code=1234&state=' + state + extra
+    const response = await get(callback, cookie)
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe(origin + destination)
+  }
+})
 
 it('sends browser login failures back to the dashboard without credentials', async () => {
   const { app, challenge } = fixture()

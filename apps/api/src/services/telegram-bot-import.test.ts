@@ -8,6 +8,41 @@ const admin = { id: 1 }
 const privateChat = { id: 1, type: 'private' }
 const sticker = { set_name: 'CatsSet' }
 
+it.each(['owner', 'admin'])('guides an %s when no collections exist', async (role) => {
+  const signal = new AbortController().signal
+  const client = { sendMessage: vi.fn(), answerCallbackQuery: vi.fn() }
+  const options = {
+    ownerIds: new Set(role === 'owner' ? ['1'] : []),
+    adminGrant: async () => 'grant-a',
+    username: 'SampleBot',
+    listCollections: async () => [],
+    importIntoCollection: vi.fn(),
+  }
+  const update = { update_id: 1, message: { chat: privateChat, from: admin, text: '/import' } }
+  const hosted = createTelegramBotImport(
+    client,
+    { ...options, dashboardOrigin: 'https://sticko.example' },
+    signal,
+  )
+  await hosted(update)
+  expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
+    privateChat.id,
+    'Create a collection in the dashboard, then send /import again.',
+    signal,
+    [[{ text: 'Open Collections', url: 'https://sticko.example/#/collections' }]],
+  )
+
+  const local = createTelegramBotImport(client, options, signal)
+  await local(update)
+  expect(client.sendMessage).toHaveBeenLastCalledWith(
+    privateChat.id,
+    role === 'owner'
+      ? 'Create a collection in the dashboard first.'
+      : 'Ask an owner to create a collection first.',
+    signal,
+  )
+})
+
 it('keeps a hosted import prompt waiting when Telegram retries an older sticker', async () => {
   const claim = vi.fn(async () => true)
   const imports = {

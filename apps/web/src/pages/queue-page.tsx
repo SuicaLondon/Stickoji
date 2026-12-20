@@ -5,13 +5,15 @@ import { LiveIndicator } from '../components/queue/live-indicator'
 import { QueueBanners } from '../components/queue/queue-banners'
 import { Notice } from '../components/ui/notice'
 import { PageHeader } from '../components/ui/page-header'
+import { useAccess } from '../hooks/app/use-access'
 import { useErrorMessage } from '../hooks/app/use-error-message'
 import { useI18n } from '../hooks/app/use-i18n'
 import { useJobFilter } from '../hooks/queue/use-job-filter'
 import { useJobs, useRetryJob } from '../hooks/queue/use-jobs'
 import { hasPendingJobs } from '../utils/queue/jobs'
 
-export function QueuePage({ userId }: { userId?: string }) {
+export function QueuePage() {
+  const { owner, canReconcile } = useAccess()
   const { messages } = useI18n()
   const errorMessage = useErrorMessage()
   const jobs = useJobs()
@@ -24,7 +26,7 @@ export function QueuePage({ userId }: { userId?: string }) {
         {!hostedDashboard && hasPendingJobs(list) && <LiveIndicator />}
       </PageHeader>
       <div className="flex flex-col gap-4 px-5 pb-5 lg:px-8 lg:pb-8">
-        {!hostedDashboard && <QueueBanners jobs={list} owner={Boolean(userId)} />}
+        {canReconcile && <QueueBanners jobs={list} owner={owner} />}
         {retry.isError && <Notice tone="danger">{errorMessage(retry.error)}</Notice>}
         {jobs.isError && <Notice tone="danger">{errorMessage(jobs.error)}</Notice>}
         <JobFilters counts={filter.counts} value={filter.filter} onChange={filter.setFilter} />

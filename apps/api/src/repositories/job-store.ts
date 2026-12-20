@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, lt, lte, notExists, or, sql, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+import { operationalErrors } from '../contracts/job-errors.js'
 import { publishCharacters } from './character-store.js'
 import { recordAudit } from './audit-store.js'
 import { hasTelegramFile } from './media-store.js'
@@ -195,7 +196,7 @@ async function markUndelivered(db: Pool, jobId: string) {
   const store = orm(db)
   await store
     .update(jobs)
-    .set({ state: 'failed', error: 'Queue delivery failed. Retry this job.' })
+    .set({ state: 'failed', error: operationalErrors.delivery })
     .where(and(hostedTarget(store, jobId), eq(jobs.state, 'queued')))
 }
 

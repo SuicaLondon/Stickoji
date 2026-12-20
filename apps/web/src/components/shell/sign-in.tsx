@@ -1,6 +1,7 @@
 import { Send } from 'lucide-react'
-import { hostedDashboard } from '../../dashboard'
+import { hostedAdminAccess, hostedDashboard } from '../../dashboard'
 import { useI18n } from '../../hooks/app/use-i18n'
+import { useRoute } from '../../hooks/app/use-route'
 import { Button } from '../ui/button'
 import { ButtonLink } from '../ui/button-link'
 import { Notice } from '../ui/notice'
@@ -9,7 +10,12 @@ import { LanguageSwitch } from './language-switch'
 
 export function SignIn({ retry, expired }: { retry?: () => void; expired?: boolean }) {
   const { messages } = useI18n()
+  const { page } = useRoute()
+  let loginHref = '/api/auth/login'
+  if (page === 'collections') loginHref += '?next=collections'
   const m = messages.management
+  let hint = m.ownersOnly
+  if (hostedAdminAccess) hint = m.adminSignIn
   const result = new URLSearchParams(window.location.search).get('login')
   let error: string | undefined
   if (result === 'denied') error = m.denied
@@ -39,7 +45,7 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
         <div className="flex flex-col justify-center gap-5 p-6 md:p-10">
           <div className="space-y-2">
             <h1 className="font-display text-display">{m.signIn}</h1>
-            <p className="text-pretty text-muted">{m.ownersOnly}</p>
+            <p className="text-pretty text-muted">{hint}</p>
           </div>
           {error && <Notice tone="danger">{error}</Notice>}
           {retry && (
@@ -48,7 +54,7 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
             </Button>
           )}
           {!retry && (
-            <ButtonLink variant="primary" href="/api/auth/login">
+            <ButtonLink variant="primary" href={loginHref}>
               <Send aria-hidden className="size-4" />
               {m.telegram}
             </ButtonLink>
