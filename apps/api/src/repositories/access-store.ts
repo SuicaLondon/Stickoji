@@ -1,10 +1,11 @@
-import { and, eq, gt, inArray, lte, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNotNull, lte, notInArray, or, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { Identity } from '../platform/audit-actor.js'
 import { orm, transaction } from '../platform/db.js'
 import {
   administrators as admins,
   adminInvitations as invites,
+  auditLog,
   dashboardSessions as sessions,
 } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
@@ -21,6 +22,45 @@ export function createAccessRepository(db: Pool, ownerIds: ReadonlySet<string>) 
       .where(notInArray(admins.telegram_user_id, owners))
       .orderBy(admins.created_at, admins.telegram_user_id)
     return rows.map((row) => String(row.id))
+  }
+
+  async function profiles(userIds: string[]) {
+    const ids = userIds.map(BigInt)
+    // A Telegram invitation claim already records the recipient's name before first sign-in.
+    const [recorded, signedIn] = await Promise.all([
+      store
+        .selectDistinctOn([auditLog.actorId], {
+          id: auditLog.actorId,
+          name: auditLog.displayName,
+        })
+        .from(auditLog)
+        .leftJoin(admins, eq(admins.telegram_user_id, auditLog.actorId))
+        .where(
+          and(
+            inArray(auditLog.actorId, ids),
+            eq(auditLog.outcome, 'success'),
+            isNotNull(auditLog.displayName),
+            or(inArray(auditLog.actorId, owners), gte(auditLog.occurredAt, admins.created_at)),
+          ),
+        )
+        .orderBy(auditLog.actorId, desc(auditLog.id)),
+      store
+        .selectDistinctOn([sessions.telegram_user_id], {
+          id: sessions.telegram_user_id,
+          name: sessions.display_name,
+        })
+        .from(sessions)
+        .where(
+          and(
+            inArray(sessions.telegram_user_id, ids),
+            gt(sessions.expires_at, now),
+            isNotNull(sessions.display_name),
+          ),
+        )
+        .orderBy(sessions.telegram_user_id, desc(sessions.expires_at)),
+    ])
+    const names = new Map([...recorded, ...signedIn].map(({ id, name }) => [String(id), name]))
+    return userIds.map((userId) => ({ userId, displayName: names.get(userId) ?? null }))
   }
 
   function revoke(userId: string) {
@@ -156,6 +196,7 @@ export function createAccessRepository(db: Pool, ownerIds: ReadonlySet<string>) 
 
   return {
     list,
+    profiles,
     revoke,
     adminGrant,
     pendingInvitations,

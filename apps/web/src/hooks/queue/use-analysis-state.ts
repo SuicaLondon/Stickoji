@@ -14,7 +14,7 @@ import { useJobs } from './use-jobs'
 // collection, sticker set or sticker would cover, and `tally` any list of stickers. Both stay
 // unknown until everything they need has loaded.
 export function useAnalysisState() {
-  const { sets, scopes, known } = useMembership()
+  const { sets, scopes, known } = useMembership({ refetchOnMount: false })
   const stickers = useStickers()
   const jobs = useJobs()
   const latest = latestJobs(jobs.data)

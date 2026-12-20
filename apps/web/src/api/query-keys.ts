@@ -2,6 +2,7 @@
 export const keys = {
   session: ['session'],
   admins: ['admins'],
+  adminProfiles: ['admin-profiles'],
   invitations: ['invitations'],
   openAIKeys: ['openai-keys'],
   audit: ['audit'],

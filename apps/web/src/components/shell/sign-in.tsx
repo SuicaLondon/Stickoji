@@ -42,8 +42,8 @@ export function SignIn({ retry, expired }: { retry?: () => void; expired?: boole
             className="mx-auto my-auto w-40 sticker-float md:w-64"
           />
         </div>
-        <div className="flex flex-col justify-center gap-5 p-6 md:p-10">
-          <div className="space-y-2">
+        <div className="flex flex-col justify-center gap-8 p-6 md:p-10">
+          <div className="space-y-3">
             <h1 className="font-display text-display">{m.signIn}</h1>
             <p className="text-pretty text-muted">{hint}</p>
           </div>

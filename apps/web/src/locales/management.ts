@@ -34,7 +34,7 @@ export const managementEn = {
   duration: 'Invitations expire after 24 hours or the first use.',
   expires: 'Expires {time}',
   remove: 'Remove admin',
-  removeTitle: 'Remove admin {id}?',
+  removeTitle: 'Remove this admin?',
   removeHint:
     'They’ll immediately lose dashboard access and all Telegram management commands. Their subscriptions will stay active.',
   cancel: 'Cancel invitation',
@@ -81,7 +81,7 @@ export const managementZh = {
   duration: '邀請連結限用一次，24 小時後失效。',
   expires: '有效期限至 {time}',
   remove: '移除管理員',
-  removeTitle: '移除管理員 {id}？',
+  removeTitle: '要移除這位管理員嗎？',
   removeHint: '對方將立即失去後台存取權及 Telegram 的所有管理指令權限，原有的訂閱會保留。',
   cancel: '撤銷邀請',
   cancelTitle: '撤銷邀請 {id}？',

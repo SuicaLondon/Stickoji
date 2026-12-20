@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { displayName } from '../audit-actor.js'
 
 const origin = 'https://api.telegram.org'
 const requestTimeout = 15_000
 const metadataLimit = 1024 * 1024
 const stickerLimit = 16 * 1024 * 1024
+const avatarLimit = 128 * 1024
 
 const stickerSet = z.object({
   name: z.string().min(1),
@@ -37,6 +39,12 @@ const sender = z.object({
   last_name: z.string().optional(),
   username: z.string().optional(),
 })
+const privateChat = sender
+  .pick({ id: true, first_name: true, last_name: true, username: true })
+  .extend({
+    type: z.literal('private'),
+    photo: z.object({ small_file_id: z.string().min(1) }).optional(),
+  })
 const updates = z.array(
   z.object({
     update_id: z.int().nonnegative(),
@@ -94,6 +102,7 @@ export type TelegramInlineAnswer = {
 
 type ApiOperation =
   | 'getStickerSet'
+  | 'getChat'
   | 'getFile'
   | 'getMe'
   | 'getUpdates'
@@ -110,7 +119,7 @@ type ApiOperation =
 
 export class TelegramApiError extends Error {
   constructor(
-    readonly operation: ApiOperation | 'downloadSticker',
+    readonly operation: ApiOperation | 'downloadSticker' | 'downloadAvatar',
     readonly statusCode?: number,
     readonly retryAfterSeconds?: number,
   ) {
@@ -200,9 +209,63 @@ export function createTelegramClient(token: string, fetcher: typeof fetch = fetc
     return result.data
   }
 
+  async function download(
+    fileId: string,
+    operation: 'downloadSticker' | 'downloadAvatar',
+    limit: number,
+    signal?: AbortSignal,
+  ) {
+    const { file_path, file_size } = await request('getFile', { file_id: fileId }, file, signal)
+    if (!safeFilePath(file_path) || (file_size ?? 0) > limit) throw new TelegramApiError(operation)
+    let response: Response
+    try {
+      response = await fetcher(`${origin}/file/bot${token}/${file_path}`, {
+        redirect: 'error',
+        signal: deadline(signal),
+      })
+    } catch {
+      throw new TelegramApiError(operation)
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new TelegramApiError(operation, response.status)
+    }
+    try {
+      const bytes = await readBody(response, limit)
+      if (bytes.length === 0) throw new Error('File is empty.')
+      return bytes
+    } catch {
+      throw new TelegramApiError(operation)
+    }
+  }
+
+  async function avatar(fileId: string, signal: AbortSignal) {
+    const bytes = await download(fileId, 'downloadAvatar', avatarLimit, signal)
+    if (bytes.length < 3 || bytes.readUIntBE(0, 3) !== 0xffd8ff) return null
+    // Strip metadata and only send resized JPEG pixels, never Telegram file references.
+    const { default: sharp } = await import('sharp')
+    const image = await sharp(bytes, { limitInputPixels: 160 * 160 })
+      .resize(96, 96, { withoutEnlargement: true })
+      .jpeg()
+      .toBuffer()
+    return 'data:image/jpeg;base64,' + image.toString('base64')
+  }
+
   return {
     getMe(signal?: AbortSignal) {
       return request('getMe', {}, bot, signal)
+    },
+
+    async getPrivateProfile(userId: string, signal: AbortSignal) {
+      const profile = await request('getChat', { chat_id: Number(userId) }, privateChat, signal)
+      if (String(profile.id) !== userId) throw new TelegramApiError('getChat')
+      const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ')
+      let username = null
+      if (profile.username && /^[a-z0-9_]{1,32}$/i.test(profile.username))
+        username = profile.username
+      let photo = null
+      if (profile.photo) photo = await avatar(profile.photo.small_file_id, signal).catch(() => null)
+      return { displayName: displayName(name), username, photo }
     },
 
     getUpdates(offset: number | undefined, signal: AbortSignal) {
@@ -335,31 +398,8 @@ export function createTelegramClient(token: string, fetcher: typeof fetch = fetc
       return request('getStickerSet', { name }, stickerSet, signal)
     },
 
-    async downloadSticker(fileId: string, signal?: AbortSignal): Promise<Buffer> {
-      const { file_path, file_size } = await request('getFile', { file_id: fileId }, file, signal)
-      if (!safeFilePath(file_path) || (file_size ?? 0) > stickerLimit) {
-        throw new TelegramApiError('downloadSticker')
-      }
-      let response: Response
-      try {
-        response = await fetcher(`${origin}/file/bot${token}/${file_path}`, {
-          redirect: 'error',
-          signal: deadline(signal),
-        })
-      } catch {
-        throw new TelegramApiError('downloadSticker')
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined)
-        throw new TelegramApiError('downloadSticker', response.status)
-      }
-      try {
-        const bytes = await readBody(response, stickerLimit)
-        if (bytes.length === 0) throw new Error('Sticker is empty.')
-        return bytes
-      } catch {
-        throw new TelegramApiError('downloadSticker')
-      }
+    downloadSticker(fileId: string, signal?: AbortSignal): Promise<Buffer> {
+      return download(fileId, 'downloadSticker', stickerLimit, signal)
     },
   }
 }

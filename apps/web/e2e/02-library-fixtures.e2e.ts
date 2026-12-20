@@ -135,7 +135,7 @@ test.describe('animated collection artwork on touch screens', () => {
       route.fulfill({ json: [{ id: 'album', name: 'Album', sets: [motion.id], overrides: [] }] }),
     )
     await page.route('**/api/scope', (route) =>
-      route.fulfill({ json: { selectionRequired: false, stickerIds: motion.stickers } }),
+      route.fulfill({ json: [{ collectionId: 'album', stickerIds: motion.stickers }] }),
     )
     const requests = new Set<string>()
     page.on('request', (request) => {

@@ -54,6 +54,7 @@ export function createLibraryService(repository: ReturnType<typeof createLibrary
     updateContext,
     followSet,
     setMembership,
+    listScopes: repository.listScopes,
     inspectScope,
     setTags,
   }

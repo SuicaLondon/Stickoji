@@ -757,11 +757,7 @@ test('a retried lookup reaches a collection that listed the sticker meanwhile', 
     // A completed job triggers a background scope refresh. Only the manual retry
     // should discover the new membership in this test.
     await holdJobSnapshot(page)
-    await page.route('**/api/scope', (route) => {
-      if (route.request().postDataJSON().collections.includes(collectionId))
-        return route.fulfill(unavailable)
-      return route.continue()
-    })
+    await page.route('**/api/scope', (route) => route.fulfill(unavailable))
   }
   await prepareRetry('shared')
   await page.goto(`/#/library?sticker=${sticker.id}&analysis=review`)
@@ -775,15 +771,18 @@ test('a retried lookup reaches a collection that listed the sticker meanwhile', 
   })
   expect(listed.ok()).toBe(true)
   await page.unroute('**/api/scope')
-  // Retry refetches every collection's scope; this one's is the one that changed.
+  // A single retry refreshes every collection's membership.
   const retried = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/scope') &&
       response.ok() &&
-      response.request().postDataJSON().collections.includes(collectionId),
+      response.request().method() === 'GET',
   )
   await review.getByRole('button', { name: 'Retry' }).click()
-  expect((await (await retried).json()).stickerIds).toContain(sticker.id)
+  expect(await (await retried).json()).toContainEqual({
+    collectionId,
+    stickerIds: expect.arrayContaining([sticker.id]),
+  })
   await expect(review).toContainText(/Search in .*Shared space.* now uses the new version\./)
   await expect(review).not.toContainText('in no collection')
   await page.unroute('**/api/jobs')

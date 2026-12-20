@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './test'
+import { sticker } from '../src/testing/fixtures'
+import { api, expect, test } from './test'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -57,6 +58,31 @@ async function centerOf(locator: Locator) {
   const box = (await locator.boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
+
+test('the language picker lines up with phone actions and desktop menu items', async ({ page }) => {
+  await page.route(api + '/auth/session', (route) =>
+    route.fulfill({ json: { mode: 'telegram', account: { userId: '123', role: 'owner' } } }),
+  )
+  await page.route(api + '/stickers', (route) =>
+    route.fulfill({ json: [sticker('motion', { format: 'webm', moving: true })] }),
+  )
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/#/collections')
+  const picker = page.getByRole('combobox', { name: 'Interface language' })
+  const playback = page.getByRole('button', { name: /^(Play|Pause) previews$/ })
+  const logout = page.getByRole('button', { name: 'Sign out' })
+  await expect(playback).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const row = (await centerOf(picker)).y
+  expect((await centerOf(playback)).y).toBe(row)
+  expect((await centerOf(logout)).y).toBe(row)
+  await noHorizontalOverflow(page)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const item = page.getByRole('navigation').getByRole('link').first()
+  const { x, width, height } = (await item.boundingBox())!
+  expect(await picker.boundingBox()).toMatchObject({ x, width, height })
+})
 
 test('a click on the page dimmed beside the drawer closes it', async ({ page }) => {
   // On a tablet the drawer leaves the page in view beside it, the navigation spine included.

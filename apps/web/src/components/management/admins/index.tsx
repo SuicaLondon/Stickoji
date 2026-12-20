@@ -15,6 +15,7 @@ import { Panel } from '../../ui/panel'
 import { RetryNotice } from '../../ui/retry-notice'
 import { Skeleton } from '../../ui/skeleton'
 import { Expires, InvitationDialog, type Invitation } from './invitation'
+import { TelegramAccount } from './telegram-account'
 
 type Removal = { kind: 'admin' | 'invitation'; id: string }
 const readOnly = hostedDashboard && !hostedAdminAccess
@@ -42,6 +43,11 @@ export function AdminsPanel({ userId }: { userId: string }) {
 
   function refresh() {
     for (const queryKey of resources) void client.invalidateQueries({ queryKey })
+  }
+
+  function refreshRoster() {
+    refresh()
+    void client.invalidateQueries({ queryKey: keys.adminProfiles })
   }
 
   // Only this dialog can hold a usable link. Keep it out of the mutation cache.
@@ -75,7 +81,8 @@ export function AdminsPanel({ userId }: { userId: string }) {
       </div>
     )
 
-  const { adminIds, ownerIds } = admins.data
+  const { adminIds, ownerIds, profiles } = admins.data
+  const names = new Map(profiles?.map(({ userId, displayName }) => [userId, displayName]))
   const confirmations = {
     admin: { title: m.removeTitle, label: m.remove, hint: m.removeHint },
     invitation: { title: m.cancelTitle, label: m.cancel, hint: m.cancelHint },
@@ -95,7 +102,7 @@ export function AdminsPanel({ userId }: { userId: string }) {
               aria-label={m.refresh}
               title={m.refresh}
               busy={admins.isFetching || pending.isFetching}
-              onClick={refresh}
+              onClick={refreshRoster}
             >
               {!admins.isFetching && !pending.isFetching && (
                 <RefreshCw aria-hidden className="size-4" />
@@ -128,11 +135,11 @@ export function AdminsPanel({ userId }: { userId: string }) {
                 key={id}
                 className="flex flex-wrap items-center justify-between gap-2 py-3 last:pb-0"
               >
-                <span className="inline-flex flex-wrap items-baseline gap-2">
-                  <span className="text-small text-muted">Telegram ID</span>
-                  <span className="font-mono text-body">{id}</span>
-                </span>
+                <div className="min-w-0 flex-1 basis-44">
+                  <TelegramAccount userId={id} recordedName={names.get(id)} />
+                </div>
                 <Button
+                  className="ml-auto"
                   variant="danger"
                   disabled={readOnly}
                   size="sm"
@@ -185,12 +192,9 @@ export function AdminsPanel({ userId }: { userId: string }) {
           <ul className="divide-y divide-line border-t border-line">
             {ownerIds.map((id) => (
               <li key={id} className="flex items-center gap-2 py-3 last:pb-0">
-                <span className="inline-flex flex-wrap items-baseline gap-2">
-                  <span className="text-small text-muted">Telegram ID</span>
-                  <span className="font-mono text-body">{id}</span>
-                </span>
+                <TelegramAccount userId={id} recordedName={names.get(id)} />
                 {userId === id && (
-                  <span className="rounded-full bg-sunken px-2 py-0.5 text-label text-muted">
+                  <span className="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-label text-muted">
                     {m.you}
                   </span>
                 )}
@@ -213,6 +217,9 @@ export function AdminsPanel({ userId }: { userId: string }) {
           onConfirm={confirm}
           onClose={() => setTarget(undefined)}
         >
+          {target.kind === 'admin' && (
+            <TelegramAccount userId={target.id} recordedName={names.get(target.id)} />
+          )}
           {confirmations[target.kind].hint}
         </ConfirmDialog>
       )}

@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { expect, it, vi } from 'vitest'
 import { createTelegramClient, TelegramApiError } from './client.js'
 
@@ -6,6 +7,71 @@ const token = '123:LOCAL_TEST'
 function ok(result: unknown) {
   return Response.json({ ok: true, result })
 }
+
+const profile = {
+  id: 42,
+  type: 'private',
+  first_name: 'Sam',
+  last_name: 'Test',
+  username: 'test_handle',
+  photo: { small_file_id: 'small', big_file_id: 'large' },
+}
+
+it('returns only a private account name, handle and bounded JPEG thumbnail', async () => {
+  const image = await sharp({
+    create: { width: 160, height: 160, channels: 3, background: 'green' },
+  })
+    .jpeg()
+    .toBuffer()
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(ok(profile))
+    .mockResolvedValueOnce(ok({ file_path: 'photos/avatar.jpg', file_size: image.length }))
+    .mockResolvedValueOnce(new Response(new Uint8Array(image)))
+  const signal = new AbortController().signal
+  const result = await createTelegramClient(token, fetcher).getPrivateProfile('42', signal)
+  expect(result).toEqual({
+    displayName: 'Sam Test',
+    username: 'test_handle',
+    photo: expect.stringMatching(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
+  })
+  const thumbnail = Buffer.from(result.photo!.split(',')[1], 'base64')
+  expect(await sharp(thumbnail).metadata()).toMatchObject({ format: 'jpeg', width: 96, height: 96 })
+  expect(fetcher.mock.calls.map(([, init]) => init?.body)).toEqual([
+    '{"chat_id":42}',
+    '{"file_id":"small"}',
+    undefined,
+  ])
+})
+
+it.each([
+  { ...profile, id: 99 },
+  { ...profile, type: 'group' },
+])('ignores photos when Telegram returns a different account or chat type', async (chat) => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(ok(chat))
+  const request = createTelegramClient(token, fetcher).getPrivateProfile(
+    '42',
+    new AbortController().signal,
+  )
+  await expect(request).rejects.toBeInstanceOf(TelegramApiError)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('discards oversized or invalid photos without losing the name', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(ok(profile))
+    .mockResolvedValueOnce(ok({ file_path: 'photos/avatar.jpg', file_size: 128 * 1024 + 1 }))
+    .mockResolvedValueOnce(ok(profile))
+    .mockResolvedValueOnce(ok({ file_path: 'photos/avatar.jpg' }))
+    .mockResolvedValueOnce(new Response('<svg/>'))
+  const client = createTelegramClient(token, fetcher)
+  const signal = new AbortController().signal
+  const fallback = { displayName: 'Sam Test', username: 'test_handle', photo: null }
+  expect(await client.getPrivateProfile('42', signal)).toEqual(fallback)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(await client.getPrivateProfile('42', signal)).toEqual(fallback)
+})
 
 it('returns a personalized uncached inline answer with the original sticker file ID', async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(ok(true))

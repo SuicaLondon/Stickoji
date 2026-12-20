@@ -20,6 +20,12 @@ const sessionCookie = 'dashboard_session'
 const loginCookie = 'dashboard_login'
 const loginSeconds = 600
 const account = z.object({ userId, role: z.enum(['owner', 'admin']) })
+const profileQuery = z.object({ userId }).strict()
+const profile = z.object({
+  displayName: z.string().nullable(),
+  username: z.string().nullable(),
+  photo: z.string().startsWith('data:image/jpeg;base64,').nullable(),
+})
 const invitation = byId.extend({ expiresAt: z.iso.datetime() })
 const session = z.object({ mode: z.enum(['local', 'telegram']), account: account.nullable() })
 const loginNext = z.literal('collections').optional()
@@ -169,9 +175,33 @@ export function registerAccessRoutes(
   routes.get(
     '/admins',
     'List owners and administrators',
-    z.object({ ownerIds: z.array(userId), adminIds: z.array(userId) }),
+    z.object({
+      ownerIds: z.array(userId),
+      adminIds: z.array(userId),
+      profiles: z.array(z.object({ userId, displayName: z.string().nullable() })).optional(),
+    }),
     () => access!.list(),
   )
+  app.openAPIRegistry.registerPath({
+    method: 'get',
+    path: '/admins/profile',
+    summary: 'Look up the current Telegram profile of an owner or admin',
+    request: { query: profileQuery },
+    responses: {
+      200: { description: 'Available profile fields', content: json(profile) },
+      400: { description: 'Invalid account', content: json(failure) },
+      401: denied,
+      403: denied,
+      404: { description: 'Account not on the roster', content: json(failure) },
+    },
+  })
+  app.get('/admins/profile', async (c) => {
+    const parsed = profileQuery.safeParse(c.req.query())
+    if (!parsed.success) return c.json({ error: 'Invalid account.' }, 400)
+    const result = await access!.profile(parsed.data.userId)
+    if (!result) return c.json({ error: 'Account not on the roster.' }, 404)
+    return c.json(profile.parse(result))
+  })
   routes.action(
     '/admins/revoke',
     'Revoke dashboard and Telegram administrator access',

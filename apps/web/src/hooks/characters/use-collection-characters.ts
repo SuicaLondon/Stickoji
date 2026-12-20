@@ -9,8 +9,8 @@ import { useLinkCharacter } from './use-characters'
 // its stickers each one is on. The last unlinked character stays at hand, so its stickers here
 // can lose it too, as a separate step.
 export function useCollectionCharacters(collection: Collection) {
-  const catalog = useCharacterCatalog()
-  const { scopes } = useMembership()
+  const catalog = useCharacterCatalog({ refetchOnMount: false })
+  const { scopes } = useMembership({ refetchOnMount: false })
   const link = useLinkCharacter()
   const [unlinkedId, setUnlinkedId] = useState<string>()
   const entries = catalog.entries ?? []

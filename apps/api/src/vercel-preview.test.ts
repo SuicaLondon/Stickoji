@@ -409,6 +409,7 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/docs',
       '/openapi.json',
       '/collections',
+      '/scope',
       '/jobs/events',
       '/swagger-ui-bundle.js',
     ]) {
@@ -724,8 +725,12 @@ describe('hosted analysis', () => {
       expect(link).toMatch(/^https:\/\/t\.me\/TestBot\?start=invite_/)
       return { id, start: new URL(link).searchParams.get('start') }
     }
-    async function claim(updateId: number, id: number, start: string | null) {
-      const message = { from: { id }, chat: { id, type: 'private' }, text: '/start ' + start }
+    async function claim(updateId: number, id: number, start: string | null, firstName?: string) {
+      const message = {
+        from: { id, first_name: firstName },
+        chat: { id, type: 'private' },
+        text: '/start ' + start,
+      }
       const response = await receive(
         new Request(env.DASHBOARD_ORIGIN + webhookPath, {
           method: 'POST',
@@ -744,23 +749,52 @@ describe('hosted analysis', () => {
     expect((await claim(1, 7001, cancelled.start)).text).toContain('no longer available')
     expect((await app.callback('7001')).status).toBe(403)
     const { start } = await invite()
-    expect(await claim(2, 7001, start)).toMatchObject({
+    expect(await claim(2, 7001, start, 'New recipient')).toMatchObject({
       reply_markup: { inline_keyboard: [[{ text: 'Open dashboard', url: env.DASHBOARD_ORIGIN }]] },
     })
     expect((await claim(3, 7002, start)).text).toContain('no longer available')
     expect((await app.callback('7002')).status).toBe(403)
+    const profile = '/admins/profile?userId=7001'
+    telegram.mockClear()
+    const roster = await (await app.get('/admins', owner)).json()
+    expect(roster.profiles).toContainEqual({ userId: '7001', displayName: 'New recipient' })
+    expect(roster.profiles).not.toContainEqual(expect.objectContaining({ userId: '7002' }))
+    expect((await app.get('/admins/profile?userId=7002', owner)).status).toBe(404)
+    expect(telegram).not.toHaveBeenCalled()
+    telegram.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        result: { id: 7001, type: 'private', first_name: 'Current', username: 'new_handle' },
+      }),
+    )
+    expect(await (await app.get(profile, owner)).json()).toEqual({
+      displayName: 'Current',
+      username: 'new_handle',
+      photo: null,
+    })
+    telegram.mockRejectedValueOnce(new Error('Telegram credentials must stay private'))
+    expect(await (await app.get(profile, owner)).json()).toEqual({
+      displayName: null,
+      username: null,
+      photo: null,
+    })
     const cookie = await app.login('7001')
     expect(await (await app.get('/auth/session', cookie)).json()).toMatchObject({
       account: { role: 'admin', userId: '7001' },
     })
     expect((await dashboard(preview).callback('7001')).status).toBe(403)
     expect((await app.get('/collections', cookie)).status).toBe(200)
+    expect((await app.get(profile, cookie)).status).toBe(403)
     const input = { userId: '7001' }
     expect((await app.post('/admins/revoke', owner, input)).status).toBe(200)
+    expect((await app.get(profile, owner)).status).toBe(404)
+    expect(telegram).toHaveBeenCalledTimes(2)
     expect((await app.get('/stickers', cookie)).status).toBe(401)
     expect((await app.post('/collections', cookie, { name: 'Too late' })).status).toBe(401)
     expect((await app.callback('7001')).status).toBe(403)
     await claim(4, 7001, (await invite()).start)
+    const renewed = await (await app.get('/admins', owner)).json()
+    expect(renewed.profiles).toContainEqual({ userId: '7001', displayName: null })
     expect((await app.get('/collections', cookie)).status).toBe(401)
     expect((await app.get('/collections', await app.login('7001'))).status).toBe(200)
     expect((await app.post('/admins/revoke', owner, input)).status).toBe(200)
@@ -820,6 +854,12 @@ describe('hosted analysis', () => {
     const { id } = await collection.json()
     const link = { collectionId: id, setId, follow: true }
     expect((await app.post('/collections/set', admin, link)).status).toBe(200)
+    const scopes = await app.get('/scope', admin)
+    expect(scopes.headers.get('cache-control')).toBe('no-store')
+    expect(await scopes.json()).toContainEqual({
+      collectionId: id,
+      stickerIds: expect.arrayContaining(eligible),
+    })
     const sticker = { type: 'sticker', id: eligible[0] }
     const quote = await app.post('/analysis/preview', admin, sticker)
     expect(await quote.json()).toEqual({
