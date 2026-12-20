@@ -1,7 +1,8 @@
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
 import type { AdminGrant } from '../contracts/telegram-admin.js'
-import { orm, transaction } from '../platform/db.js'
+import { collectionPrefix } from '../catalog/telegram-query.js'
+import { DuplicateName, orm, transaction } from '../platform/db.js'
 import {
   collections,
   collectionSets,
@@ -48,6 +49,11 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     return transaction(db, async (client) => {
       const tx = orm(client)
       await lockAdminGrant(tx, grant)
+      // Serialize competing dashboard and bot creations for the same search prefix.
+      const prefix = collectionPrefix(name)
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'collection:' + prefix}))`)
+      const existing = await tx.select({ name: collections.name }).from(collections)
+      if (existing.some((row) => collectionPrefix(row.name) === prefix)) throw new DuplicateName()
       const [collection] = await tx.insert(collections).values({ name }).returning()
       await recordAudit(client, {
         action: 'collection.create',

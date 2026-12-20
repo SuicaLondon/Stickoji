@@ -166,9 +166,11 @@ it('serves the local Swagger UI and accepts imports only by Telegram link', asyn
 it('walks through catalog recovery, curation, reanalysis and four-mode comparison', async () => {
   const first = (await request('/collections', { name: 'A' })).id
   const second = (await request('/collections', { name: 'B' })).id
-  expect(await request('/collections', { name: 'A' }, 409)).toEqual({
-    error: 'Name already exists.',
-  })
+  for (const name of ['A', 'a', 'ａ']) {
+    expect(await request('/collections', { name }, 409)).toEqual({
+      error: 'Name already exists.',
+    })
+  }
   expect(
     await request('/collections/set', { collectionId: first, setId: second, follow: true }, 404),
   ).toEqual({ error: 'Referenced record not found.' })

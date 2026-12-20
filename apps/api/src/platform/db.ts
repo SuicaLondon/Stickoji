@@ -14,7 +14,10 @@ export function orm(client: Pool | PoolClient) {
   return drizzle({ client })
 }
 
+export class DuplicateName extends Error {}
+
 export function databaseError(error: Error) {
+  if (error instanceof DuplicateName) return 'duplicate'
   let cause = error
   if (error instanceof DrizzleQueryError && error.cause instanceof Error) cause = error.cause
   if ('code' in cause) {

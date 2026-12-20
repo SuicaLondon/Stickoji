@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { AdminMenu, CatalogAction } from '../contracts/telegram-admin.js'
 import { auditActor, RevokedGrant } from '../platform/audit-actor.js'
-import { orm } from '../platform/db.js'
+import { databaseError, orm } from '../platform/db.js'
 import {
   administrators,
   characters,
@@ -146,6 +146,35 @@ it('returns to the same page and collection after browsing, picking, analysis or
   expect(await tap(await preview(set, 'Pending reviews'), 'Back to set')).toEqual(set)
   expect(await store.select().from(jobs)).toEqual([])
 })
+
+it('rejects names already used by a dashboard collection in Telegram search', async () => {
+  const { store, run } = await seed()
+  const library = createLibraryRepository(fixture.db)
+  await library.createCollection('Snow   Days')
+  const duplicate = run({ kind: 'new', name: 'ＳＮＯＷ days' })
+  await expect(duplicate.catch(databaseError)).resolves.toBe('duplicate')
+  await run({ kind: 'new', name: 'Snow' })
+  expect(await store.select().from(collections).orderBy(collections.name)).toMatchObject([
+    { name: 'Snow' },
+    { name: 'Snow   Days' },
+  ])
+})
+
+it.runIf(process.env.DOCKER_TEST === '1')(
+  'allows only one concurrent creation of a Telegram search prefix',
+  async () => {
+    const { store, run } = await seed()
+    const library = createLibraryRepository(fixture.db)
+    const results = await Promise.allSettled([
+      library.createCollection('Winter Cats'),
+      run({ kind: 'new', name: 'winter  cats' }),
+    ])
+    const failed = results.filter((result) => result.status === 'rejected')
+    expect(failed).toHaveLength(1)
+    expect(databaseError(failed[0].reason)).toBe('duplicate')
+    expect(await store.select().from(collections)).toHaveLength(1)
+  },
+)
 
 it('links an unassigned set and changes only the selected collection’s sticker rules', async () => {
   const { store, sticker, run, tap } = await seed()
