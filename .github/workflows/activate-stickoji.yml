@@ -1,0 +1,95 @@
+name: Activate Stickoji on Vercel
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency:
+  group: stickoji-production
+  cancel-in-progress: false
+
+jobs:
+  activate:
+    if: github.repository_id == '1502304714' && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Prepare the new Telegram identity for the next production deployment
+        env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_LOGIN_SECRET: ${{ secrets.TELEGRAM_LOGIN_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          const { VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: id, VERCEL_TOKEN: token,
+            TELEGRAM_BOT_TOKEN: bot, TELEGRAM_LOGIN_SECRET: login } = process.env
+          const host = 'stickoji.vercel.app'
+          const oldHost = 'stickobot.vercel.app'
+          if (!team || !id || !token || !bot || !login || !/^\d+:[\w-]+$/.test(bot))
+            throw new Error('Missing production settings.')
+
+          async function api(path, method = 'GET', body) {
+            const url = new URL(path, 'https://api.vercel.com')
+            url.searchParams.set('teamId', team)
+            const response = await fetch(url, {
+              method,
+              headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+              redirect: 'error',
+              signal: AbortSignal.timeout(15000),
+            })
+            if (!response.ok) throw new Error(`Vercel ${method} failed (${response.status}).`)
+            return response.json().catch(() => { throw new Error('Invalid Vercel response.') })
+          }
+
+          const projectPath = '/v9/projects/' + encodeURIComponent(id)
+          const settingsPath = '/v10/projects/' + encodeURIComponent(id) + '/env'
+          const domainPath = projectPath + '/domains/' + host
+          const project = await api(projectPath)
+          if (project.id !== id || project.accountId !== team || project.name !== 'stickoji')
+            throw new Error('Unexpected production project.')
+          const domain = await api(domainPath)
+          if (domain.projectId !== id || domain.name !== host || !domain.verified ||
+              domain.gitBranch || domain.customEnvironmentId || domain.redirect !== oldHost ||
+              domain.redirectStatusCode !== 307)
+            throw new Error('Expected the temporary Stickoji redirect. No changes made.')
+
+          const identity = await fetch('https://api.telegram.org/bot' + bot + '/getMe', {
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+          }).then(response => response.json()).catch(() => null)
+          if (identity?.result?.username !== 'StickojiBot' || !identity.result.supports_inline_queries ||
+              String(identity.result.id) !== bot.split(':')[0])
+            throw new Error('Expected the inline-enabled Stickoji bot.')
+
+          const settings = [
+            { key: 'TELEGRAM_BOT_TOKEN', value: bot, type: 'sensitive' },
+            { key: 'TELEGRAM_LOGIN_SECRET', value: login, type: 'sensitive' },
+            { key: 'TELEGRAM_CLIENT_ID', value: bot.split(':')[0], type: 'encrypted' },
+            { key: 'DASHBOARD_ORIGIN', value: 'https://' + host, type: 'encrypted' },
+          ]
+          const { envs } = await api(settingsPath)
+          for (const setting of settings) {
+            const matches = envs.filter(entry => entry.key === setting.key)
+            const [entry] = matches
+            if (matches.length !== 1 || entry.target?.length !== 1 || entry.target[0] !== 'production' ||
+                entry.gitBranch || entry.customEnvironmentIds?.length)
+              throw new Error('Expected production-only settings.')
+            if (entry.type === 'sensitive') setting.type = 'sensitive'
+          }
+
+          const result = await api(settingsPath + '?upsert=true', 'POST',
+            settings.map(setting => ({ ...setting, target: ['production'] })))
+          const saved = await api(settingsPath)
+          if (!Array.isArray(result.failed) || result.failed.length || !settings.every(({ key, type }) =>
+            saved.envs.some(entry => entry.key === key && entry.type === type &&
+              entry.target?.length === 1 && entry.target[0] === 'production')))
+            throw new Error('Check production settings before deploying.')
+          const updated = await api(domainPath, 'PATCH', { redirect: null, redirectStatusCode: null })
+          if (updated.projectId !== id || updated.name !== host || updated.redirect || !updated.verified)
+            throw new Error('Check the production domain before deploying.')
+          console.log('Production settings are ready. Redeploy the current main commit.')
+          JS
