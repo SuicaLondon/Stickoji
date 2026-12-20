@@ -61,6 +61,12 @@ export function registerCatalogRoutes(
       return { ok: true }
     },
   )
+  routes.get(
+    '/scope',
+    'List effective sticker IDs for each collection',
+    z.array(z.object({ collectionId: schema.id, stickerIds: z.array(schema.id) })),
+    library.listScopes,
+  )
   routes.post(
     '/scope',
     'Inspect eligible library items',

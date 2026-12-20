@@ -409,6 +409,7 @@ describe.each([preview, production])('$VERCEL_ENV', (env) => {
       '/docs',
       '/openapi.json',
       '/collections',
+      '/scope',
       '/jobs/events',
       '/swagger-ui-bundle.js',
     ]) {
@@ -820,6 +821,12 @@ describe('hosted analysis', () => {
     const { id } = await collection.json()
     const link = { collectionId: id, setId, follow: true }
     expect((await app.post('/collections/set', admin, link)).status).toBe(200)
+    const scopes = await app.get('/scope', admin)
+    expect(scopes.headers.get('cache-control')).toBe('no-store')
+    expect(await scopes.json()).toContainEqual({
+      collectionId: id,
+      stickerIds: expect.arrayContaining(eligible),
+    })
     const sticker = { type: 'sticker', id: eligible[0] }
     const quote = await app.post('/analysis/preview', admin, sticker)
     expect(await quote.json()).toEqual({

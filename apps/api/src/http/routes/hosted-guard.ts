@@ -11,6 +11,7 @@ const adminReads = new Set([
   '/stickers',
   '/sets',
   '/collections',
+  '/scope',
   '/characters',
   '/characters/bindings',
   '/characters/unidentified',

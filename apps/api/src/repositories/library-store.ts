@@ -122,15 +122,16 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     const rows = await store
       .select({
         ...getTableColumns(stickers),
-        analysis: revisions.data,
+        text: sql<string>`${revisions.data}->>'text'`,
+        description: sql<string>`${revisions.data}->>'description'`,
+        tags: sql<string[]>`${revisions.data}->'tags'`,
         telegramBacked: hasTelegramFile(store),
       })
       .from(stickers)
       .leftJoin(revisions, eq(stickers.active_revision, revisions.id))
       .orderBy(stickers.id)
-    return rows.map(({ analysis, ...sticker }) => {
-      if (!analysis) return sticker
-      const { text, description, tags } = analysis
+    return rows.map(({ text, description, tags, ...sticker }) => {
+      if (!sticker.active_revision) return sticker
       return { ...sticker, summary: { text, description, tags } }
     })
   }
@@ -195,6 +196,17 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     )
   }
 
+  // Correlate the same membership rules with each collection in one read, including empty ones.
+  function listScopes() {
+    const members = eligibleStickers(store, sql`(${collections.id})`).orderBy(
+      ({ stickerId }) => stickerId,
+    )
+    return store
+      .select({ collectionId: collections.id, stickerIds: sql<string[]>`array(${members})` })
+      .from(collections)
+      .orderBy(collections.name)
+  }
+
   // Includes unanalyzed stickers alongside ones already available to search.
   async function listEligibleStickerIds(collectionIds: string[]) {
     const eligible = eligibleStickers(store, collectionIds).as('eligible')
@@ -252,6 +264,7 @@ export function createLibraryRepository(db: Pool, grant?: AdminGrant) {
     unfollowSet,
     setOverride,
     removeOverride,
+    listScopes,
     listEligibleStickerIds,
     setTags,
     history,

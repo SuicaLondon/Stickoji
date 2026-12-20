@@ -122,7 +122,8 @@ it('serves the local Swagger UI and accepts imports only by Telegram link', asyn
   const spec = await request('/openapi.json')
   expect(
     Object.values(spec.paths).flatMap((methods) => Object.keys(methods as object)),
-  ).toHaveLength(58)
+  ).toHaveLength(59)
+  expect(Object.keys(spec.paths['/scope']).sort()).toEqual(['get', 'post'])
   expect(spec.paths['/openai-keys'].get).toBeDefined()
   await request('/openai-keys', undefined, 403)
   for (const action of ['add', 'update', 'test', 'delete']) {
@@ -192,12 +193,22 @@ it('walks through catalog recovery, curation, reanalysis and four-mode compariso
   await request('/collections/set', { ...follow, collectionId: second })
   const override = { collectionId: first, stickerId: id, mode: 'include' }
   await request('/collections/sticker', override)
+  // The first collection includes this sticker directly and through its set.
+  expect(await request('/scope')).toEqual([
+    { collectionId: first, stickerIds: [id] },
+    { collectionId: second, stickerIds: [id] },
+  ])
   await request('/collections/set', { ...follow, follow: false })
   const members = async (...collections: string[]) =>
     (await request('/scope', { collections })).stickerIds
   expect(await members(first)).toEqual([id])
+  expect(await request('/scope')).toContainEqual({ collectionId: first, stickerIds: [id] })
   await request('/collections/set', follow)
   await request('/collections/sticker', { ...override, mode: 'exclude' })
+  expect(await request('/scope')).toEqual([
+    { collectionId: first, stickerIds: [] },
+    { collectionId: second, stickerIds: [id] },
+  ])
   expect(await members(first)).toEqual([])
   expect(await members(first, second)).toEqual([id])
   expect(await request('/collections')).toHaveLength(2)

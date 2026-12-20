@@ -1,13 +1,23 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
+import type { GetResponse } from '../../types/api'
 import type { MembershipMode } from '../../utils/collections/collection-members'
 import { useAction } from '../app/use-action'
 
-export const useSets = () => useQuery({ queryKey: keys.sets, queryFn: () => get('/sets') })
+// An album mounts more readers when its collection arrives. Share the initial
+// response across those mounts. Mutations still invalidate it immediately.
+const catalogStaleTime = 3000
+
+export const useSets = () =>
+  useQuery({ queryKey: keys.sets, queryFn: () => get('/sets'), staleTime: catalogStaleTime })
 
 export const useCollections = () =>
-  useQuery({ queryKey: keys.collections, queryFn: () => get('/collections') })
+  useQuery({
+    queryKey: keys.collections,
+    queryFn: () => get('/collections'),
+    staleTime: catalogStaleTime,
+  })
 
 // Effective members of the given collections, as decided by the API.
 export function useScope(collections: string[]) {
@@ -18,18 +28,21 @@ export function useScope(collections: string[]) {
   })
 }
 
-// One scope per collection, to tell which collections a sticker is effectively in.
-export function useScopes(collections: string[]) {
-  return useQueries({
-    queries: collections.map((id) => ({
-      queryKey: [...keys.scope, [id]],
-      queryFn: () => post('/scope', { collections: [id] }),
-    })),
-  })
+// Load every collection's members alongside the catalog. Search still requests a selected union.
+function indexScopes(rows: GetResponse<'/scope'>) {
+  return new Map(rows.map(({ collectionId, stickerIds }) => [collectionId, new Set(stickerIds)]))
 }
 
+export const useScopes = () =>
+  useQuery({
+    queryKey: [...keys.scope, 'all'],
+    queryFn: () => get('/scope'),
+    select: indexScopes,
+    staleTime: catalogStaleTime,
+  })
+
 export const useCreateCollection = () =>
-  useAction((name: string) => post('/collections', { name }), [keys.collections])
+  useAction((name: string) => post('/collections', { name }), [keys.collections, keys.scope])
 
 export const useFollowSet = (collectionId: string) =>
   useAction(
