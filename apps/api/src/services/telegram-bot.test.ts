@@ -109,7 +109,7 @@ it('uses the Telegram sender to subscribe from a private share link', async () =
     [String(telegramUser), collection],
   ])
   expect(client.sendMessage.mock.calls.map(([chatId, text]) => [chatId, text])).toEqual([
-    [321, 'Subscribed to Test Collection.'],
+    [321, expect.stringMatching(/^Subscribed to Test Collection\.\n\nIf Stickoji/)],
     [321, 'You are already subscribed to Test Collection.'],
     [321, 'This collection link is unavailable.'],
   ])

@@ -22,6 +22,8 @@ const subscribeNekopen = {
   callback_data: `collections:subscribe:${nekopen}`,
 }
 const searchNekopen = { text: 'Search Nekopen', switch_inline_query: 'Nekopen ' }
+const inlineTip =
+  'If Stickoji doesn’t appear when you type @, try closing Telegram completely and reopening it.'
 const askAndSearch = [
   { text: 'Ask AI', callback_data: 'search:enable' },
   { text: 'Search in chat', switch_inline_query: '' },
@@ -131,6 +133,7 @@ it('offers subscriptions on Start and adds search shortcuts in place after a tap
     ]),
   )
   expect(resume).toHaveBeenCalledExactlyOnceWith(1, 11, nekopen, 20)
+  expect(client.editMessageText.mock.lastCall?.[2]).toContain(inlineTip)
   expect(JSON.stringify(client.editMessageText.mock.lastCall)).not.toContain('Unsubscribe')
   expect(client.sendMessage).toHaveBeenCalledOnce()
   await handle(command('/collections'))
@@ -139,6 +142,31 @@ it('offers subscriptions on Start and adds search shortcuts in place after a tap
   expect(await click('search:enable')).toBe(false)
   expect(await handle(command('/start retry_abc'))).toBe(false)
 })
+
+it('shows the inline tip on Start once search is available and skips it when browsing', async () => {
+  const { client, handle, subscribed } = setup()
+  await handle(command('/start'))
+  expect(client.sendMessage.mock.lastCall?.[1]).not.toContain(inlineTip)
+  subscribed.add(user.id)
+  await handle(command('/start'))
+  expect(client.sendMessage.mock.lastCall?.[1]).toBe(
+    `Send a keyword here or type @SampleBot sleepy in any chat.\n\n${inlineTip}`,
+  )
+  await handle(command('/collections'))
+  expect(client.sendMessage.mock.lastCall?.[1]).not.toContain(inlineTip)
+  expect(client.sendMessage).toHaveBeenCalledTimes(3)
+})
+
+it.each(['/start inline_help', '/start search_stickers'])(
+  'includes the tip when opening search instructions with %s',
+  async (commandText) => {
+    const { client, handle, subscribed } = setup()
+    subscribed.add(user.id)
+    await handle(command(commandText))
+    expect(client.sendMessage.mock.lastCall?.[1]).toContain(inlineTip)
+    expect(client.sendMessage.mock.lastCall?.[3]?.[0]).toEqual(askAndSearch)
+  },
+)
 
 it('finds collections by name and updates only the callback sender’s subscriptions', async () => {
   const { subscribed, client, repository, handle, click, clear } = setup()
@@ -194,7 +222,7 @@ it('keeps share links idempotent and never resumes an earlier search from a link
   await handle(link)
   await handle(link)
   expect(client.sendMessage.mock.calls.map((call) => call[1])).toEqual([
-    'Subscribed to Nekopen.',
+    `Subscribed to Nekopen.\n\n${inlineTip}`,
     'You are already subscribed to Nekopen.',
   ])
   expect(client.sendMessage.mock.lastCall?.[3]?.[0]).toEqual([searchNekopen])
