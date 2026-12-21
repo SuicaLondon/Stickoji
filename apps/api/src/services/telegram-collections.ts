@@ -24,11 +24,14 @@ type Menu = {
   page?: number
   focus?: string
   notice?: string
+  showInlineTip?: boolean
 }
 
 const collectionId = z.uuid()
 const pageSize = 6
 const findPrompt = 'Reply with a collection name or part of it.'
+const inlineTip =
+  'If Stickoji doesn’t appear when you type @, try closing Telegram completely and reopening it.'
 export const browseButton = { text: 'Browse Collections', callback_data: 'collections:browse' }
 const subscriptionsButton = { text: 'My Subscriptions', callback_data: 'collections:subscriptions' }
 const findButton = { text: 'Find by Name', callback_data: 'collections:find' }
@@ -81,6 +84,7 @@ function menuFor(collections: Collection[], username: string, options: Menu) {
   else if (!subscribed) lines.push('Subscribe below, then send a keyword here to find stickers.')
   else {
     lines.push(`Send a keyword here or type @${username} sleepy in any chat.`)
+    if (options.showInlineTip) lines.push('', inlineTip)
     buttons.push([askButton, searchAllButton])
   }
   for (const c of matches.slice(page * pageSize, (page + 1) * pageSize)) {
@@ -167,12 +171,13 @@ export function createTelegramCollections(
     let notice = `You are already subscribed to ${result.name}.`
     if (result.created) notice = `Subscribed to ${result.name}.`
     if (messageId !== undefined) {
-      await show(destination, { notice, focus: id })
+      await show(destination, { notice, focus: id, showInlineTip: result.created })
       await search?.resume(userId, messageId, id, chatId)
       return
     }
     let keyword
     if (key) keyword = await search?.inlineKeyword(userId, key, id)
+    if (result.created) notice += `\n\n${inlineTip}`
     await client.sendMessage(chatId, notice, signal, [
       [searchButton(result.name, keyword)],
       [askButton, browseButton],
@@ -272,8 +277,10 @@ export function createTelegramCollections(
       } else if (argument === collectionStart.help) {
         await show(destination, {
           notice: 'Try another keyword or describe the sticker with Ask AI.',
+          showInlineTip: true,
         })
-      } else await show(destination)
+      } else
+        await show(destination, { showInlineTip: !argument || argument === collectionStart.search })
     } else if (name === '/collections') await show(destination, { filter: argument })
     else if (name === '/subscriptions') await show(destination, { view: 'subscriptions' })
     else if (
