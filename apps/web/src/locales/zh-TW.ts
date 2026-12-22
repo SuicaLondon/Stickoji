@@ -593,6 +593,13 @@ export const zhTW: Messages = {
     attempts: '嘗試次數',
     message: '訊息',
     retry: '重試',
+    retryStopped: '全部重試（{count}）',
+    retryScope:
+      '將重試所有分頁中已暫停或失敗的工作，包含目前篩選條件隱藏的工作。預估 AI 費用為 {cost}。',
+    retryBackground: '伺服器收到這批請求後，你就可以關閉分頁，工作會在背景繼續執行。',
+    retrySuccess: '已將 {count} 個工作重新加入佇列。',
+    retryResult:
+      '已受理 {accepted} 筆，未確認 {unconfirmed} 筆，略過 {skipped} 筆。再次重試前，請先查看佇列。',
     retrying: '重試中…',
     resumeDelivery: '重新投遞',
     checkStalled: '檢查停滯的工作',

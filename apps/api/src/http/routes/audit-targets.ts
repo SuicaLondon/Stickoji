@@ -24,6 +24,7 @@ const writes: Record<string, [action: string, target: string, key?: string]> = {
   '/stickers/reviews/edit': ['review.edit', 'sticker', 'stickerId'],
   '/stickers/reviews/decide': ['review.decide', 'sticker', 'stickerId'],
   '/jobs/retry': ['analysis.retry', 'job', 'id'],
+  '/jobs/retry-batch': ['analysis.retry', 'job'],
   '/settings': ['settings.update', 'settings'],
   '/usage/reconcile': ['usage.reconcile', 'usage', 'id'],
 }

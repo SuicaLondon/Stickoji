@@ -3,6 +3,19 @@ import type { createJobService } from './jobs.js'
 
 export class QueueUnavailable extends Error {}
 
+// The transaction has committed every job. A failed send must not strand later jobs.
+const deliveryConcurrency = 4
+
+export async function deliverBatch(ids: string[], deliver: (jobId: string) => Promise<void>) {
+  let unconfirmed = 0
+  for (let start = 0; start < ids.length; start += deliveryConcurrency) {
+    const group = ids.slice(start, start + deliveryConcurrency)
+    const results = await Promise.allSettled(group.map((id) => deliver(id)))
+    unconfirmed += results.filter((result) => result.status === 'rejected').length
+  }
+  return unconfirmed
+}
+
 export function createDelivery(repository: JobRepository, send: (jobId: string) => Promise<void>) {
   return async (jobId: string) => {
     try {

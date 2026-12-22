@@ -1,3 +1,4 @@
+import { job } from '../src/testing/fixtures'
 import { api, expect, mockSync, seedCatalog, settle, test } from './test'
 
 test('the dashboard and queue stop polling when idle', async ({ page }) => {
@@ -238,4 +239,68 @@ test('holds identify the operation and key without offering to replay unrelated 
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
   }
   expect(settled.size).toBe(3)
+})
+
+test('retry all sends one batch across pages and filters, leaving held jobs alone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const jobs = [
+    job('failed', { state: 'failed' }),
+    ...Array.from({ length: 100 }, (_, i) => job(String(i), { state: 'completed' })),
+    job('paused', { state: 'paused', stage: 'embedding' }),
+    job('held', { state: 'held' }),
+  ]
+  await mockSync(page, 'jobs', jobs)
+  const requests: unknown[] = []
+  await page.route(`${api}/jobs/retry*`, (route) => {
+    const request = route.request()
+    const body = request.postDataJSON()
+    requests.push({ method: request.method(), url: request.url(), body })
+    for (const item of jobs) {
+      if (body.ids?.includes(item.id)) item.state = 'queued'
+    }
+    return route.fulfill({ json: { accepted: 2, unconfirmed: 0, skipped: 0 } })
+  })
+  await page.goto('/#/queue')
+  const held = page.getByRole('button', { name: 'Held 1', exact: true })
+  await held.click()
+  const retryAll = page.getByRole('button', { name: 'Retry all (2)' })
+  const dialog = page.getByRole('dialog')
+  await retryAll.click()
+  await expect(dialog).toContainText('$0.005200')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(requests).toEqual([])
+  await retryAll.click()
+  await dialog.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(dialog).toContainText('Added 2 jobs back to the queue.')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(held).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Queued 2', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Retry all/ })).toHaveCount(0)
+  expect(requests).toEqual([
+    { method: 'POST', url: `${api}/jobs/retry-batch`, body: { ids: ['failed', 'paused'] } },
+  ])
+})
+
+test('retry all sends every ID even when the tab closes before the response', async ({
+  context,
+}) => {
+  const tab = await context.newPage()
+  const ids = [crypto.randomUUID(), crypto.randomUUID()]
+  await mockSync(
+    tab,
+    'jobs',
+    ids.map((id) => job(id, { state: 'failed' })),
+  )
+  // Leave the request pending. The tab cannot use a response to submit the next job.
+  await tab.route(`${api}/jobs/retry*`, () => undefined)
+  await tab.goto('/#/queue')
+  await tab.getByRole('button', { name: 'Retry all (2)' }).click()
+  const sent = tab.waitForRequest(`${api}/jobs/retry-batch`)
+  await tab.getByRole('dialog').getByRole('button', { name: 'Retry', exact: true }).click()
+  const request = await sent
+  await tab.close()
+  expect(request.postDataJSON()).toEqual({ ids })
 })

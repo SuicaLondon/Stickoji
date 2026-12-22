@@ -150,11 +150,58 @@ async function holdExpired(store: ReturnType<typeof orm>, target: SQL | undefine
     .where(and(eq(usageEvents.id, expired.attemptId), eq(usageEvents.outcome, 'pending')))
 }
 
+const retryable = inArray(jobs.state, ['failed', 'paused'])
+const resetRetry = { state: 'queued' as const, error: null, attempts: 0 }
+
+function retryAudit(
+  job: Pick<typeof jobs.$inferSelect, 'id' | 'sticker_id' | 'stage' | 'attempt_id' | 'error'>,
+) {
+  return {
+    action: 'analysis.retry',
+    targetType: 'sticker',
+    targetId: job.sticker_id,
+    changes: {
+      jobId: job.id,
+      stage: job.stage,
+      previousAttemptId: job.attempt_id,
+      // Keep the job's sanitized failure reason before retry clears it.
+      ...(job.error && { reason: job.error }),
+    },
+  }
+}
+
+function retryBatch(db: Pool, ids: string[], hosted: boolean) {
+  return transaction(db, async (client) => {
+    const store = orm(client)
+    await lockAdminGrant(store)
+    // Lock overlapping selections in the same order. Only a single-job action can rescue a stalled delivery.
+    const selected = await store
+      .select(jobFields)
+      .from(jobs)
+      .where(
+        and(
+          sql`${jobs.id} = any(${sql.param(ids)}::uuid[])`,
+          retryable,
+          hosted ? hostedMedia(store) : undefined,
+        ),
+      )
+      .orderBy(jobs.id)
+      .for('update')
+    if (!selected.length) return []
+    const locked = selected.map((job) => job.id)
+    await store
+      .update(jobs)
+      .set({ ...resetRetry, hosted, available_at: now })
+      .where(sql`${jobs.id} = any(${sql.param(locked)}::uuid[])`)
+    await recordAudit(client, ...selected.map(retryAudit))
+    return locked
+  })
+}
+
 function retry(db: Pool, jobId: string, hosted: boolean) {
   return transaction(db, async (client) => {
     const store = orm(client)
     await lockAdminGrant(store)
-    const retryable = inArray(jobs.state, ['failed', 'paused'])
     let eligible: SQL | undefined = retryable
     if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled(store)))
     const target = eq(jobs.id, jobId)
@@ -178,24 +225,13 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
         .set({
           hosted,
           available_at: now,
-          ...(!redelivery && { state: 'queued' as const, error: null, attempts: 0 }),
+          ...(!redelivery && resetRetry),
         })
         .where(target)
         .returning(jobFields)
       job = updated
     }
-    await recordAudit(client, {
-      action: 'analysis.retry',
-      targetType: 'sticker',
-      targetId: job.sticker_id,
-      changes: {
-        jobId: job.id,
-        stage: job.stage,
-        previousAttemptId: current.attempt_id,
-        // Keep the job's sanitized failure reason before retry clears it.
-        ...(current.error && { reason: current.error }),
-      },
-    })
+    await recordAudit(client, retryAudit(current))
     return job
   })
 }
@@ -493,6 +529,7 @@ export function createJobRepository(db: Pool, { hosted = false } = {}) {
     listJobs: async () => (await syncJobs(db, hosted)).items,
     syncJobs: (cursor?: string) => syncJobs(db, hosted, cursor),
     retry: (id: string) => retry(db, id, hosted),
+    retryBatch: (ids: string[]) => retryBatch(db, ids, hosted),
     async claim(budgets: JobBudgets, jobId?: string) {
       if (hosted !== (jobId !== undefined)) return null
       return claimJob(db, budgets, jobId)
