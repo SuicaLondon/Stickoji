@@ -100,7 +100,12 @@ export function createRuntime(
       subscribeToJobs: worker.subscribe,
       characters: { ...characters, generate: afterChange(characters.generate) },
       library: { ...library, updateContext: afterChange(library.updateContext) },
-      jobs: { ...jobs, enqueue: afterChange(jobs.enqueue), retry: afterChange(jobs.retry) },
+      jobs: {
+        ...jobs,
+        enqueue: afterChange(jobs.enqueue),
+        retry: afterChange(jobs.retry),
+        retryBatch: afterChange(jobs.retryBatch),
+      },
       reviews: { ...reviews, submit: afterChange(reviews.submit) },
       analysisBatch: { ...batch, confirm: afterChange(batch.confirm) },
       media: createMediaService(assets),

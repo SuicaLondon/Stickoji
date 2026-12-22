@@ -3,6 +3,7 @@ import { JobFilters } from '../components/queue/job-filters'
 import { JobResults } from '../components/queue/job-results'
 import { LiveIndicator } from '../components/queue/live-indicator'
 import { QueueBanners } from '../components/queue/queue-banners'
+import { RetryStoppedButton } from '../components/queue/retry-stopped-button'
 import { Notice } from '../components/ui/notice'
 import { PageHeader } from '../components/ui/page-header'
 import { useAccess } from '../hooks/app/use-access'
@@ -27,6 +28,7 @@ export function QueuePage() {
     <div className="flex flex-col">
       <PageHeader title={messages.queue.title}>
         {!hostedDashboard && hasPendingJobs(list) && <LiveIndicator />}
+        <RetryStoppedButton jobs={list} busy={retry.isPending || jobs.isError} />
       </PageHeader>
       <div className="flex flex-col gap-4 px-5 pb-5 lg:px-8 lg:pb-8">
         {canEditUsage && <QueueBanners jobs={list} owner={owner} />}

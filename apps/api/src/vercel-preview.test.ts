@@ -931,13 +931,23 @@ describe('hosted analysis', () => {
     expect(await queue(admin)).toContainEqual(
       expect.objectContaining({ id: jobId, attempt_id: null, error: deliveryError }),
     )
+    const retry = () => app.post('/jobs/retry-batch', admin, { ids: [jobId] })
+    expect(await (await retry()).json()).toEqual({ accepted: 1, unconfirmed: 0, skipped: 0 })
+    expect(send).toHaveBeenLastCalledWith(jobId)
     const log = await app.get('/audit?actorId=7010', owner)
-    expect((await log.json()).items).toContainEqual(
-      expect.objectContaining({ source: 'dashboard', targetId: id }),
+    const { items } = await log.json()
+    expect(items).toContainEqual(expect.objectContaining({ source: 'dashboard', targetId: id }))
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        action: 'analysis.retry',
+        targetId: sticker.id,
+        changes: expect.objectContaining({ jobId, reason: deliveryError }),
+      }),
     )
     expect((await app.post('/admins/revoke', owner, { userId: '7010' })).status).toBe(200)
     expect((await app.post(confirm, admin, scope(eligible[1]))).status).toBe(401)
-    expect(send).toHaveBeenCalledTimes(1)
+    expect((await retry()).status).toBe(401)
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
   async function ownerDashboard(bot = simulatedTelegram()) {
@@ -1030,6 +1040,42 @@ describe('hosted analysis', () => {
     expect((await post('/jobs/retry', cookie, { id: failed })).status).toBe(200)
     expect(send).toHaveBeenCalledTimes(eligible.length + 1)
     expect(send).toHaveBeenLastCalledWith(failed)
+  })
+
+  it('rechecks hosted retry eligibility and continues the batch after a delivery failure', async () => {
+    const { request, send } = await ownerDashboard()
+    const { ids } = await mixedSet('Batch retry')
+    const store = orm(db)
+    const [failed, paused, omitted, stalled, expired, held, unsupported] = await store
+      .insert(jobs)
+      .values([
+        { sticker_id: ids[0], state: 'failed', hosted: true },
+        { sticker_id: ids[1], state: 'paused', hosted: true },
+        { sticker_id: ids[2], state: 'failed', hosted: true },
+        { sticker_id: ids[3], state: 'queued', hosted: true, available_at: new Date(0) },
+        { sticker_id: ids[4], state: 'running', hosted: true, lease_until: new Date(0) },
+        { sticker_id: ids[5], state: 'held', hosted: true },
+        { sticker_id: ids[6], state: 'failed' },
+      ])
+      .returning()
+    const selected = [failed, paused, stalled, expired, held, unsupported].map(({ id }) => id)
+    send.mockRejectedValueOnce(new Error('offline'))
+    const result = await request('/jobs/retry-batch', { ids: [...selected, paused.id] })
+    expect(result).toEqual({ accepted: 1, unconfirmed: 1, skipped: 4 })
+    expect(send.mock.calls.flat().sort()).toEqual([failed.id, paused.id].sort())
+    const [[missed], [sent]] = send.mock.calls
+    const rows = await store.select().from(jobs).where(inArray(jobs.sticker_id, ids))
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: missed, state: 'failed' }),
+        expect.objectContaining({ id: sent, state: 'queued' }),
+        omitted,
+        stalled,
+        expired,
+        held,
+        unsupported,
+      ]),
+    )
   })
 
   it('processes just the confirmed job once per stage and waits for review on replacement', async () => {

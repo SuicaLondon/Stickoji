@@ -171,6 +171,13 @@ object and a full list. Later reads send the last successful cursor and merge
 changed rows by ID. A deletion resets the affected list. Hosted responses also
 include stalled jobs so a retry button can appear or disappear as leases expire.
 
+**Retry all** sends the confirmed job IDs in one `POST /jobs/retry-batch` request,
+across all pages and filters. The [repository](../apps/api/src/repositories/job-store.ts)
+locks the selected rows and requeues only eligible failed or paused jobs, preserving
+their stage and any saved draft. Once the server receives the request, the tab can
+close. The [service](../apps/api/src/services/jobs.ts) reports accepted, unconfirmed
+and skipped counts after delivery. Stalled deliveries still have individual controls.
+
 The [sync query](../apps/api/src/repositories/dashboard-sync.ts) reads the rows
 and the oldest open transaction ID in the same PostgreSQL snapshot. The next
 read includes that ID. A slow transaction can cause repeated rows, which the

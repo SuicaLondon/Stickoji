@@ -131,8 +131,9 @@ it('serves the local Swagger UI and accepts imports only by Telegram link', asyn
   const spec = await request('/openapi.json')
   expect(
     Object.values(spec.paths).flatMap((methods) => Object.keys(methods as object)),
-  ).toHaveLength(62)
+  ).toHaveLength(63)
   expect(spec.paths['/jobs/sync'].post).toBeDefined()
+  expect(spec.paths['/jobs/retry-batch'].post.responses[200]).toBeDefined()
   expect(spec.paths['/stickers/sync'].post).toBeDefined()
   expect(Object.keys(spec.paths['/scope']).sort()).toEqual(['get', 'post'])
   expect(spec.paths['/openai-keys'].get).toBeDefined()
@@ -273,6 +274,11 @@ it('settles an uncertain attempt once and recovers without disclosing provider e
   expect(job.state).toBe('held')
   expect(job.error).not.toContain('private')
   await request('/jobs/retry', { id: job.id }, 409)
+  expect(await request('/jobs/retry-batch', { ids: [job.id] })).toEqual({
+    accepted: 0,
+    unconfirmed: 0,
+    skipped: 1,
+  })
   const held = (await request('/usage')).held
   expect(held[0].id).toBe(job.attempt_id)
   const charge = { id: held[0].id, cost: 10 }
@@ -281,6 +287,43 @@ it('settles an uncertain attempt once and recovers without disclosing provider e
   await request('/jobs/retry', { id: job.id })
   for (let i = 0; i < 2; i++) expect(await runNext()).toBe(true)
   expect(await request('/stickers/history', { id })).toHaveLength(1)
+})
+
+it('retries a confirmed batch once and resumes failed embeddings from the saved analysis', async () => {
+  const path = '/jobs/retry-batch'
+  for (const ids of [[], ['invalid']]) await request(path, { ids }, 400)
+
+  const enqueue = async (color: string) => {
+    const {
+      stickerIds: [id],
+    } = await seed(color)
+    return request('/stickers/analyze', { id })
+  }
+  const failed = await enqueue('brown')
+  await runNext()
+  vi.mocked(fake.embed).mockRejectedValueOnce(new Error('Invalid embedding'))
+  await runNext()
+  const paused = await enqueue('lime')
+  await request('/settings', { budget: 0 })
+  expect(await runNext()).toBe(false)
+  await request('/settings', { budget: 1000000 })
+
+  const input = { ids: [failed.id, paused.id, paused.id, crypto.randomUUID()] }
+  expect(await request(path, input)).toEqual({ accepted: 2, unconfirmed: 0, skipped: 1 })
+  expect(await request(path, input)).toEqual({ accepted: 0, unconfirmed: 0, skipped: 3 })
+  const queued = { state: 'queued', attempts: 0, error: null }
+  expect(await request('/jobs')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: failed.id, ...queued, stage: 'embedding' }),
+      expect.objectContaining({ id: paused.id, ...queued, stage: 'analysis' }),
+    ]),
+  )
+  const calls = vi.mocked(fake.analyze).mock.calls.length
+  for (let i = 0; i < 3; i++) expect(await runNext()).toBe(true)
+  expect(fake.analyze).toHaveBeenCalledTimes(calls + 1)
+  for (const { sticker_id: id } of [failed, paused]) {
+    expect(await request('/stickers/history', { id })).toHaveLength(1)
+  }
 })
 
 it('rechecks the shared revision before reanalysis and keeps both successful versions', async () => {

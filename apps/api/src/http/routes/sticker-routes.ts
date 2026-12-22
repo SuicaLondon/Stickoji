@@ -97,4 +97,15 @@ export function registerStickerRoutes(
   routes.action('/jobs/retry', 'Retry a failed or paused job', schema.byId, visibleJob, (input) =>
     jobs.retry(input.id),
   )
+  routes.post(
+    '/jobs/retry-batch',
+    'Retry the selected jobs that are still failed or paused',
+    z.object({ ids: z.array(schema.id).min(1) }).strict(),
+    z.object({
+      accepted: z.int().nonnegative(),
+      unconfirmed: z.int().nonnegative(),
+      skipped: z.int().nonnegative(),
+    }),
+    ({ ids }) => jobs.retryBatch(ids),
+  )
 }

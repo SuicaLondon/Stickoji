@@ -69,11 +69,15 @@ export function logout() {
 }
 
 export function post<P extends PostPath>(path: P, body: PostBody<P>, signal?: AbortSignal) {
+  const json = JSON.stringify(body)
   return request<PostResponse<P>>(path, {
     method: 'POST',
     signal,
+    // Keep the batch in flight on tab close. Browsers reject keepalive bodies over 64 KiB.
+    // The batch contains only ASCII UUIDs, so the string length is its byte length.
+    keepalive: path === '/jobs/retry-batch' && json.length <= 64 * 1024,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: json,
   })
 }
 

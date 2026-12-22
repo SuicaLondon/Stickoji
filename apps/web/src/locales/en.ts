@@ -625,6 +625,14 @@ export const en = {
     attempts: 'Attempts',
     message: 'Message',
     retry: 'Retry',
+    retryStopped: 'Retry all ({count})',
+    retryScope:
+      'Retry all paused and failed jobs across all pages, including those hidden by filters. Estimated AI cost is {cost}.',
+    retryBackground:
+      'Once the server receives the batch, you can close this tab. Processing will continue in the background.',
+    retrySuccess: 'Added 1 job back to the queue.|Added {count} jobs back to the queue.',
+    retryResult:
+      '{accepted} accepted, {unconfirmed} unconfirmed, {skipped} skipped. Check the queue before retrying.',
     retrying: 'Retrying…',
     resumeDelivery: 'Resume delivery',
     checkStalled: 'Check stalled job',

@@ -38,6 +38,9 @@ export function useStickerJobs(ids: readonly string[]) {
   return ids.flatMap((id) => latest.get(id) ?? [])
 }
 
+export const useRetryBatch = () =>
+  useAction((ids: string[]) => post('/jobs/retry-batch', { ids }), [keys.jobs, keys.usage])
+
 const retryKey = ['retry-job'] as const
 export const useRetryJob = () =>
   useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage], retryKey)

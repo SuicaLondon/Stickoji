@@ -15,6 +15,7 @@ import {
 import { embeddingModel, model } from '../platform/openai/config.js'
 import { analysisPrompt } from '../prompts/analysis.js'
 import { analysisContext } from './context.js'
+import { deliverBatch } from './hosted-analysis.js'
 import { chargeFor } from './usage.js'
 import { direct, type Dispatch } from './openai-dispatch.js'
 
@@ -77,6 +78,17 @@ export function createJobService(
     if (!job) return failure('conflict')
     if (job.state === 'queued') await deliver?.(job.id)
     return success(job)
+  }
+
+  async function retryBatch(ids: string[]) {
+    const selection = [...new Set(ids.map((id) => id.toLowerCase()))]
+    const queued = await repository.retryBatch(selection)
+    const unconfirmed = deliver ? await deliverBatch(queued, deliver) : 0
+    return {
+      accepted: queued.length - unconfirmed,
+      unconfirmed,
+      skipped: selection.length - queued.length,
+    }
   }
 
   // Save the draft before embedding so a failed embedding retry reuses paid analysis.
@@ -161,5 +173,12 @@ export function createJobService(
     return true
   }
 
-  return { enqueue, listJobs: repository.listJobs, syncJobs: repository.syncJobs, retry, runNext }
+  return {
+    enqueue,
+    listJobs: repository.listJobs,
+    syncJobs: repository.syncJobs,
+    retry,
+    retryBatch,
+    runNext,
+  }
 }

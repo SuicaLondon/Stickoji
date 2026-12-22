@@ -76,7 +76,7 @@ export function hostedGuard(
       if (environment === 'production' && catalogEdits.has(c.req.path)) return next()
       if (environment === 'production' && hostedAnalysis) {
         if (owner && ownerInference.has(c.req.path)) return next()
-        if (c.req.path === '/jobs/retry') return next()
+        if (c.req.path === '/jobs/retry' || c.req.path === '/jobs/retry-batch') return next()
         if (c.req.path === '/stickers/reviews/decide' || c.req.path === '/stickers/reviews/edit')
           return next()
         if (c.req.path === '/analysis/confirm') {
