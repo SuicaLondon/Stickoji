@@ -23,6 +23,8 @@ export const en = {
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',
+    crashed: 'Something went wrong, so this page cannot be shown. Reload to try again.',
+    reload: 'Reload',
     mainNav: 'Main',
   },
   nav: {
