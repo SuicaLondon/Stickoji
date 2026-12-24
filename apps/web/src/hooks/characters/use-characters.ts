@@ -1,13 +1,7 @@
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
-import type {
-  VariantInput,
-  BindingMode,
-  CharacterInput,
-  CharacterUpdate,
-  DraftRequest,
-} from '../../types/api'
+import type { BindingMode, CharacterInput, CharacterUpdate, DraftRequest } from '../../types/api'
 import { useAction } from '../app/use-action'
 import type { CatalogReadOptions } from '../collections/use-collections'
 
@@ -32,7 +26,7 @@ export const useUnidentified = () =>
   })
 
 // Deleting a profile also drops its bindings, so both lists refresh after any profile change.
-const profileKeys = [keys.characters, keys.characterBindings]
+export const profileKeys = [keys.characters, keys.characterBindings]
 
 export const useCreateCharacter = () =>
   useAction((input: CharacterInput) => post('/characters', input), profileKeys)
@@ -43,8 +37,6 @@ export const useUpdateCharacter = () =>
 export const useDeleteCharacter = () =>
   useAction((id: string) => post('/characters/delete', { id }), profileKeys)
 
-export const useSaveVariant = () =>
-  useAction((input: VariantInput) => post('/characters/variants', input), profileKeys)
 export const useDeleteVariant = () =>
   useAction((id: string) => post('/characters/variants/delete', { id }), profileKeys)
 

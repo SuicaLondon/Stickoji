@@ -2,6 +2,7 @@ import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { useContextForm } from '../../hooks/collections/use-context-form'
+import { EditConflict } from '../characters/edit-conflict'
 import { Button } from '../ui/button'
 import { Field } from '../ui/field'
 import { Hint } from '../ui/hint'
@@ -19,6 +20,8 @@ export function ContextForm({ form }: { form: ReturnType<typeof useContextForm> 
 
   let hint = m.collectionHint
   if ('stickers' in target) hint = m.source[target.contextSource ?? 'pending']
+  let waiting: string | undefined
+  if (form.clashes.length > 0) waiting = messages.characters.conflict.waiting
   return (
     <form
       className="flex flex-col gap-4"
@@ -61,8 +64,9 @@ export function ContextForm({ form }: { form: ReturnType<typeof useContextForm> 
       </Field>
       <Hint>{m.effect}</Hint>
       {save.isError && <Notice tone="danger">{errorMessage(save.error)}</Notice>}
+      <EditConflict form={form} labels={{ note: m.notes }} className="flex-col items-stretch" />
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {save.isSuccess && (
+        {save.data && (
           <span role="status" className="mr-auto text-small text-ok">
             {m.saved}
           </span>
@@ -76,6 +80,8 @@ export function ContextForm({ form }: { form: ReturnType<typeof useContextForm> 
           type="submit"
           variant="primary"
           disabled={!canEditCatalog || (!form.dirty && !save.isPending)}
+          unavailable={waiting !== undefined}
+          title={waiting}
           busy={save.isPending}
           busyLabel={messages.common.saving}
         >

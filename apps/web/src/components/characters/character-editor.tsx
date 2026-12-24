@@ -71,7 +71,19 @@ export function CharacterEditor({
         )}
       </fieldset>
       {form.error && <Notice tone="danger">{errorMessage(form.error)}</Notice>}
-      <EditConflict form={form} />
+      <EditConflict
+        form={form}
+        labels={{
+          name: m.name,
+          aliases: m.aliases,
+          species: m.species,
+          description: m.description,
+          visualFeatures: m.visualFeatures,
+          avatarStickerId: m.avatar,
+          referenceStickerIds: m.references,
+          collectionIds: m.collections,
+        }}
+      />
       {form.unlinked && (
         <UnlinkedNotice
           form={form}

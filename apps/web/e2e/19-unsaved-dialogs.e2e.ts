@@ -333,14 +333,16 @@ test('saving a note leaves nothing to ask about until the next edit', async ({ p
   const note = editor.getByRole('textbox')
   await note.fill('Mochi waves.')
   const answer = await hold(page, '/collections/context')
-  const answerRefresh = await hold(page, '/collections')
+  const answerRead = await hold(page, '/collections')
   await click('Save')(editor)
   await page.keyboard.press('Escape')
   await expect(question(page)).toBeVisible()
+  // The note is read once before the save and again after it.
+  await answerRead({ json: server['/collections'] })
   await answer({ json: {} })
   await expect(question(page)).toBeHidden()
   await expect(editor.getByRole('button', { name: 'Saving…' })).toBeVisible()
-  await answerRefresh({ json: [{ ...server['/collections'][0], context: 'Mochi waves.' }] })
+  await answerRead({ json: [{ ...server['/collections'][0], context: 'Mochi waves.' }] })
   await expect(editor.getByRole('status')).toBeVisible()
   // The question that went away by itself does not come back with the next letter.
   await note.fill('Mochi waves back.')

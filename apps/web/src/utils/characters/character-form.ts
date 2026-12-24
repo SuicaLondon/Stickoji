@@ -77,9 +77,10 @@ const trimmed = (values: CharacterValues): CharacterInput => ({
 
 export const createRequest = (values: CharacterValues) => trimmed(values)
 
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+export const same = (left: unknown, right: unknown) =>
+  JSON.stringify(left) === JSON.stringify(right)
 
-const fieldsOf = (values: CharacterInput) => Object.keys(values) as (keyof CharacterInput)[]
+export const fieldsOf = <T extends object>(values: T) => Object.keys(values) as (keyof T)[]
 
 export type CharacterField = keyof CharacterValues
 
@@ -117,11 +118,7 @@ export function conflicts(
 }
 
 // Copies the given fields from one set of values onto another.
-const withFields = (
-  values: CharacterValues,
-  source: CharacterValues,
-  fields: CharacterField[],
-): CharacterValues => ({
+export const withFields = <T extends object>(values: T, source: T, fields: (keyof T)[]): T => ({
   ...values,
   ...Object.fromEntries(fields.map((field) => [field, source[field]])),
 })
