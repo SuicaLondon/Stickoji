@@ -16,11 +16,11 @@ export function useMembership(options?: CatalogReadOptions) {
   const list = collections.data ?? noCollections
   const members = scopes.data ?? noScopes
   const complete = members.size === list.length && list.every(({ id }) => members.has(id))
-  const known =
-    collections.data !== undefined &&
-    sets.data !== undefined &&
-    scopes.data !== undefined &&
-    complete
+  // Every read has answered once. Unlike `known`, this holds through a refresh that finds a new
+  // collection but not its members.
+  const loaded =
+    collections.data !== undefined && sets.data !== undefined && scopes.data !== undefined
+  const known = loaded && complete
   let failed = combinedRetry([collections, sets, scopes])
   if (
     !failed &&
@@ -41,6 +41,7 @@ export function useMembership(options?: CatalogReadOptions) {
     listed: collections.isSuccess,
     sets: sets.data ?? noSets,
     scopes: members,
+    loaded,
     known,
     failed,
   }
