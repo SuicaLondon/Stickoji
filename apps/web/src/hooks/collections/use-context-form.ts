@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { post } from '../../api/client'
 import { keys } from '../../api/query-keys'
@@ -5,6 +6,7 @@ import { useAction } from '../app/use-action'
 import { useCollections, useSets } from './use-collections'
 
 export function useContextForm(collectionId?: string) {
+  const client = useQueryClient()
   const collections = useCollections()
   const sets = useSets()
   const [choice, setChoice] = useState(collectionId)
@@ -15,10 +17,18 @@ export function useContextForm(collectionId?: string) {
   const text = draft ?? current
   const dirty = text.trim() !== current
   const save = useAction(
-    (context: string) => {
+    async (context: string) => {
       const input = { id: target.id, context }
-      if ('stickers' in target) return post('/sets/context', input)
-      return post('/collections/context', input)
+      if ('stickers' in target) await post('/sets/context', input)
+      else await post('/collections/context', input)
+      // The refresh that follows can be slow or fail, so show what the API accepted right away.
+      for (const list of [keys.collections, keys.sets])
+        client.setQueryData<typeof targets>(list, (items) =>
+          items?.map((item) => {
+            if (item.id === input.id) return { ...item, context }
+            return item
+          }),
+        )
     },
     [keys.collections, keys.sets],
   )

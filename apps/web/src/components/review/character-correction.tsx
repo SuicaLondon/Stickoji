@@ -1,5 +1,4 @@
 import { Plus, X } from 'lucide-react'
-import { useState } from 'react'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { useCharacterCatalog } from '../../hooks/characters/use-character-catalog'
 import type { AnalysisCharacter } from '../../utils/review/review-fields'
@@ -17,18 +16,22 @@ const subjectNumber = (value: AnalysisCharacter[], index: number) =>
 export function CharacterCorrection({
   value,
   onChange,
+  subject,
+  onSubject,
   label,
   hintId,
 }: {
   value: AnalysisCharacter[]
   onChange: (value: AnalysisCharacter[]) => void
+  // The next subject as typed, which the review asks about before it closes.
+  subject: string
+  onSubject: (subject: string) => void
   label: string
   hintId: string
 }) {
   const { messages, t } = useI18n()
   const r = messages.review
   const catalog = useCharacterCatalog()
-  const [subject, setSubject] = useState('')
   return (
     <div role="group" aria-label={label} aria-describedby={hintId} className="flex flex-col gap-2">
       {value.length > 0 && (
@@ -73,13 +76,13 @@ export function CharacterCorrection({
           const name = subject.trim()
           if (name === '') return
           onChange([...value, { name, characterId: null, variantId: null }])
-          setSubject('')
+          onSubject('')
         }}
       >
         <Input
           size="sm"
           value={subject}
-          onChange={(event) => setSubject(event.target.value)}
+          onChange={(event) => onSubject(event.target.value)}
           aria-label={r.addSubject}
           placeholder={r.addSubject}
           className="h-8 flex-1 px-2"

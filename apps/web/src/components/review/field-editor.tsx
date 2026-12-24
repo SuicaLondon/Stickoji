@@ -26,8 +26,8 @@ export function FieldEditor({
   const { messages } = useI18n()
   const r = messages.review
   const hintId = useId()
-  const { corrections } = review.draft.draft
-  const { correct } = review.draft
+  const { corrections, subject } = review.draft.draft
+  const { correct, typeSubject } = review.draft
   const invalid = review.invalid.includes(field)
   const list = (name: ListField) => (
     <TextCorrection
@@ -64,6 +64,8 @@ export function FieldEditor({
       <CharacterCorrection
         value={corrections.characters ?? []}
         onChange={(value) => correct('characters', value)}
+        subject={subject}
+        onSubject={typeSubject}
         label={label}
         hintId={hintId}
       />

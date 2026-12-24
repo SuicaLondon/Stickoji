@@ -44,7 +44,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
 
   const { recommended, publish } = review.plan
   const deciding = review.decide.isPending
-  const keeping = deciding && review.decide.variables?.action === 'keep'
+  const keeping = deciding && review.decide.variables?.input.action === 'keep'
   // The cost of publishing, and whose search it changes once every collection's members are known.
   const notes = {
     paid: {

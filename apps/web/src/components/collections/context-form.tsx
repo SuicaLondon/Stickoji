@@ -1,18 +1,17 @@
 import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
-import { useContextForm } from '../../hooks/collections/use-context-form'
+import type { useContextForm } from '../../hooks/collections/use-context-form'
 import { Button } from '../ui/button'
 import { Field } from '../ui/field'
 import { Hint } from '../ui/hint'
 import { Notice } from '../ui/notice'
 import { RetryNotice } from '../ui/retry-notice'
 
-export function ContextForm({ collectionId }: { collectionId?: string }) {
+export function ContextForm({ form }: { form: ReturnType<typeof useContextForm> }) {
   const { messages } = useI18n()
   const errorMessage = useErrorMessage()
   const m = messages.context
-  const form = useContextForm(collectionId)
   const { target, save } = form
   if (form.failed) return <RetryNotice query={form.failed} />
   if (form.loading) return <Hint>{messages.common.loading}</Hint>
@@ -76,7 +75,7 @@ export function ContextForm({ collectionId }: { collectionId?: string }) {
         <Button
           type="submit"
           variant="primary"
-          disabled={!canEditCatalog || !form.dirty}
+          disabled={!canEditCatalog || (!form.dirty && !save.isPending)}
           busy={save.isPending}
           busyLabel={messages.common.saving}
         >

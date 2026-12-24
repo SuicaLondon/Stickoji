@@ -64,6 +64,11 @@ export const en = {
     created: 'Created',
     estimate: 'Estimate',
   },
+  unsaved: {
+    title: 'Discard your changes?',
+    body: 'They are not saved yet, and discarding them cannot be undone.',
+    stay: 'Keep editing',
+  },
   errors: {
     0: 'The local API is not reachable.',
     400: 'The request was rejected: {detail}',

@@ -63,6 +63,11 @@ export const zhTW: Messages = {
     created: '建立時間',
     estimate: '預估',
   },
+  unsaved: {
+    title: '要捨棄變更嗎？',
+    body: '這些變更尚未儲存，捨棄後無法復原。',
+    stay: '繼續編輯',
+  },
   errors: {
     0: '無法連線到本機 API。',
     400: '請求遭拒：{detail}',
