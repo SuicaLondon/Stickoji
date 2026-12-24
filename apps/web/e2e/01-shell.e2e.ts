@@ -8,7 +8,7 @@ import { expect, test } from './test'
 // Runs first, against the fresh database.
 test('starts with an empty library and explains the next step', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveTitle('Stickoji')
+  await expect(page).toHaveTitle('Library · Stickoji')
   await expect(page.getByRole('link', { name: 'Stickoji', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await expect(page.getByText('The library is empty')).toBeVisible()

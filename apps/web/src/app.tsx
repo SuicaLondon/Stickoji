@@ -11,6 +11,7 @@ import { SessionGate } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
 import { StickerPlayback } from './components/sticker/sticker-art'
 import { drawerQuery, useMediaQuery } from './hooks/app/use-media-query'
+import { usePageTitle } from './hooks/app/use-page-title'
 import { useRoute, type Page } from './hooks/app/use-route'
 import { useJobs, useQueueSync } from './hooks/queue/use-jobs'
 import { useStickerFact, useStickers } from './hooks/sticker/use-stickers'
@@ -51,6 +52,7 @@ function Dashboard() {
   const { page: requested, params } = useRoute()
   let page = requested
   if (!canOpen(page)) page = 'library'
+  const title = usePageTitle(page)
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [playbackOverride, setPlaybackOverride] = useState<boolean>()
   // The shell reads single facts, so a progress update renders the page only if it reads jobs.
@@ -84,6 +86,8 @@ function Dashboard() {
   const View = views[page]
   return (
     <StickerPlayback.Provider value={playback}>
+      {/* Removed together with the dashboard, so the sign-in screen has index.html's own title. */}
+      <title>{title}</title>
       <div className="flex h-screen flex-col lg:grid lg:grid-cols-shell">
         <div inert={drawerOpen} className="lg:min-h-0">
           <SideNav current={page} />

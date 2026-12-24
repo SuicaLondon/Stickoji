@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type {
@@ -9,9 +9,15 @@ import type {
   DraftRequest,
 } from '../../types/api'
 import { useAction } from '../app/use-action'
+import type { CatalogReadOptions } from '../collections/use-collections'
 
-export const useCharacters = () =>
-  useQuery({ queryKey: keys.characters, queryFn: () => get('/characters') })
+export const charactersQuery = queryOptions({
+  queryKey: keys.characters,
+  queryFn: () => get('/characters'),
+})
+
+export const useCharacters = (options?: CatalogReadOptions) =>
+  useQuery({ ...charactersQuery, ...options })
 
 export const useCharacterBindings = () =>
   useQuery({
