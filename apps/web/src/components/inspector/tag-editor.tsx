@@ -29,7 +29,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
     )
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1">
+      <fieldset disabled={save.isPending} className="flex min-w-0 flex-wrap gap-1">
         {draft.tags.map((tag) => (
           <TagChip
             key={tag}
@@ -39,7 +39,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
             onRemove={() => draft.remove(tag)}
           />
         ))}
-      </div>
+      </fieldset>
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -56,15 +56,20 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
           maxLength={80}
           className="h-8 flex-1 px-2"
         />
-        <Button size="icon" type="submit" aria-label={m.addTagAction} disabled={!draft.canAdd}>
+        <Button
+          size="icon"
+          type="submit"
+          aria-label={m.addTagAction}
+          disabled={!draft.canAdd || save.isPending}
+        >
           <Plus aria-hidden className="size-4" />
         </Button>
         <Button
           size="sm"
           variant="primary"
-          disabled={!draft.dirty}
+          disabled={!draft.dirty && !save.isPending}
           busy={save.isPending}
-          onClick={() => save.mutate(draft.tags)}
+          onClick={() => save.mutate(draft.edits)}
         >
           {m.saveTags}
         </Button>
