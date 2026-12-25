@@ -638,6 +638,15 @@ test('a browser without the Navigation API still asks and keeps the address righ
   await discard(page)
   await expect(sidebar.shows(page)).toBeVisible()
   await expect(page).toHaveURL('/' + sidebar.to)
+
+  // The Escape that closes the drawer does not also answer the question it raises.
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openForm(page, forms.tags)
+  await forms.tags.field(page).fill('Mine')
+  await page.keyboard.press('Escape')
+  await keepEditing(page)
+  await expect(page).toHaveURL('/' + forms.tags.hash)
+  await expect(forms.tags.field(page)).toHaveValue('Mine')
 })
 
 // Counts every question from here on, even one that goes away at once.

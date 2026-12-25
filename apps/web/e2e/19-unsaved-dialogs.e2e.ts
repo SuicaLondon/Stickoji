@@ -191,13 +191,30 @@ test('holding Escape asks once', async ({ page }) => {
   await page.keyboard.up('Escape')
 })
 
-test('cancelling an input method composition does not ask', async ({ page }) => {
+test('cancelling an input method composition neither asks nor closes the drawer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
   const { description } = await correctDescription(page, 'A cat bows.')
-  const composing = { key: 'Escape', isComposing: true, bubbles: true }
-  await description.dispatchEvent('keydown', composing)
-  await expect(question(page)).toBeHidden()
-  await description.dispatchEvent('keydown', { ...composing, isComposing: false })
-  await expect(question(page)).toBeVisible()
+  const escape = (field: Locator, composing = {}) =>
+    field.dispatchEvent('keydown', { key: 'Escape', bubbles: true, ...composing })
+  // Safari has already ended the composition by then and tells only with the key code.
+  const compositions = [{ isComposing: true }, { keyCode: 229 }]
+  for (const composing of compositions) {
+    await escape(description, composing)
+    await expect(question(page)).toBeHidden()
+  }
+  await escape(description)
+  await click('Discard changes')(question(page))
+  await expect(page.locator('dialog')).toHaveCount(0)
+
+  const drawer = page.getByRole('complementary')
+  for (const composing of compositions) {
+    await escape(drawer.getByLabel('Add a tag'), composing)
+    await expect(drawer).toBeVisible()
+  }
+  await escape(drawer.getByLabel('Add a tag'))
+  await expect(drawer).toBeHidden()
 })
 
 test('keeping the edits returns to them where typing left off', async ({ page }) => {
