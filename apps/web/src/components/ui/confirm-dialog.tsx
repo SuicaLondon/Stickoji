@@ -59,7 +59,8 @@ export function ConfirmDialog({
       }}
       aria-labelledby={titleId}
       className={cn(
-        'm-auto w-full max-w-md rounded-panel bg-paper p-0 text-ink shadow-float backdrop:bg-ink/30',
+        // Forced colors drop the shadow and draw the outline, so the dialog keeps an edge.
+        'm-auto w-full max-w-md rounded-panel bg-paper p-0 text-ink shadow-float outline outline-transparent backdrop:bg-ink/30',
         className,
       )}
     >
@@ -68,7 +69,7 @@ export function ConfirmDialog({
           {title}
         </h2>
         <div className="flex flex-col gap-2 text-small text-pretty text-muted">{children}</div>
-        <div className="mt-2 flex justify-end gap-2">
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
           <Button unavailable={holdOpen} onClick={() => dialog.current?.close()}>
             {dismissLabel ?? dismiss}
           </Button>
