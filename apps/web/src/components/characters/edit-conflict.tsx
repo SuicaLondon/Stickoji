@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { formatList } from '../../utils/i18n/format'
 import { cn } from '../../utils/shared/cn'
@@ -12,12 +13,28 @@ export function EditConflict<Field extends string>({
   labels,
   className,
 }: {
-  form: { clashes: Field[]; saving: boolean; keepMine: () => void; takeSaved: () => void }
+  form: {
+    clashes: Field[]
+    saving: boolean
+    // The last save stopped at a clash it found.
+    refused?: boolean
+    keepMine: () => void
+    takeSaved: () => void
+  }
   labels: Record<Field, string>
   className?: string
 }) {
   const { messages, locale, t } = useI18n()
   const m = messages.characters.conflict
+  const answers = useRef<HTMLSpanElement>(null)
+  // Enter in a field above can raise the question below the visible page. Focus stays in the field,
+  // so a second Enter gives no answer by accident. It comes into view only once, although the
+  // effect runs again after SessionGate has hidden the page.
+  const shown = useRef(false)
+  useEffect(() => {
+    if (form.refused && !shown.current) answers.current?.scrollIntoView({ block: 'nearest' })
+    shown.current = form.refused === true
+  }, [form.refused])
   if (form.clashes.length === 0) return null
   let saving: string | undefined
   if (form.saving) saving = messages.common.saving
@@ -30,7 +47,10 @@ export function EditConflict<Field extends string>({
       tone="warn"
       className={cn('flex-wrap', className)}
       action={
-        <span className="flex shrink-0 flex-wrap gap-1.5 max-sm:w-full max-sm:justify-end">
+        <span
+          ref={answers}
+          className="flex shrink-0 scroll-my-4 flex-wrap gap-1.5 max-sm:w-full max-sm:justify-end"
+        >
           <Button size="sm" busy={form.saving} onClick={form.keepMine}>
             {m.keepMine}
           </Button>

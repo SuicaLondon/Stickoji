@@ -92,6 +92,15 @@ for (const note of notes) {
   })
 }
 
+test('the question about a note comes into view in a low window', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 320 })
+  const { record, text, save, keepMine, takeSaved } = await openNote(page)
+  await text.fill('Mine')
+  record.context = 'Theirs'
+  await save.click()
+  for (const answer of [keepMine, takeSaved]) await expect(answer).toBeInViewport({ ratio: 1 })
+})
+
 test('keeping your note asks again when it changed once more', async ({ page }) => {
   const { record, text, save, saved, question, keepMine } = await openNote(page)
   await text.fill('Mine')
@@ -321,6 +330,9 @@ async function openVariant(page: Page, session?: unknown) {
   }
 }
 
+const scrolled = (page: Page) => page.getByRole('main').evaluate((main) => main.scrollTop)
+const scrollUp = (page: Page) => page.getByRole('main').evaluate((main) => main.scrollTo(0, 0))
+
 for (const when of ['before', 'after']) {
   test(`saving a variant ${when} a refresh keeps fields that changed elsewhere`, async ({
     page,
@@ -349,11 +361,15 @@ for (const when of ['before', 'after']) {
 test('a variant field changed on both sides is replaced only once you choose to', async ({
   page,
 }) => {
-  const { record, name, save, edit, question, keepMine } = await openVariant(page)
+  const { record, name, edit, question, keepMine, takeSaved } = await openVariant(page)
   await name.fill('Tiger suit')
   Object.assign(record, { name: 'Lion suit', aliases: ['Striped'] })
-  await save.click()
+  await name.press('Enter')
   await expect(question).toBeVisible()
+  // The answers start below the visible page. Focus stays, so another Enter gives none of them.
+  for (const answer of [keepMine, takeSaved]) await expect(answer).toBeInViewport({ ratio: 1 })
+  await expect(name).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(name).toHaveValue('Tiger suit')
   expect(record.name).toBe('Lion suit')
   await keepMine.click()
@@ -362,16 +378,27 @@ test('a variant field changed on both sides is replaced only once you choose to'
 })
 
 test('a variant asks as soon as a refresh brings the other change', async ({ page }) => {
-  const { record, name, features, save, edit, question, takeSaved } = await openVariant(page)
+  const { record, name, features, save, edit, question, keepMine, takeSaved, error } =
+    await openVariant(page)
   await name.fill('Tiger suit')
   await features.fill('Orange hood')
   record.name = 'Lion suit'
+  const before = await scrolled(page)
   await refocus(page, '/characters')
   await expect(question).toBeVisible()
-  await expect(save).toHaveAttribute('title', 'Choose which version to keep first.')
+  expect(await scrolled(page)).toBe(before)
+  // Enter presses Save, which waits below the visible page, right under the answers.
   await name.press('Enter')
+  for (const answer of [keepMine, takeSaved]) await expect(answer).toBeInViewport({ ratio: 1 })
+  await expect(save).toHaveAttribute('title', 'Choose which version to keep first.')
+  await expect(name).toBeFocused()
+  const outage = await fail(page, '/characters/variants')
+  await keepMine.click()
+  await expect(error).toBeVisible()
+  await outage.dispose()
   await takeSaved.click()
   await expect(question).toBeHidden()
+  await expect(error).toBeHidden()
   await expect(name).toHaveValue('Lion suit')
   await expect(features).toHaveValue('Orange hood')
   expect(record.visualFeatures).toBe('Striped hood')
@@ -387,11 +414,14 @@ test('keeping your variant asks again when it changed once more', async ({ page 
   await save.click()
   await expect(keepMine).toBeEnabled()
   record.name = 'Panther suit'
-  const read = page.waitForResponse(api + '/characters')
+  const read = await hold(page, '/characters')
   await keepMine.click()
-  await read
+  await scrollUp(page)
+  await expect(keepMine).not.toBeInViewport()
+  read()
   await expect(keepMine).toBeEnabled()
   await expect(question).toBeVisible()
+  await expect(keepMine).toBeInViewport({ ratio: 1 })
   expect(record.name).toBe('Panther suit')
   await keepMine.click()
   await expect(edit).toBeVisible()
@@ -496,6 +526,21 @@ test('a session check during the read before a save loses neither variant', asyn
   expect(record.name).toBe('Lion suit')
 })
 
+test('a session check does not bring the question into view again', async ({ page }) => {
+  const { record, name, keepMine } = await openVariant(page, signedIn)
+  await name.fill('Tiger suit')
+  record.name = 'Lion suit'
+  await name.press('Enter')
+  await expect(keepMine).toBeInViewport({ ratio: 1 })
+  await scrollUp(page)
+  const finish = await recheck(page)
+  finish()
+  await expect(name).toBeInViewport()
+  // Effects run a moment after the page is back.
+  await page.waitForTimeout(100)
+  expect(await scrolled(page)).toBe(0)
+})
+
 test('a variant accepted during a session check closes its form', async ({ page }) => {
   const { name, save, edit } = await openVariant(page, signedIn)
   await name.fill('Tiger suit')
@@ -510,6 +555,32 @@ test('a variant accepted during a session check closes its form', async ({ page 
   finish()
   await expect(edit).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tiger suit' })).toBeVisible()
+})
+
+test('a profile brings its question into view on Enter, and its saved version clears an old error', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/characters?character=mochi&edit=profile')
+  const main = page.getByRole('main')
+  const name = main.getByRole('textbox', { name: 'Name' })
+  const keepMine = main.getByRole('button', { name: 'Keep my version' })
+  const takeSaved = main.getByRole('button', { name: 'Use the saved version' })
+  await name.fill('Mine')
+  server['/characters'][0].name = 'Theirs'
+  await refocus(page, '/characters')
+  await expect(keepMine).toBeVisible()
+  await expect(keepMine).not.toBeInViewport()
+  await name.press('Enter')
+  for (const answer of [keepMine, takeSaved]) await expect(answer).toBeInViewport({ ratio: 1 })
+  await expect(name).toBeFocused()
+
+  await fail(page, '/characters/update')
+  await keepMine.click()
+  await expect(main.getByRole('alert')).toBeVisible()
+  await takeSaved.click()
+  await expect(name).toHaveValue('Theirs')
+  await expect(main.getByRole('alert')).toBeHidden()
 })
 
 test('the keyboard alone reaches the question and its answers', async ({ page }) => {

@@ -172,7 +172,10 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     // Saves this form's version of the fields that also changed elsewhere.
     keepMine: () => submit(true),
     // Drops this form's version of those fields, so they show the saved one.
-    takeSaved: () => setValues(reverted(values, base, clashes)),
+    takeSaved() {
+      update.reset()
+      setValues(reverted(values, base, clashes))
+    },
     unlinked,
     linkAgain() {
       if (unlinked === undefined || origin.stickerId === null) return

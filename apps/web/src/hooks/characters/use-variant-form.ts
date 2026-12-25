@@ -79,9 +79,11 @@ export function useVariantForm(
       if (!save.isPending) setValues((current) => ({ ...current, ...changes }))
     },
     clashes,
+    refused: save.data === false,
     keepMine,
     // Drops this form's version of those fields, so they show the saved one.
     takeSaved() {
+      save.reset()
       setValues(withFields(values, saved, clashes))
       setBase(withFields(base, saved, clashes))
     },

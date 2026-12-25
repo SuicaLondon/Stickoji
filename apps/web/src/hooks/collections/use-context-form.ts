@@ -102,6 +102,7 @@ export function useContextForm(collectionId?: string) {
       if (clashes.length === 0) keepMine()
     },
     clashes,
+    refused: save.data === false,
     saving: save.isPending,
     keepMine,
     // Drops this version, so the form shows the saved one.
