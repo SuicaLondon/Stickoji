@@ -71,7 +71,7 @@ export function ReferenceField({ form }: { form: CharacterForm }) {
           max={limits.references}
           initial={ids}
           confirmLabel={(count) => t(m.picker.useReferences, { count })}
-          onChoose={(chosen) => form.edit({ referenceStickerIds: chosen })}
+          onChoose={(chosen) => form.edit({ referenceStickerIds: chosen.toSorted() })}
           onClose={() => setOpen(false)}
         />
       )}

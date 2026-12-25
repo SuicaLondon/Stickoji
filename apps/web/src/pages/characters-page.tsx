@@ -7,25 +7,23 @@ import { ProfileSkeleton } from '../components/characters/profile-skeleton'
 import { routeHref, useRoute } from '../hooks/app/use-route'
 import { leaveFor } from '../hooks/app/use-unsaved'
 import { useCharacterCatalog } from '../hooks/characters/use-character-catalog'
-import { useCharacters } from '../hooks/characters/use-characters'
 
 // The directory of characters, a new character, or the one that the link names, to read or to
-// edit. A link to a character that no longer exists leads to the directory.
+// edit. A link to a character that does not exist shows the directory. One that is deleted while
+// it is open gives up its address too.
 export function CharactersPage() {
   const { params } = useRoute()
   const catalog = useCharacterCatalog()
-  const { data: characters, isSuccess, isFetching } = useCharacters()
   const id = params.get('character')
-  // App opens another page for another character, but this one can render first with that address.
-  // Its older list must not decide that the character does not exist.
-  const [opened] = useState(id)
+  const entry = catalog.entryOf(id)
+  // The list may not have a character made elsewhere yet, so only one that was here can be gone.
+  const [found, setFound] = useState<string>()
+  if (entry && entry.character.id !== found) setFound(entry.character.id)
+  const gone = id === found && catalog.entries !== undefined && !entry
 
-  // Replace the link only once the characters have loaded successfully.
   useEffect(() => {
-    if (opened === null || opened === 'new' || !isSuccess || isFetching) return
-    if (!characters.some((character) => character.id === opened))
-      leaveFor(routeHref('characters'), 'replace')
-  }, [opened, characters, isSuccess, isFetching])
+    if (gone) leaveFor(routeHref('characters'), 'replace')
+  }, [gone])
 
   if (canEditCatalog && id === 'new')
     return (
@@ -37,7 +35,6 @@ export function CharactersPage() {
       />
     )
   if (id === null) return <CharacterDirectory catalog={catalog} />
-  const entry = catalog.entryOf(id)
   if (canEditCatalog && entry && params.has('edit'))
     return (
       <CharacterEditor

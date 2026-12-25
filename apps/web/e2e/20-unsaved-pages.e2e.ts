@@ -500,6 +500,21 @@ test('a character deleted elsewhere gives up its address and its edits without a
   await expect(back.shows(page)).toBeVisible()
 })
 
+test('a character made elsewhere while the browser is offline keeps its address until it loads', async ({
+  page,
+}) => {
+  const server = await dashboard(page)
+  await page.goto('/#/characters')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Mochi' })).toBeVisible()
+  await page.context().setOffline(true)
+  server['/characters'].push(character('bao', { name: 'Bao' }))
+  await page.goto('/#/characters?character=bao')
+  await expect(heading('Characters')(page)).toBeVisible()
+  await page.context().setOffline(false)
+  await expect(heading('Bao')(page)).toBeVisible()
+  await expect(page).toHaveURL('/#/characters?character=bao')
+})
+
 for (const from of ['#/characters', '#/characters?character=new', forms.profile.hash])
   test(`a character made elsewhere opens from ${from}`, async ({ page }) => {
     const server = await dashboard(page)
@@ -892,15 +907,33 @@ test('an alias typed but not added is an edit, and leaving says that it is disca
   await expect(question(page)).toBeHidden()
 })
 
-test('a collection switched off and on again is not an edit', async ({ page }) => {
+test('a profile whose edits match what is saved has nothing to ask about', async ({ page }) => {
   const server = await dashboard(page)
   server['/collections'].push(collection('other', { name: 'Other' }))
-  server['/characters'][0].collectionIds = ['daily', 'other']
+  const [mochi] = server['/characters']
+  Object.assign(mochi, { collectionIds: ['daily', 'other'], referenceStickerIds: ['cat', 'dog'] })
   await openForm(page, forms.profile)
   const chip = button(page, 'Daily replies')
   await chip.click()
   await expect(button(page, 'Discard changes')).toBeVisible()
   await chip.click()
+  await expect(button(page, 'Cancel')).toBeVisible()
+
+  // The same reference stickers, chosen in another order.
+  await button(page, 'Choose stickers').click()
+  const references = page.getByRole('dialog', { name: 'Choose reference stickers' })
+  const cat = references.getByRole('checkbox', { name: catalogCode('catdigest') })
+  await cat.click()
+  await cat.click()
+  await references.getByRole('button', { name: 'Use 2 stickers' }).click()
+  await expect(references).toBeHidden()
+  await expect(button(page, 'Cancel')).toBeVisible()
+
+  // Another admin saves the same text.
+  await forms.profile.field(page).fill('Likes naps')
+  await expect(button(page, 'Discard changes')).toBeVisible()
+  mochi.description = 'Likes naps'
+  await refocus(page, '/characters')
   await expect(button(page, 'Cancel')).toBeVisible()
   await sidebar.go(page)
   await expect(sidebar.shows(page)).toBeVisible()

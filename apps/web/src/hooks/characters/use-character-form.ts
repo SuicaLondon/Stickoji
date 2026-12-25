@@ -9,6 +9,7 @@ import {
   isUnchanged,
   rebased,
   reverted,
+  same,
   shownValues,
   updateRequest,
   valuesOf,
@@ -95,8 +96,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const shown = shownValues(base, values, saved)
   const clashes = clashesWith(saved, base, values)
   const saving = create.isPending || update.isPending || bind.isPending
-  const dirty = JSON.stringify(values) !== JSON.stringify(base)
-  const unsaved = dirty || alias.trim() !== ''
+  const dirty = !same(values, base)
+  const unsaved = !same(shown, saved ?? base) || alias.trim() !== ''
   useUnsaved(unsaved && created === undefined && settled !== held)
 
   function edit(changes: Partial<CharacterValues>) {
@@ -181,7 +182,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     linking: bind.isPending,
     linkError: bind.error,
     dirty,
-    // Also an alias typed but not added yet, which Save leaves out.
+    // What leaving would lose: edits the saved profile does not have yet, and an alias typed but
+    // not added, which Save leaves out.
     unsaved,
     // Nothing is left to ask about once the API has accepted the form or deleted the character.
     settle,

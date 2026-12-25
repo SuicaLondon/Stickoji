@@ -11,7 +11,7 @@ export type VariantValues = {
   avatarStickerId: string | null
 }
 
-export type VariantField = keyof VariantValues
+type VariantField = keyof VariantValues
 
 export const variantValues = (variant: Variant | undefined): VariantValues => ({
   name: variant?.name ?? '',

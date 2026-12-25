@@ -45,7 +45,8 @@ export const blankValues = (fields: Partial<CharacterValues> = {}): CharacterVal
   ...fields,
 })
 
-// Collections have no order of their own, so they are sorted to compare as the same.
+// Reference stickers and collections have no order of their own, so they are sorted to compare as
+// the same.
 export const valuesOf = (character: Character): CharacterValues => ({
   name: character.name,
   aliases: character.aliases,
@@ -53,7 +54,7 @@ export const valuesOf = (character: Character): CharacterValues => ({
   description: character.description,
   visualFeatures: character.visualFeatures,
   avatarStickerId: character.avatarStickerId,
-  referenceStickerIds: character.referenceStickerIds,
+  referenceStickerIds: character.referenceStickerIds.toSorted(),
   collectionIds: character.collectionIds.toSorted(),
 })
 

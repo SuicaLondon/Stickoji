@@ -70,9 +70,12 @@ it('finds fields changed both here and elsewhere, unless both chose the same val
   expect(reverted(values, base, ['species'])).toEqual({ ...values, species: 'Mouse' })
 })
 
-it('sees no change in the same collections in another order', () => {
-  const base = valuesOf(character('pip', { collectionIds: ['work', 'daily'] }))
-  const saved = valuesOf(character('pip', { collectionIds: ['daily', 'work'] }))
+it('sees no change in the same collections or reference stickers in another order', () => {
+  const pip = { collectionIds: ['work', 'daily'], referenceStickerIds: ['s2', 's1'] }
+  const base = valuesOf(character('pip', pip))
+  const saved = valuesOf(
+    character('pip', { collectionIds: ['daily', 'work'], referenceStickerIds: ['s1', 's2'] }),
+  )
   expect(isUnchanged(updateRequest('pip', base, saved))).toBe(true)
 })
 
