@@ -37,17 +37,19 @@ export function ReferenceField({ form }: { form: CharacterForm }) {
         <ul className="flex flex-wrap gap-2">
           {references.map((sticker) => {
             const label = t(m.picker.remove, { code: catalogCode(sticker.digest) })
+            let title = label
+            if (form.saving) title = messages.common.saving
             return (
               <li key={sticker.id} className="relative flex">
                 <StickerThumb art={sticker} size="lg" label={catalogCode(sticker.digest)} />
                 <button
                   type="button"
                   aria-label={label}
-                  title={label}
+                  title={title}
                   onClick={() =>
                     form.edit({ referenceStickerIds: ids.filter((id) => id !== sticker.id) })
                   }
-                  className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-line-strong bg-paper text-muted shadow-page hover:text-ink"
+                  className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-line-strong bg-paper text-muted shadow-page hover:text-ink in-aria-disabled:cursor-not-allowed in-aria-disabled:opacity-60"
                 >
                   <X aria-hidden className="size-3.5" />
                 </button>

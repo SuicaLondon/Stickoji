@@ -30,19 +30,22 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
         ))}
       </div>
     )
+  let saving: string | undefined
+  if (save.isPending) saving = messages.common.saving
   return (
     <div className="flex flex-col gap-2">
-      <fieldset disabled={save.isPending} className="flex min-w-0 flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1">
         {draft.tags.map((tag) => (
           <TagChip
             key={tag}
             tag={tag}
             kind="manual"
             removeLabel={t(m.removeTag, { tag })}
+            waiting={saving}
             onRemove={() => draft.remove(tag)}
           />
         ))}
-      </fieldset>
+      </div>
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -63,7 +66,9 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
           size="icon"
           type="submit"
           aria-label={m.addTagAction}
-          disabled={!draft.canAdd || save.isPending}
+          disabled={!draft.canAdd}
+          unavailable={save.isPending}
+          title={saving}
         >
           <Plus aria-hidden className="size-4" />
         </Button>

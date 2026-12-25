@@ -211,7 +211,11 @@ test('during a save, tags wait, focus stays on its button and typed text is kept
   const posted = page.waitForRequest(api + '/stickers/tags')
   await save.press('Enter')
   await posted
-  await expect(tag('ours')).toBeDisabled()
+  await expect(save).toBeFocused()
+  await expect(tag('ours')).toHaveAttribute('title', 'Saving…')
+  await tag('ours').press('Enter')
+  await expect(tag('ours')).toBeFocused()
+  await save.focus()
 
   const refresh = await hold(page, '/stickers/sync')
   const refreshing = page.waitForRequest(api + '/stickers/sync')
@@ -220,7 +224,8 @@ test('during a save, tags wait, focus stays on its button and typed text is kept
   await expect(save).toHaveAttribute('aria-busy', 'true')
   await expect(save).toBeFocused()
   await add('next')
-  await expect(plus).toBeDisabled()
+  await expect(plus).toHaveAttribute('title', 'Saving…')
+  await plus.press('Enter')
   await expect(input).toHaveValue('next')
   refresh()
   await expect(saved).toBeVisible()

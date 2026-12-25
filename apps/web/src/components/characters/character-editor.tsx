@@ -33,6 +33,8 @@ export function CharacterEditor({
   const originSticker = stickers.get(origin.stickerId ?? '')
   let title = m.createTitle
   if (character) title = t(m.editTitle, { name: character.name })
+  let waiting: string | undefined
+  if (form.saving) waiting = messages.common.saving
   const back = backLabel(character, origin, collections, {
     directory: m.back,
     library: messages.nav.library,
@@ -53,8 +55,16 @@ export function CharacterEditor({
         </ButtonLink>
         <h1 className="font-display text-display text-balance break-words">{title}</h1>
       </header>
+      {/* During a save every control in here waits. `disabled` would drop focus to the page. */}
       <fieldset
-        disabled={form.saving || form.unlinked !== undefined}
+        disabled={form.unlinked !== undefined}
+        aria-disabled={form.saving || undefined}
+        title={waiting}
+        onClickCapture={(event) => {
+          if (!form.saving) return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
         className="flex min-w-0 flex-col gap-4"
       >
         <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -67,7 +77,7 @@ export function CharacterEditor({
               type="checkbox"
               checked={form.linkOrigin}
               onChange={(event) => form.setLinkOrigin(event.target.checked)}
-              className="size-4"
+              className="size-4 in-aria-disabled:cursor-not-allowed in-aria-disabled:opacity-60"
             />
             {t(m.linkOrigin, { code: catalogCode(originSticker.digest) })}
           </label>

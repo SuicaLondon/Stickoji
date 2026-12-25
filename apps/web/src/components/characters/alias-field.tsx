@@ -14,6 +14,8 @@ export function AliasField({ form }: { form: CharacterForm }) {
   const labelId = useId()
   const hintId = useId()
   const full = form.values.aliases.length >= limits.aliases
+  let addTitle = m.addAliasAction
+  if (form.saving) addTitle = messages.common.saving
   return (
     <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1.5">
       <span id={labelId} className="text-label text-muted">
@@ -31,7 +33,7 @@ export function AliasField({ form }: { form: CharacterForm }) {
                 type="button"
                 aria-label={t(m.removeAlias, { alias })}
                 onClick={() => form.removeAlias(alias)}
-                className="rounded-full p-0.5 text-muted hover:bg-sunken hover:text-ink"
+                className="rounded-full p-0.5 text-muted hover:bg-sunken hover:text-ink in-aria-disabled:cursor-not-allowed in-aria-disabled:opacity-60"
               >
                 <X aria-hidden className="size-3" />
               </button>
@@ -47,6 +49,7 @@ export function AliasField({ form }: { form: CharacterForm }) {
           placeholder={m.addAlias}
           maxLength={limits.alias}
           disabled={full}
+          readOnly={form.saving}
           onChange={(event) => form.setAlias(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -59,7 +62,7 @@ export function AliasField({ form }: { form: CharacterForm }) {
           unavailable={form.alias.trim() === '' || full}
           onClick={form.addAlias}
           aria-label={m.addAliasAction}
-          title={m.addAliasAction}
+          title={addTitle}
           size="icon"
           className="size-10"
         >

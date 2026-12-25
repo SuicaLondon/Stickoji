@@ -32,6 +32,8 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
   const [choosing, setChoosing] = useState(false)
   let waiting: string | undefined
   if (form.clashes.length > 0) waiting = c.conflict.waiting
+  let saving: string | undefined
+  if (form.saving) saving = common.saving
   return (
     <>
       <form
@@ -48,6 +50,7 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
               required
               maxLength={limits.name}
               value={form.values.name}
+              readOnly={form.saving}
               onChange={(event) => form.edit({ name: event.target.value })}
             />
           )}
@@ -58,6 +61,7 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
               name="aliases"
               aria-describedby={hint}
               value={form.values.aliases}
+              readOnly={form.saving}
               onChange={(event) => form.edit({ aliases: event.target.value })}
             />
           )}
@@ -72,6 +76,7 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
                 rows={3}
                 maxLength={limits.visualFeatures}
                 value={form.values.visualFeatures}
+                readOnly={form.saving}
                 onChange={(event) => form.edit({ visualFeatures: event.target.value })}
               />
             )}
@@ -82,17 +87,31 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
             type="checkbox"
             name="costume"
             checked={form.values.costume}
+            aria-disabled={form.saving || undefined}
+            title={saving}
             onChange={(event) => form.edit({ costume: event.target.checked })}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           />
           {m.costume}
         </label>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <CharacterPhoto size="row" sticker={stickers.get(avatar)} />
-          <Button size="sm" onClick={() => setChoosing(true)}>
+          <Button
+            size="sm"
+            unavailable={form.saving}
+            title={saving}
+            onClick={() => setChoosing(true)}
+          >
             {c.chooseAvatar}
           </Button>
           {avatar && (
-            <Button size="sm" variant="ghost" onClick={() => form.edit({ avatarStickerId: null })}>
+            <Button
+              size="sm"
+              variant="ghost"
+              unavailable={form.saving}
+              title={saving}
+              onClick={() => form.edit({ avatarStickerId: null })}
+            >
               {c.clearAvatar}
             </Button>
           )}
@@ -116,13 +135,14 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
               size="sm"
               className="mr-auto"
               variant="danger"
-              disabled={form.saving}
+              unavailable={form.saving}
+              title={saving}
               onClick={() => onDelete(initial)}
             >
               {m.remove}
             </Button>
           )}
-          <Button variant="ghost" disabled={form.saving} onClick={onClose}>
+          <Button variant="ghost" unavailable={form.saving} title={saving} onClick={onClose}>
             {common.cancel}
           </Button>
           <Button

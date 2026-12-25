@@ -19,6 +19,8 @@ export function EditConflict<Field extends string>({
   const { messages, locale, t } = useI18n()
   const m = messages.characters.conflict
   if (form.clashes.length === 0) return null
+  let saving: string | undefined
+  if (form.saving) saving = messages.common.saving
   const fields = formatList(
     form.clashes.map((field) => labels[field]),
     locale,
@@ -32,7 +34,7 @@ export function EditConflict<Field extends string>({
           <Button size="sm" busy={form.saving} onClick={form.keepMine}>
             {m.keepMine}
           </Button>
-          <Button size="sm" unavailable={form.saving} onClick={form.takeSaved}>
+          <Button size="sm" unavailable={form.saving} title={saving} onClick={form.takeSaved}>
             {m.takeSaved}
           </Button>
         </span>

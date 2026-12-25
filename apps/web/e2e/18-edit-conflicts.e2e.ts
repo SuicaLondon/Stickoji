@@ -270,6 +270,7 @@ test('a choice being saved can no longer be changed', async ({ page }) => {
   await expect(keepMine).toHaveAttribute('aria-busy', 'true')
   await expect(keepMine).toBeFocused()
   await expect(takeSaved).toBeDisabled()
+  await expect(takeSaved).toHaveAttribute('title', 'Saving…')
   accept()
   await expect(saved).toBeVisible()
   await expect(text).toHaveValue('Mine')
@@ -287,7 +288,7 @@ async function openVariant(page: Page, session?: unknown) {
     aliases: ['Ginger'],
     visualFeatures: 'Striped hood',
     costume: false,
-    avatarStickerId: null as string | null,
+    avatarStickerId: 'dog',
   }
   server['/characters'][0].variants = [record]
   await page.route(api + '/characters/variants', (route) =>
@@ -307,6 +308,10 @@ async function openVariant(page: Page, session?: unknown) {
     aliases: section.getByLabel('Aliases'),
     features: section.getByLabel('Visual features'),
     costume: section.getByLabel('Costume'),
+    waiting: [
+      section.getByLabel('Costume'),
+      ...['Choose sticker', 'Remove avatar', 'Delete variant', 'Cancel'].map(button),
+    ],
     save: button('Save'),
     edit: button('Edit'),
     question: section.getByText('Name also changed somewhere else'),
@@ -426,16 +431,30 @@ test('keeping your variant saves it when the other change was taken back', async
 })
 
 test('a variant takes no edits while it saves', async ({ page }) => {
-  const { record, name, features, save, edit } = await openVariant(page)
+  const { record, name, aliases, features, waiting, save, edit } = await openVariant(page)
   await name.fill('Tiger suit')
   const read = await hold(page, '/characters')
-  await save.click()
+  await name.press('Enter')
   await expect(save).toHaveCount(0)
+  await expect(name).toBeFocused()
+  for (const field of [name, aliases, features]) await expect(field).not.toBeEditable()
   await features.pressSequentially('Late')
   await expect(features).toHaveValue('Striped hood')
+  for (const control of waiting) {
+    await expect(control).toHaveAttribute('title', 'Saving…')
+    await expect(control).toHaveCSS('opacity', '0.6')
+    await control.press('Space')
+    await expect(control).toBeFocused()
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   read()
   await expect(edit).toBeVisible()
-  expect(record).toMatchObject({ name: 'Tiger suit', visualFeatures: 'Striped hood' })
+  expect(record).toMatchObject({
+    name: 'Tiger suit',
+    visualFeatures: 'Striped hood',
+    costume: false,
+    avatarStickerId: 'dog',
+  })
 })
 
 test('a failed read or save leaves a variant as it is and keeps your edits', async ({ page }) => {

@@ -145,7 +145,9 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     edit,
     alias,
     setAlias,
+    // Every field waits during a save, but Enter would still add an alias.
     addAlias() {
+      if (saving) return
       edit({ aliases: withAlias(shown, alias) })
       setAlias('')
     },
