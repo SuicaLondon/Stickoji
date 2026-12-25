@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react'
 import { useId } from 'react'
+import { isComposing } from '../../hooks/app/use-escape'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { CharacterForm } from '../../hooks/characters/use-character-form'
 import { limits } from '../../utils/characters/character-form'
@@ -52,7 +53,7 @@ export function AliasField({ form }: { form: CharacterForm }) {
           readOnly={form.saving}
           onChange={(event) => form.setAlias(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+            if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
             event.preventDefault()
             form.addAlias()
           }}

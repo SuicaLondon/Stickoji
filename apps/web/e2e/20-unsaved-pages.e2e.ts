@@ -946,6 +946,22 @@ test('an alias typed but not added is an edit, and leaving says that it is disca
   await expect(question(page)).toBeHidden()
 })
 
+test('Enter that confirms an input method composition does not add the alias yet', async ({
+  page,
+}) => {
+  await dashboard(page)
+  await openForm(page, forms.profile)
+  const alias = page.getByRole('textbox', { name: 'Add an alias' })
+  await alias.fill('麻糬')
+  // Safari has already ended the composition by then and tells only with the key code.
+  for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+    await alias.dispatchEvent('keydown', { key: 'Enter', bubbles: true, ...composing })
+    await expect(alias).toHaveValue('麻糬')
+  }
+  await alias.press('Enter')
+  await expect(button(page, 'Remove alias 麻糬')).toBeVisible()
+})
+
 test('a profile whose edits match what is saved has nothing to ask about', async ({ page }) => {
   const server = await dashboard(page)
   server['/collections'].push(collection('other', { name: 'Other' }))
