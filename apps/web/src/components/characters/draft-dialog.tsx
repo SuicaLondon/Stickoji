@@ -45,15 +45,20 @@ export function DraftDialog({
         // The busy state renders a moment after the click, so a quick second click waits here.
         if (sending.current) return
         sending.current = true
-        generate.mutate(request, {
-          onSuccess: (result) => {
-            form.applyDraft(result.draft, result.costMicros)
-            onClose()
-          },
-          onSettled: () => {
+        // Callbacks given to `mutate` are skipped while SessionGate hides the page, and the draft
+        // is paid for by then.
+        generate
+          .mutateAsync(request)
+          .then(
+            (result) => {
+              form.applyDraft(result.draft, result.costMicros)
+              onClose()
+            },
+            () => {}, // Shown as `generate.error`.
+          )
+          .finally(() => {
             sending.current = false
-          },
-        })
+          })
       }}
       onClose={() => {
         // A draft still in flight keeps its answer, which fills the form when it arrives.

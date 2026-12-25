@@ -1042,7 +1042,20 @@ test('a check of the account keeps the edits, the question and the warning', asy
   }
 })
 
-// Saves an edited profile and has the API accept it while the page is hidden to check the account.
+// Lets a held request answer while the page is hidden to check the account.
+async function answerDuringCheck(page: Page, path: string, answer: () => void) {
+  const checked = await hold(page, '/auth/session')
+  await tell(page, 'check')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+  const answered = page.waitForResponse(api + path)
+  answer()
+  await (await answered).finished()
+  // The hidden page takes a moment to notice.
+  await page.waitForTimeout(300)
+  checked()
+}
+
+// Saves an edited profile and has the API accept it during a check of the account.
 async function saveDuringCheck(page: Page, meanwhile = async () => {}) {
   const server = await dashboard(page)
   server['/auth/session'] = owner
@@ -1051,15 +1064,7 @@ async function saveDuringCheck(page: Page, meanwhile = async () => {}) {
   const accept = await hold(page, forms.profile.path)
   await forms.profile.save(page)
   await meanwhile()
-  const checked = await hold(page, '/auth/session')
-  await tell(page, 'check')
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
-  const accepted = page.waitForResponse(api + forms.profile.path)
-  accept()
-  await (await accepted).finished()
-  // The hidden page takes a moment to notice.
-  await page.waitForTimeout(300)
-  checked()
+  await answerDuringCheck(page, forms.profile.path, accept)
 }
 
 test('a save that lands during a check of the account lets the admin go on', async ({ page }) => {
@@ -1085,7 +1090,8 @@ test('an alias typed after a save that landed during a check asks', async ({ pag
 
 // Opens the question about a paid AI draft for a new character.
 async function askForDraft(page: Page) {
-  await dashboard(page)
+  const server = await dashboard(page)
+  server['/auth/session'] = owner
   const draft = { aliases: [], species: 'Cat', description: 'Naps', visualFeatures: 'Round ears' }
   const answers = {
     '/characters/draft/preview': { estimatedMicros: 100 },
@@ -1100,6 +1106,17 @@ async function askForDraft(page: Page) {
   await expect(dialog).toContainText('Estimated cost')
   return { dialog, generate: dialog.getByRole('button', { name: 'Generate draft' }) }
 }
+
+test('a draft that arrives during a check of the account still fills the form', async ({
+  page,
+}) => {
+  const { dialog, generate } = await askForDraft(page)
+  const answer = await hold(page, '/characters/draft')
+  await generate.click()
+  await answerDuringCheck(page, '/characters/draft', answer)
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue('Naps')
+  await expect(dialog).toBeHidden()
+})
 
 test('a draft confirmed offline fails at once, and is paid for only when asked for again', async ({
   page,
