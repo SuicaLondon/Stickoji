@@ -45,6 +45,7 @@ export const blankValues = (fields: Partial<CharacterValues> = {}): CharacterVal
   ...fields,
 })
 
+// Collections have no order of their own, so they are sorted to compare as the same.
 export const valuesOf = (character: Character): CharacterValues => ({
   name: character.name,
   aliases: character.aliases,
@@ -53,7 +54,7 @@ export const valuesOf = (character: Character): CharacterValues => ({
   visualFeatures: character.visualFeatures,
   avatarStickerId: character.avatarStickerId,
   referenceStickerIds: character.referenceStickerIds,
-  collectionIds: character.collectionIds,
+  collectionIds: character.collectionIds.toSorted(),
 })
 
 // Adds a typed alias unless it is blank, the name itself or already listed in another case.

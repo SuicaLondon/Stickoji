@@ -2,7 +2,8 @@ import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
-import { useRoute } from '../../hooks/app/use-route'
+import { routeHref } from '../../hooks/app/use-route'
+import { leaveFor } from '../../hooks/app/use-unsaved'
 import { useDeleteCharacter } from '../../hooks/characters/use-characters'
 import type { Character } from '../../types/api'
 import { Button } from '../ui/button'
@@ -11,13 +12,18 @@ import { Notice } from '../ui/notice'
 
 // Deleting a profile cannot be undone, so it asks first and says what stays: the stickers, their
 // analysis history and their collections.
-export function DeleteCharacter({ character }: { character: Character }) {
+export function DeleteCharacter({
+  character,
+  onAccepted,
+}: {
+  character: Character
+  onAccepted: () => void
+}) {
   const { messages, t } = useI18n()
   const errorMessage = useErrorMessage()
   const m = messages.characters.delete
-  const { navigate } = useRoute()
   const [open, setOpen] = useState(false)
-  const remove = useDeleteCharacter()
+  const remove = useDeleteCharacter(onAccepted)
   return (
     <>
       <Button variant="danger" aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -30,7 +36,9 @@ export function DeleteCharacter({ character }: { character: Character }) {
         title={t(m.title, { name: character.name })}
         confirmLabel={m.confirm}
         busy={remove.isPending}
-        onConfirm={() => remove.mutate(character.id, { onSuccess: () => navigate('characters') })}
+        onConfirm={() =>
+          remove.mutate(character.id, { onSuccess: () => leaveFor(routeHref('characters')) })
+        }
         onClose={() => {
           remove.reset()
           setOpen(false)

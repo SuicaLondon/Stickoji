@@ -28,17 +28,28 @@ export const useUnidentified = () =>
 // Deleting a profile also drops its bindings, so both lists refresh after any profile change.
 export const profileKeys = [keys.characters, keys.characterBindings]
 
-export const useCreateCharacter = () =>
-  useAction((input: CharacterInput) => post('/characters', input), profileKeys)
+// The refresh after a change can be slow or fail, so onAccepted runs as soon as the API has it.
+const useProfileAction = <Input, Output>(
+  run: (input: Input) => Promise<Output>,
+  onAccepted?: () => void,
+) =>
+  useAction(async (input: Input) => {
+    const output = await run(input)
+    onAccepted?.()
+    return output
+  }, profileKeys)
 
-export const useUpdateCharacter = () =>
-  useAction((input: CharacterUpdate) => post('/characters/update', input), profileKeys)
+export const useCreateCharacter = (onAccepted: () => void) =>
+  useProfileAction((input: CharacterInput) => post('/characters', input), onAccepted)
 
-export const useDeleteCharacter = () =>
-  useAction((id: string) => post('/characters/delete', { id }), profileKeys)
+export const useUpdateCharacter = (onAccepted?: () => void) =>
+  useProfileAction((input: CharacterUpdate) => post('/characters/update', input), onAccepted)
 
-export const useDeleteVariant = () =>
-  useAction((id: string) => post('/characters/variants/delete', { id }), profileKeys)
+export const useDeleteCharacter = (onAccepted: () => void) =>
+  useProfileAction((id: string) => post('/characters/delete', { id }), onAccepted)
+
+export const useDeleteVariant = (onAccepted: () => void) =>
+  useProfileAction((id: string) => post('/characters/variants/delete', { id }), onAccepted)
 
 // A collection link only makes the character a candidate for future analysis. It never changes
 // a sticker's binding and never queues work.

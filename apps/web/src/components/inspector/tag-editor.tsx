@@ -2,6 +2,8 @@ import { Plus } from 'lucide-react'
 import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
+import { routeHref } from '../../hooks/app/use-route'
+import { useUnsaved } from '../../hooks/app/use-unsaved'
 import { useSaveTags } from '../../hooks/sticker/use-stickers'
 import { useTagDraft } from '../../hooks/sticker/use-tag-draft'
 import { TagChip } from '../sticker/tag-chip'
@@ -18,6 +20,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
   const m = messages.inspector
   const draft = useTagDraft(tags)
   const save = useSaveTags(stickerId)
+  useUnsaved(draft.dirty || draft.canAdd, routeHref('library', { sticker: stickerId }))
   if (!canEditCatalog)
     return (
       <div className="flex flex-wrap gap-1">

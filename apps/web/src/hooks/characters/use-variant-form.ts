@@ -11,6 +11,7 @@ import {
   type VariantValues,
 } from '../../utils/characters/variant-form'
 import { useAction } from '../app/use-action'
+import { useUnsaved } from '../app/use-unsaved'
 import { charactersQuery, profileKeys, useCharacters } from './use-characters'
 
 // The form for a new variant or a saved one. Like the profile form, it shows and keeps what was
@@ -41,6 +42,9 @@ export function useVariantForm(
     setBase(withFields(latest, base, differing(latest, next)))
   }
   const clashes = differing(saved, base, values)
+  // Set once the API has the variant, before the refresh that ends the save and closes the form.
+  const [accepted, setAccepted] = useState(false)
+  useUnsaved(!accepted && !same(values, saved))
   const save = useAction(async (form: Record<'base' | 'saved' | 'values', VariantValues>) => {
     let { values } = form
     if (variant) {
@@ -53,6 +57,7 @@ export function useVariantForm(
       if (differing(now, form.base, form.saved, values).length > 0) return false
     }
     await post('/characters/variants', { characterId, id: variant?.id, ...variantRequest(values) })
+    setAccepted(true)
     return true
   }, profileKeys)
 
@@ -80,7 +85,6 @@ export function useVariantForm(
       setValues(withFields(values, saved, clashes))
       setBase(withFields(base, saved, clashes))
     },
-    dirty: !same(values, saved),
     saving: save.isPending,
     error: save.error,
     submit() {

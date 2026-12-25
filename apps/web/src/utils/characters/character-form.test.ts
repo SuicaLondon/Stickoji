@@ -70,6 +70,12 @@ it('finds fields changed both here and elsewhere, unless both chose the same val
   expect(reverted(values, base, ['species'])).toEqual({ ...values, species: 'Mouse' })
 })
 
+it('sees no change in the same collections in another order', () => {
+  const base = valuesOf(character('pip', { collectionIds: ['work', 'daily'] }))
+  const saved = valuesOf(character('pip', { collectionIds: ['daily', 'work'] }))
+  expect(isUnchanged(updateRequest('pip', base, saved))).toBe(true)
+})
+
 it('shows what was saved elsewhere in the fields the form left alone', () => {
   const base = valuesOf(character('pip', { name: 'Pip', species: 'Mouse' }))
   const values = { ...base, species: 'Hamster' }

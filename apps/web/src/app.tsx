@@ -10,6 +10,7 @@ import { useI18n } from './hooks/app/use-i18n'
 import { CrashScreen } from './components/shell/crash-screen'
 import { CrashedPage } from './components/shell/crashed-page'
 import { ErrorBoundary } from './components/shell/error-boundary'
+import { LeaveGuard } from './components/shell/leave-guard'
 import { SessionGate } from './components/shell/session-gate'
 import { SideNav } from './components/shell/side-nav'
 import { StickerPlayback } from './components/sticker/sticker-art'
@@ -46,7 +47,9 @@ export function App() {
   return (
     <ErrorBoundary fallback={<CrashScreen />}>
       <SessionGate>
-        <Dashboard />
+        <LeaveGuard>
+          <Dashboard />
+        </LeaveGuard>
       </SessionGate>
     </ErrorBoundary>
   )

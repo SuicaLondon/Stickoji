@@ -1,6 +1,6 @@
 import { useI18n } from '../../hooks/app/use-i18n'
+import { leaveFor } from '../../hooks/app/use-unsaved'
 import type { CharacterForm } from '../../hooks/characters/use-character-form'
-import { ButtonLink } from '../ui/button-link'
 import { Button } from '../ui/button'
 import { DeleteCharacter } from './delete-character'
 
@@ -11,7 +11,7 @@ export function EditorFooter({ form }: { form: CharacterForm }) {
   const { messages } = useI18n()
   const m = messages.characters
   let leaveLabel = messages.common.cancel
-  if (form.dirty) leaveLabel = m.discard
+  if (form.unsaved) leaveLabel = m.discard
   let saveLabel = m.saveNew
   if (form.character) saveLabel = m.saveEdit
   let waiting: string | undefined
@@ -20,11 +20,11 @@ export function EditorFooter({ form }: { form: CharacterForm }) {
     <div className="flex flex-wrap items-center gap-2 max-sm:*:grow">
       {form.character && (
         <span className="flex max-sm:order-last max-sm:mt-4 max-sm:w-full max-sm:*:grow">
-          <DeleteCharacter character={form.character} />
+          <DeleteCharacter character={form.character} onAccepted={form.settle} />
         </span>
       )}
       <span className="flex-1 max-sm:hidden" />
-      <ButtonLink href={form.back}>{leaveLabel}</ButtonLink>
+      <Button onClick={() => leaveFor(form.back)}>{leaveLabel}</Button>
       <Button
         type="submit"
         variant="primary"

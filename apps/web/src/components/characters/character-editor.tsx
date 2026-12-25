@@ -53,7 +53,10 @@ export function CharacterEditor({
         </ButtonLink>
         <h1 className="font-display text-display text-balance break-words">{title}</h1>
       </header>
-      <fieldset disabled={form.unlinked !== undefined} className="flex min-w-0 flex-col gap-4">
+      <fieldset
+        disabled={form.saving || form.unlinked !== undefined}
+        className="flex min-w-0 flex-col gap-4"
+      >
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <EditorProfile form={form} collections={collections} />
           <EditorIdentification form={form} />
