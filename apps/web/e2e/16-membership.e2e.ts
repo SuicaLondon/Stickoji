@@ -1,10 +1,9 @@
-import type { Page, Route } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { collection, sticker, stickerSet } from '../src/testing/fixtures'
-import { mockDashboard, refocus } from './mock-api'
+import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
 const lookups = ['/sets', '/collections', '/scope']
-const down = (route: Route) => route.fulfill({ status: 503, json: { error: 'Down.' } })
 
 // The page behind the inspector and its other sections report failures of their own.
 const memberships = (page: Page, title = 'Collections') =>
@@ -12,19 +11,6 @@ const memberships = (page: Page, title = 'Collections') =>
     .getByRole('complementary')
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
-
-// Keeps a lookup waiting until the returned function is called.
-async function hold(page: Page, lookup: string) {
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(api + lookup, async (route) => {
-    await held
-    await route.fallback()
-  })
-  return release
-}
 
 for (const lookup of lookups)
   test(`a slow ${lookup} shows as loading before any membership`, async ({ page }) => {
@@ -56,7 +42,7 @@ for (const lookup of lookups)
       }),
     )
     server['/scope'].push({ collectionId: 'archive', stickerIds: [] })
-    await page.route(api + lookup, down)
+    const outage = await fail(page, lookup)
     await page.goto('/#/library?sticker=cat')
     const section = memberships(page)
     await expect(section.getByRole('alert')).toContainText(
@@ -66,7 +52,7 @@ for (const lookup of lookups)
     await expect(section).not.toContainText('Not in')
     await expect(section.getByRole('listitem')).toHaveCount(0)
 
-    await page.unroute(api + lookup, down)
+    await outage.dispose()
     await section.getByRole('button', { name: 'Retry' }).click()
     await expect(section.getByRole('listitem')).toHaveText([
       /^Daily replies\s*via followed set\s*searchable$/,
@@ -95,7 +81,7 @@ for (const lookup of lookups)
       }),
     )
     server['/scope'].push({ collectionId: 'evenings', stickerIds: ['cat'] })
-    await page.route(api + lookup, down)
+    const outage = await fail(page, lookup)
     await refocus(page, lookup)
     await expect(section.getByRole('alert')).toContainText(
       'The collections that list this sticker could not be loaded.',
@@ -105,7 +91,7 @@ for (const lookup of lookups)
     ).toBeVisible()
     await expect(section.getByText(/^Cats( · Cats two)?$/)).toBeVisible()
 
-    await page.unroute(api + lookup, down)
+    await outage.dispose()
     await section.getByRole('button', { name: 'Retry' }).click()
     await expect(section.getByRole('listitem')).toHaveText([
       daily,
@@ -124,7 +110,7 @@ test('a failed refresh keeps the search warning of a sticker in no collection', 
   const warning = memberships(page).getByText('Not in any collection. It cannot appear in search.')
   await expect(warning).toBeVisible()
 
-  for (const lookup of lookups) await page.route(api + lookup, down)
+  for (const lookup of lookups) await fail(page, lookup)
   await refocus(page, '/scope')
   await expect(memberships(page).getByRole('alert')).toBeVisible()
   await expect(warning).toBeVisible()
@@ -157,7 +143,7 @@ test.describe('a sticker another admin just imported', () => {
   })
 
   test('is not called unassigned when its set cannot be loaded', async ({ page }) => {
-    await page.route(api + '/sets', down)
+    const outage = await fail(page, '/sets')
     await refocus(page, '/stickers/sync')
     await page.goto('/#/library?sticker=owl')
     const section = memberships(page)
@@ -165,7 +151,7 @@ test.describe('a sticker another admin just imported', () => {
     await expect(section.getByRole('listitem')).toHaveText([/^Daily replies\s*searchable$/])
     await expect(section).not.toContainText('Not in')
 
-    await page.unroute(api + '/sets', down)
+    await outage.dispose()
     await section.getByRole('button', { name: 'Retry' }).click()
     await expect(section).toContainText('Owls')
     await expect(section.getByRole('alert')).toHaveCount(0)
@@ -201,7 +187,7 @@ for (const { layout, viewport } of [
   test(`the keyboard reaches Retry in the ${layout} inspector`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await mockDashboard(page)
-    await page.route(api + '/scope', down)
+    const outage = await fail(page, '/scope')
     await page.goto('/#/library?sticker=cat')
     const section = memberships(page)
     const retry = section.getByRole('button', { name: 'Retry' })
@@ -212,7 +198,7 @@ for (const { layout, viewport } of [
     }).toPass({ intervals: [0] })
     await expect(retry).toBeInViewport({ ratio: 1 })
 
-    await page.unroute(api + '/scope', down)
+    await outage.dispose()
     await page.keyboard.press('Enter')
     await expect(section.getByText('searchable', { exact: true })).toBeVisible()
   })
@@ -222,7 +208,7 @@ test.describe('in Traditional Chinese', () => {
 
   test('a slow lookup that fails explains itself', async ({ page }) => {
     await mockDashboard(page)
-    await page.route(api + '/scope', down)
+    await fail(page, '/scope')
     const release = await hold(page, '/scope')
     await page.goto('/#/library?sticker=cat')
     const section = memberships(page, '收藏集')

@@ -1,24 +1,8 @@
 import type { Page } from '@playwright/test'
-import { mockDashboard, refocus } from './mock-api'
+import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
-const fail = (page: Page, path: string, status = 503) =>
-  page.route(api + path, (route) => route.fulfill({ status, json: { error: 'Down.' } }))
-
 const signedIn = { mode: 'telegram', account: { userId: '456', role: 'admin' } }
-
-// Answers to this path wait until the returned function runs.
-async function hold(page: Page, path: string) {
-  let release = () => {}
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(api + path, async (route) => {
-    await waiting
-    return route.fallback()
-  })
-  return release
-}
 
 // Another tab makes this one check its session, which hides the dashboard until the returned
 // function runs.

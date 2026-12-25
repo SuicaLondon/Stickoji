@@ -59,3 +59,20 @@ export async function refocus(page: Page, path: string) {
     await (await (await started).response())!.finished()
   }).toPass()
 }
+
+// Answers to this path wait until the returned function runs.
+export async function hold(page: Page, path: string) {
+  let release = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(api + path, async (route) => {
+    await waiting
+    return route.fallback()
+  })
+  return release
+}
+
+// Requests to this path fail until the returned route is disposed of.
+export const fail = (page: Page, path: string, status = 503) =>
+  page.route(api + path, (route) => route.fulfill({ status, json: { error: 'Down.' } }))

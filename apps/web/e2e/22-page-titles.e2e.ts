@@ -1,4 +1,4 @@
-import { mockDashboard, refocus } from './mock-api'
+import { hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
 const signedIn = (role: 'owner' | 'admin') => ({
@@ -78,14 +78,7 @@ test('the title follows a collection that loads, then is renamed and deleted els
   page,
 }) => {
   const server = await mockDashboard(page)
-  let answer = () => {}
-  const answered = new Promise<void>((resolve) => {
-    answer = resolve
-  })
-  await page.route(api + '/collections', async (route) => {
-    await answered
-    return route.fallback()
-  })
+  const answer = await hold(page, '/collections')
   await page.goto('/#/collections?collection=daily')
   await expect(page).toHaveTitle('Collections · Stickoji')
   answer()

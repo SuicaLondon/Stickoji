@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { character, collection, job } from '../src/testing/fixtures'
 import { catalogCode } from '../src/utils/sticker/catalog-code'
-import { mockDashboard, refocus } from './mock-api'
+import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
 const question = (page: Page) => page.getByRole('dialog', { name: 'Discard your changes?' })
@@ -439,9 +439,7 @@ test('a character saved without the link to its sticker has nothing left to ask 
   page,
 }) => {
   await dashboard(page)
-  await page.route(api + '/characters/stickers', (route) =>
-    route.fulfill({ status: 503, json: { error: 'Down.' } }),
-  )
+  await fail(page, '/characters/stickers')
   await page.goto('/#/characters?character=new&sticker=dog')
   await page.getByRole('textbox', { name: 'Name' }).fill('Bao')
   await button(page, 'Save character').click()
@@ -478,10 +476,7 @@ for (const refresh of ['works', 'fails'])
     await dashboard(page)
     await openForm(page, forms.profile)
     await forms.profile.field(page).fill('Mine')
-    if (refresh === 'fails')
-      await page.route(api + '/characters', (route) =>
-        route.fulfill({ status: 503, json: { error: 'Down.' } }),
-      )
+    if (refresh === 'fails') await fail(page, '/characters')
     await button(page, 'Delete character…').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Delete character' }).click()
     await expect(page).toHaveURL('/#/characters')
@@ -630,19 +625,6 @@ test('a browser without the Navigation API still asks and keeps the address righ
   await expect(page).toHaveURL('/' + sidebar.to)
 })
 
-// Answers to this path wait until the returned function runs.
-async function hold(page: Page, path: string) {
-  let release = () => {}
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(api + path, async (route) => {
-    await waiting
-    return route.fallback()
-  })
-  return release
-}
-
 // Counts every question from here on, even one that goes away at once.
 async function countQuestions(page: Page) {
   let count = 0
@@ -770,9 +752,7 @@ for (const [way, { go, to, shows }] of Object.entries({ 'a link': sidebar, Back:
     const { profile } = forms
     await openForm(page, profile)
     await profile.field(page).fill('Mine')
-    await page.route(api + profile.path, (route) =>
-      route.fulfill({ status: 503, json: { error: 'Down.' } }),
-    )
+    await fail(page, profile.path)
     const answer = await hold(page, profile.path)
     await profile.save(page)
     await go(page)
@@ -881,9 +861,7 @@ test('a profile takes no edits while it is being saved, and loses none if that f
   const alias = page.getByRole('textbox', { name: 'Add an alias' })
   await profile.field(page).fill('Mine')
   await alias.fill('Mo')
-  await page.route(api + profile.path, (route) =>
-    route.fulfill({ status: 503, json: { error: 'Down.' } }),
-  )
+  await fail(page, profile.path)
   const answer = await hold(page, profile.path)
   await profile.save(page)
   await expect(button(page, 'Saving…')).toBeVisible()
@@ -970,9 +948,7 @@ const tell = (page: Page, message: 'check' | 'logout') =>
 const endings: Record<string, (page: Page) => Promise<unknown>> = {
   'signing out': (page) => button(page, 'Sign out').click(),
   'an expired session': async (page) => {
-    await page.route(api + forms.profile.path, (route) =>
-      route.fulfill({ status: 401, json: { error: 'Sign in.' } }),
-    )
+    await fail(page, forms.profile.path, 401)
     await forms.profile.save(page)
   },
   'signing out elsewhere while Back asks': async (page) => {

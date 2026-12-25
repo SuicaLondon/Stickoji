@@ -1,7 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import { analysis, job } from '../src/testing/fixtures'
 import type { PostResponse } from '../src/types/api'
-import { mockDashboard } from './mock-api'
+import { fail, mockDashboard } from './mock-api'
 import { api, expect, test } from './test'
 
 const reviewLink = '/#/library?sticker=cat&analysis=review'
@@ -129,7 +129,7 @@ test('a subject typed but not added is an edit until its correction is discarded
 })
 
 // Holds each request until the test answers it.
-async function hold(page: Page, path: string) {
+async function answerByHand(page: Page, path: string) {
   const held: Route[] = []
   await page.route(api + path, (route) => {
     held.push(route)
@@ -213,8 +213,8 @@ test('keeping the edits returns to them where typing left off', async ({ page })
 
 test('a correction being saved asks until the server has it', async ({ page }) => {
   const { sheet, description } = await correctDescription(page, 'A cat bows.')
-  const answer = await hold(page, '/stickers/reviews/edit')
-  const answerRefresh = await hold(page, '/stickers/reviews')
+  const answer = await answerByHand(page, '/stickers/reviews/edit')
+  const answerRefresh = await answerByHand(page, '/stickers/reviews')
   await click('Save as proposal')(sheet)
   await page.keyboard.press('Escape')
   await expect(question(page)).toBeVisible()
@@ -248,10 +248,8 @@ test('a correction being saved asks until the server has it', async ({ page }) =
 
 test('a saved correction stays on screen if its proposal fails to load', async ({ page }) => {
   const { sheet, description } = await correctDescription(page, 'A cat bows.')
-  await page.route(api + '/stickers/reviews', (route) =>
-    route.fulfill({ status: 503, json: { error: 'Down.' } }),
-  )
-  const answer = await hold(page, '/stickers/reviews/edit')
+  await fail(page, '/stickers/reviews')
+  const answer = await answerByHand(page, '/stickers/reviews/edit')
   const saving = sheet.getByRole('button', { name: 'Saving…' })
   const accept = async () => {
     await expect(saving).toBeVisible()
@@ -278,7 +276,7 @@ test('choices made while a save finishes are kept', async ({ page }) => {
   await page.route(api + '/stickers/reviews/edit', (route) =>
     route.fulfill({ json: job('j1', { sticker_id: 'cat', state: 'review' }) }),
   )
-  const answerJobs = await hold(page, '/jobs/sync')
+  const answerJobs = await answerByHand(page, '/jobs/sync')
   await click('Save as proposal')(sheet)
   // The proposal is here to review before the rest of the refresh ends the save.
   const review = page.getByRole('dialog', { name: 'Review analysis' })
@@ -292,12 +290,12 @@ test('choices made while a save finishes are kept', async ({ page }) => {
 test('a decision being sent asks until the server has it', async ({ page }) => {
   await mockDashboard(page)
   await page.route(api + '/stickers/reviews', (route) => route.fulfill({ json: [proposal] }))
-  const answer = await hold(page, '/stickers/reviews/decide')
+  const answer = await answerByHand(page, '/stickers/reviews/decide')
   await page.goto(reviewLink)
   const sheet = page.getByRole('dialog', { name: 'Review analysis' })
   const field = sheet.getByRole('group', { name: 'Description', exact: true })
   await field.getByText('Current version', { exact: true }).click()
-  const answerRefresh = await hold(page, '/stickers/reviews')
+  const answerRefresh = await answerByHand(page, '/stickers/reviews')
   await click('Keep current version')(sheet)
   await page.keyboard.press('Escape')
   await expect(question(page)).toBeVisible()
@@ -332,8 +330,8 @@ test('saving a note leaves nothing to ask about until the next edit', async ({ p
   const editor = page.getByRole('dialog', { name: 'Analysis context' })
   const note = editor.getByRole('textbox')
   await note.fill('Mochi waves.')
-  const answer = await hold(page, '/collections/context')
-  const answerRead = await hold(page, '/collections')
+  const answer = await answerByHand(page, '/collections/context')
+  const answerRead = await answerByHand(page, '/collections')
   await click('Save')(editor)
   await page.keyboard.press('Escape')
   await expect(question(page)).toBeVisible()

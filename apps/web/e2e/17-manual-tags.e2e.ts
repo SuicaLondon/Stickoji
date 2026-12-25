@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { mockDashboard, refocus } from './mock-api'
+import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
 // Opens a sticker tagged "ours". Changing `cat` acts as another admin, and a save replaces its
@@ -38,22 +38,6 @@ async function openTags(page: Page, session?: unknown) {
 }
 
 const signedIn = { mode: 'telegram', account: { userId: '456', role: 'admin' } }
-
-const fail = (page: Page, path: string) =>
-  page.route(api + path, (route) => route.fulfill({ status: 503, json: { error: 'Down.' } }))
-
-// Answers to this path wait until the returned function runs.
-async function hold(page: Page, path: string) {
-  let release = () => {}
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(api + path, async (route) => {
-    await waiting
-    return route.fallback()
-  })
-  return release
-}
 
 test('tags changed elsewhere appear after a refresh and leave nothing to save', async ({
   page,
