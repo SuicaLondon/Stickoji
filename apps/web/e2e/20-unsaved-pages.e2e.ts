@@ -1083,6 +1083,49 @@ test('an alias typed after a save that landed during a check asks', async ({ pag
   await expect(sidebar.shows(page)).toBeVisible()
 })
 
+// Opens the question about a paid AI draft for a new character.
+async function askForDraft(page: Page) {
+  await dashboard(page)
+  const draft = { aliases: [], species: 'Cat', description: 'Naps', visualFeatures: 'Round ears' }
+  const answers = {
+    '/characters/draft/preview': { estimatedMicros: 100 },
+    '/characters/draft': { draft, costMicros: 100 },
+  }
+  for (const [path, json] of Object.entries(answers))
+    await page.route(api + path, (route) => route.fulfill({ json }))
+  await page.goto('/#/characters?character=new')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Bao')
+  await button(page, 'Draft with AI…').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Estimated cost')
+  return { dialog, generate: dialog.getByRole('button', { name: 'Generate draft' }) }
+}
+
+test('a draft confirmed offline fails at once, and is paid for only when asked for again', async ({
+  page,
+}) => {
+  const { dialog, generate } = await askForDraft(page)
+  // Mocks answer offline too, unlike the network.
+  const outage = await page.route(api + '/characters/draft', (route) => route.abort())
+  await page.context().setOffline(true)
+  await generate.click()
+  await expect(dialog.getByRole('alert')).toHaveText('The local API is not reachable.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  await outage.dispose()
+  const later: string[] = []
+  page.on('request', (request) => later.push(request.url()))
+  const refreshed = page.waitForResponse(api + '/characters')
+  await page.context().setOffline(false)
+  await refreshed
+  expect(later).not.toContain(api + '/characters/draft')
+
+  await button(page, 'Draft with AI…').click()
+  await generate.click()
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue('Naps')
+})
+
 test('leaving for another site shows only the warning of the browser', async ({ page }) => {
   await dashboard(page)
   await openForm(page, forms.profile)

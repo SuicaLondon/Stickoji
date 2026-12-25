@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { useEscape } from '../../hooks/app/use-escape'
 import { useI18n } from '../../hooks/app/use-i18n'
 import type { CharacterForm } from '../../hooks/characters/use-character-form'
 import { useDraftCharacter, useDraftPreview } from '../../hooks/characters/use-characters'
@@ -29,6 +30,9 @@ export function DraftDialog({
   const generate = useDraftCharacter()
   const sending = useRef(false)
   const filled = filledDraftFields(form.values)
+  // Chromium closes a dialog that keeps refusing Escape. The draft would then arrive in a form that
+  // is being edited or saved.
+  useEscape(open && generate.isPending, () => {})
   return (
     <ConfirmDialog
       open={open}

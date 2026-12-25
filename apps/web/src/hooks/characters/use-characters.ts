@@ -92,10 +92,12 @@ export function useDraftPreview(input: DraftRequest, enabled: boolean) {
 }
 
 // A paid request. It returns a draft for the form and saves nothing, and it is never retried.
+// Offline it fails at once. Waiting would keep its dialog open and send it later, unasked.
 export const useDraftCharacter = () =>
   useMutation({
     mutationFn: (input: DraftRequest) => post('/characters/draft', { ...input, confirmed: true }),
     retry: 0,
+    networkMode: 'always',
   })
 
 export type BindStickers = ReturnType<typeof useBindStickers>
