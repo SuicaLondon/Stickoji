@@ -166,6 +166,8 @@ test('a correction is saved as a proposal and published only once approved', asy
   expect(await historyOf(page, cat.id)).toEqual(before)
   await review.getByRole('button', { name: 'Decide later' }).click()
   await expect(review).toBeHidden()
+  // The address follows a frame later and would replace the queue's.
+  await expect(page).not.toHaveURL(/analysis=/)
   await expect(inspector.getByText(/^A new analysis is waiting for review/)).toBeVisible()
 
   // The queue opens the same review.

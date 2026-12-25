@@ -1004,6 +1004,7 @@ test('a linked character in the inspector previews how it looks', async ({ page 
 
   // In the drawer, keyboard focus on the name opens it, and Escape closes the preview first.
   await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(inspector).toBeFocused()
   await inspector.getByRole('button', { name: 'Remove Nori from this sticker' }).focus()
   await page.keyboard.press('Shift+Tab')
   await expect(name).toBeFocused()
