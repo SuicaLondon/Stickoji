@@ -3,12 +3,12 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
   editsSettled,
+  followAddress,
   isShown,
   leaveFor,
   losesEdits,
   maySaveEdits,
   navigation,
-  shownPage,
 } from './use-unsaved'
 
 type NavigateEvent = Event & {
@@ -46,7 +46,8 @@ export function useLeaving() {
     if (losesEdits(hash)) want()
     // Back on the page after staying, when a link may be waiting for its answer already.
     else if (wish && (wish.hash === undefined || !isShown(hash))) setWish(null)
-    shownPage()
+    // Another entry can have the same address, and then no `hashchange` reports the move.
+    followAddress()
   })
   const goOn = useEffectEvent(() => {
     if (wish && !losesEdits(wish.hash ?? window.location.hash)) leave()
@@ -94,7 +95,7 @@ export function useLeaving() {
         // The dialog also reports, a frame late, that it closed after an answer.
         if (!asking) return
         setWish(null)
-        const { hash, entry } = shownPage()
+        const { hash, entry } = followAddress()
         if (window.location.hash === hash) return
         // By its key and not by a number of steps, because another Back may be on its way. The
         // entry is unknown without the API, and gone once another address has replaced it.

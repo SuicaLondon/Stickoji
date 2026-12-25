@@ -35,7 +35,7 @@ export const maySaveEdits = (began: number) => [...edits].some(({ since }) => si
 
 // The page follows the address, except to where it would lose edits. Back and Forward have already
 // moved the browser by then, so the page stays until the admin decides.
-export function shownPage() {
+export function followAddress() {
   const { hash } = window.location
   if (!shown || !losesEdits(hash)) shown = { hash, entry: navigation?.currentEntry }
   return shown

@@ -857,12 +857,19 @@ test('another entry with the same address keeps the edits, so Back to it does no
   const { profile } = forms
   await page.goto('/#/queue')
   await openForm(page, profile)
-  await page.evaluate(() => window.history.pushState(null, ''))
+  await page.evaluate(() => window.history.pushState('second', ''))
   await profile.field(page).fill('Mine')
   await page.goBack()
   await expect(profile.field(page)).toHaveValue('Mine')
   await expect(question(page)).toBeHidden()
-  await page.goBack()
+
+  // Staying returns to the entry the page was on, not to the other one.
+  await page.goForward()
+  const backToQueue = () => page.evaluate(() => window.history.go(-2))
+  await backToQueue()
+  await keepEditing(page)
+  await expect.poll(() => page.evaluate(() => window.history.state)).toBe('second')
+  await backToQueue()
   await discard(page)
   await expect(back.shows(page)).toBeVisible()
 })

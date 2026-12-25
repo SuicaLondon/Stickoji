@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { canImportTelegram } from '../../dashboard'
-import { editsSettled, shownPage } from './use-unsaved'
+import { editsSettled, followAddress } from './use-unsaved'
 
 const allPages = [
   'library',
@@ -46,7 +46,7 @@ export function routeHref(page: Page, values: Values = {}) {
 }
 
 export function useRoute() {
-  const hash = useSyncExternalStore(subscribe, () => shownPage().hash)
+  const hash = useSyncExternalStore(subscribe, () => followAddress().hash)
   const navigate = useCallback((next: Page, values: Values = {}) => {
     window.location.hash = routeHref(next, values)
   }, [])
