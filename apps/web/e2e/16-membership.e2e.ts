@@ -101,19 +101,45 @@ for (const lookup of lookups)
     await expect(section.getByRole('alert')).toHaveCount(0)
   })
 
-test('a failed refresh keeps the search warning of a sticker in no collection', async ({
+test('a sticker in no collection opens with its search warning, and a failed refresh keeps it', async ({
   page,
 }) => {
   const server = await mockDashboard(page)
   server['/sets'].push({ ...stickerSet('dogs', ['dog'], 'Dogs'), context: '' })
-  await page.goto('/#/library?sticker=dog')
+  await page.goto('/#/library')
+  await expect(page.locator('[data-sticker="dog"]')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  // Opening it asks for every lookup again, and the last answers are enough meanwhile.
+  const releases = await Promise.all(lookups.map((lookup) => hold(page, lookup)))
+  await page.locator('[data-sticker="dog"]').click()
   const warning = memberships(page).getByText('Not in any collection. It cannot appear in search.')
   await expect(warning).toBeVisible()
 
+  for (const release of releases) release()
   for (const lookup of lookups) await fail(page, lookup)
   await refocus(page, '/scope')
   await expect(memberships(page).getByRole('alert')).toBeVisible()
   await expect(warning).toBeVisible()
+})
+
+test('a sticker in no set keeps its answer through a refresh, also when that fails', async ({
+  page,
+}) => {
+  await mockDashboard(page)
+  await page.goto('/#/library?sticker=dog')
+  const section = memberships(page)
+  const answer = ['Not in a sticker set', 'Not in any collection. It cannot appear in search.']
+  for (const text of answer) await expect(section.getByText(text)).toBeVisible()
+
+  await fail(page, '/sets')
+  const release = await hold(page, '/sets')
+  const refreshing = page.waitForRequest(api + '/sets')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refreshing
+  for (const text of answer) await expect(section.getByText(text)).toBeVisible()
+  release()
+  await expect(section.getByRole('alert')).toBeVisible()
+  for (const text of answer) await expect(section.getByText(text)).toBeVisible()
 })
 
 test.describe('a sticker another admin just imported', () => {
@@ -129,15 +155,19 @@ test.describe('a sticker another admin just imported', () => {
   })
 
   test('shows as loading until the lookups name it', async ({ page }) => {
-    const releases = await Promise.all(lookups.map((lookup) => hold(page, lookup)))
+    const [answerSets, ...releases] = await Promise.all(lookups.map((lookup) => hold(page, lookup)))
     await refocus(page, '/stickers/sync')
     await page.goto('/#/library?sticker=owl')
     const section = memberships(page)
     await expect(section.getByRole('status')).toHaveText('Loading…')
     await expect(section).not.toContainText('Not in')
 
-    for (const release of releases) release()
+    answerSets()
     await expect(section).toContainText('Owls')
+    await expect(section.getByRole('status')).toHaveText('Loading…')
+    await expect(section).not.toContainText('Not in')
+
+    for (const release of releases) release()
     await expect(section.getByRole('listitem')).toHaveText([/^Daily replies.*searchable$/])
     await expect(section.getByRole('status')).toHaveCount(0)
   })
@@ -154,6 +184,21 @@ test.describe('a sticker another admin just imported', () => {
     await outage.dispose()
     await section.getByRole('button', { name: 'Retry' }).click()
     await expect(section).toContainText('Owls')
+    await expect(section.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('is not called unassigned when only its set can be loaded', async ({ page }) => {
+    const outages = await Promise.all(['/collections', '/scope'].map((path) => fail(page, path)))
+    await refocus(page, '/stickers/sync')
+    await page.goto('/#/library?sticker=owl')
+    const section = memberships(page)
+    await expect(section.getByRole('alert')).toBeVisible()
+    await expect(section).toContainText('Owls')
+    await expect(section).not.toContainText('Not in')
+
+    for (const outage of outages) await outage.dispose()
+    await section.getByRole('button', { name: 'Retry' }).click()
+    await expect(section.getByRole('listitem')).toHaveText([/^Daily replies.*searchable$/])
     await expect(section.getByRole('alert')).toHaveCount(0)
   })
 })
