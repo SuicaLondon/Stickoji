@@ -19,7 +19,13 @@ export function ProfileVariants({ entry }: { entry: CharacterEntry }) {
   const m = messages.variants
   const [editing, setEditing] = useState<Variant | 'new'>()
   const [deleting, setDeleting] = useState<Variant>()
-  const remove = useDeleteVariant(() => setEditing(undefined))
+  // The confirmation can be closed before the API answers. By then another form may be open here.
+  const remove = useDeleteVariant((id) =>
+    setEditing((open) => {
+      if (open !== 'new' && open?.id === id) return undefined
+      return open
+    }),
+  )
   const errorMessage = useErrorMessage()
   const stickers = useStickerMap()
   const { character, linked } = entry

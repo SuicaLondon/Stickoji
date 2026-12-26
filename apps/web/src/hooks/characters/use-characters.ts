@@ -50,11 +50,11 @@ export const profileKeys = [keys.characters, keys.characterBindings]
 // The refresh after a change can be slow or fail, so onAccepted runs as soon as the API has it.
 const useProfileAction = <Input, Output>(
   run: (input: Input) => Promise<Output>,
-  onAccepted?: () => void,
+  onAccepted?: (input: Input) => void,
 ) =>
   useAction(async (input: Input) => {
     const output = await run(input)
-    onAccepted?.()
+    onAccepted?.(input)
     return output
   }, profileKeys)
 
@@ -83,7 +83,7 @@ export function useUpdateCharacter() {
 export const useDeleteCharacter = (onAccepted: () => void) =>
   useProfileAction((id: string) => post('/characters/delete', { id }), onAccepted)
 
-export const useDeleteVariant = (onAccepted: () => void) =>
+export const useDeleteVariant = (onAccepted: (id: string) => void) =>
   useProfileAction((id: string) => post('/characters/variants/delete', { id }), onAccepted)
 
 // A collection link only makes the character a candidate for future analysis. It never changes

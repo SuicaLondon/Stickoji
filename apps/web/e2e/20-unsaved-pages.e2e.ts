@@ -817,6 +817,24 @@ for (const [form, action] of [
     expect(asked()).toBe(0)
   })
 
+test('a variant deleted late closes only its own form', async ({ page }) => {
+  await dashboard(page)
+  await openForm(page, forms.variant)
+  await button(page, 'Delete variant').click()
+  const accept = await hold(page, '/characters/variants/delete')
+  const confirm = page.getByRole('dialog')
+  await confirm.getByRole('button', { name: 'Delete variant' }).click()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await button(page, 'Cancel').click()
+  await button(page, 'New variant').click()
+  const features = forms.variant.field(page)
+  await features.fill('A blue hat')
+
+  accept()
+  await expect(page.getByRole('heading', { name: 'Raincoat' })).toBeHidden()
+  await expect(features).toHaveValue('A blue hat')
+})
+
 test('leaving while a character from a sticker is saved still links them', async ({ page }) => {
   await dashboard(page)
   await page.goto('/#/characters?character=new&sticker=dog')
