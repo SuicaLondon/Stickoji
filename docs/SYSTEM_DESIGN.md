@@ -97,7 +97,8 @@ checks without sharing account details. Each tab hides the dashboard and open
 dialogs during a cross-tab check. The same account can resume its work. An
 account or role change clears the previous session's private data.
 Only owners can manage invitations and grants, inspect keys, read audit history
-and see usage or budget settings. Admins see estimates before confirming analysis.
+and see usage or budget settings. The dashboard still shows admins an estimate before
+they confirm analysis. Telegram shows only the eligible count.
 
 The [audit actor](../apps/api/src/platform/audit-actor.ts) identifies the signed-in account,
 Telegram sender or anonymous local source. The [audit repository](../apps/api/src/repositories/audit-store.ts)

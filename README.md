@@ -202,7 +202,8 @@ and confirm paid analysis. Revoke any access you don't want to carry forward.
    signs in with the same Telegram account.
 3. Admins can manage the whole catalog, including collections, sticker sets,
    characters and tags. They can confirm paid analysis against the shared budget
-   and review replacement results. They see the estimate before confirming.
+   and review replacement results. The dashboard shows them the estimated cost
+   before they confirm. Telegram shows only how many stickers are eligible.
 
 Cancel an unused invitation or remove an admin from the same page. Removal blocks
 further dashboard requests and bot management actions. It preserves collection subscriptions.
@@ -221,8 +222,8 @@ switch, or **Done** to finish. Sending `/cancel` or leaving the import idle for
   confirmations and removes subscriptions and membership links. It keeps the
   underlying stickers, sets, characters and analysis history.
 - Choose **Analyze set** after import or select a sticker or set in the menu.
-  Check the eligible count before confirming paid work. To analyze a whole
-  collection, use the dashboard.
+  Check the eligible count before confirming paid work. To see the estimated
+  cost or analyze a whole collection, use the dashboard.
 - Open **Pending reviews** to compare the current version with a proposal.
   Accept or keep one version at a time, or apply a decision to the remaining
   proposals in that selection. A newer proposal needs a fresh review.
