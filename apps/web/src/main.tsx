@@ -6,7 +6,12 @@ import { I18nProvider } from './components/shell/i18n-provider'
 import './styles.css'
 
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true }, mutations: { retry: 0 } },
+  defaultOptions: {
+    queries: { retry: 1, refetchOnWindowFocus: true },
+    // A change goes out at once or fails. Waiting for the connection would send it later, unasked,
+    // even after its edits were discarded or when it costs money.
+    mutations: { retry: 0, networkMode: 'always' },
+  },
 })
 
 const root = document.getElementById('root')
