@@ -55,9 +55,10 @@ export function useSaveTags(id: string) {
       if (!latest) throw new ApiError(404, 'Record not found.')
       const tags = withEdits(latest.manual_tags, edits)
       const { manual_tags } = await post('/stickers/tags', { id, tags })
-      // The refresh that follows can fail, so show what the API accepted right away.
+      // The refresh that follows can fail, so show what the API accepted right away. Not over a
+      // refresh that ended first: it can hold a later change, which its cursor never brings again.
       client.setQueryData(stickersQuery.queryKey, (current) => {
-        if (!current) return
+        if (!current || current.cursor !== snapshot?.cursor) return
         const items = current.items.map((sticker) => {
           if (sticker.id === id) return { ...sticker, manual_tags }
           return sticker

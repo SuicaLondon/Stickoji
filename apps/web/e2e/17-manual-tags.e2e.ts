@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import type { Sticker } from '../src/types/api'
 import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
@@ -26,6 +27,8 @@ async function openTags(page: Page, session?: unknown) {
     cat,
     input,
     tag,
+    // Every tag on screen, in order.
+    shown: section.locator('span').filter({ has: page.getByRole('button') }),
     async add(name: string) {
       await input.fill(name)
       await input.press('Enter')
@@ -35,6 +38,25 @@ async function openTags(page: Page, session?: unknown) {
     saved: section.getByText('Tags saved'),
     error: section.getByRole('alert'),
   }
+}
+
+// The API stores the next save at once, but its answer waits until the returned function runs.
+async function delayAnswer(page: Page, cat: Sticker) {
+  let answer = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route(
+    api + '/stickers/tags',
+    async (route) => {
+      cat.manual_tags = route.request().postDataJSON().tags
+      const json = { ...cat }
+      await waiting
+      return route.fulfill({ json })
+    },
+    { times: 1 },
+  )
+  return answer
 }
 
 const signedIn = { mode: 'telegram', account: { userId: '456', role: 'admin' } }
@@ -250,4 +272,66 @@ test('saved tags stay on screen when the refresh after the save fails', async ({
   await expect(tag('theirs')).toBeVisible()
   await expect(tag('mine')).toBeVisible()
   await expect(save).toBeDisabled()
+})
+
+// Another admin changes the tags after the API stored your save, and refreshes show that before the
+// answer to the save arrives. The removal leaves the list as it was before your save.
+for (const { change, lists, refresh } of [
+  { change: 'a newer tag', lists: [['ours', 'mine', 'theirs']], refresh: 'works' },
+  { change: 'a newer tag', lists: [['ours', 'mine', 'theirs']], refresh: 'fails' },
+  { change: 'a newer removal', lists: [['ours', 'mine', 'theirs'], ['ours']], refresh: 'fails' },
+])
+  test(`a late answer to a save keeps ${change} when the refresh after it ${refresh}`, async ({
+    page,
+  }) => {
+    const { cat, shown, add, save, saved } = await openTags(page)
+    const answer = await delayAnswer(page, cat)
+    await add('mine')
+    await save.click()
+    await expect.poll(() => cat.manual_tags).toEqual(['ours', 'mine'])
+    for (const tags of lists) {
+      cat.manual_tags = tags
+      await refocus(page, '/stickers/sync')
+      await expect(shown).toHaveText(tags)
+    }
+
+    const latest = cat.manual_tags
+    let outage
+    if (refresh === 'fails') outage = await fail(page, '/stickers/sync')
+    answer()
+    await expect(saved).toBeVisible()
+    await expect(shown).toHaveText(latest)
+
+    await outage?.dispose()
+    await add('next')
+    await save.click()
+    await expect(saved).toBeVisible()
+    expect(cat.manual_tags).toEqual([...latest, 'next'])
+  })
+
+// No refresh ever showed your edits, because each was undone before the next one.
+test('edits that the API accepted are not sent again after another admin undid them', async ({
+  page,
+}) => {
+  const { cat, tag, shown, add, save, saved } = await openTags(page)
+  cat.manual_tags = ['ours', 'old']
+  await refocus(page, '/stickers/sync')
+  await expect(shown).toHaveText(['ours', 'old'])
+  const answer = await delayAnswer(page, cat)
+  await tag('old').click()
+  await add('mine')
+  await save.click()
+  await expect.poll(() => cat.manual_tags).toEqual(['ours', 'mine'])
+  const undone = ['ours', 'old', 'theirs']
+  cat.manual_tags = undone
+  await refocus(page, '/stickers/sync')
+  await expect(tag('theirs')).toBeVisible()
+  answer()
+  await expect(saved).toBeVisible()
+  await expect(shown).toHaveText(undone)
+
+  await add('next')
+  await save.click()
+  await expect(saved).toBeVisible()
+  expect(cat.manual_tags).toEqual([...undone, 'next'])
 })

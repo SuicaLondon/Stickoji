@@ -30,5 +30,7 @@ export function useTagDraft(saved: string[]) {
     remove: (tag: string) => edit(tags.filter((value) => value !== tag)),
     canAdd: input.trim() !== '',
     dirty,
+    // The API has your edits. Kept, one that another admin already undid would undo that.
+    settle: () => setEdits(none),
   }
 }

@@ -77,7 +77,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
           variant="primary"
           disabled={!draft.dirty && !save.isPending}
           busy={save.isPending}
-          onClick={() => save.mutate(draft.edits)}
+          onClick={() => save.mutate(draft.edits, { onSuccess: draft.settle })}
         >
           {m.saveTags}
         </Button>
