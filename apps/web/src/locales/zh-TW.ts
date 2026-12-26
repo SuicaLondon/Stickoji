@@ -486,6 +486,7 @@ export const zhTW: Messages = {
     aliasesHint: '大家可能用來搜尋的其他名稱，任何語言皆可。',
     addAlias: '新增別名',
     addAliasAction: '加入',
+    aliasNotAdded: '請先加入或清除你輸入的別名，再儲存。',
     removeAlias: '移除別名 {alias}',
     species: '物種',
     speciesPlaceholder: '貓、企鵝、機器人…',

@@ -1,5 +1,5 @@
 import type { Variant } from '../../types/api'
-import { fieldsOf, same, withFields } from './character-form'
+import { fieldsUnlike, withFields } from './character-form'
 
 // Everything the variant form edits. Text stays as typed until it is sent, and the aliases are
 // one line.
@@ -10,8 +10,6 @@ export type VariantValues = {
   costume: boolean
   avatarStickerId: string | null
 }
-
-type VariantField = keyof VariantValues
 
 export const variantValues = (variant: Variant | undefined): VariantValues => ({
   name: variant?.name ?? '',
@@ -37,11 +35,8 @@ export const variantRequest = (values: VariantValues) => ({
 })
 
 // Fields whose saved value is in none of the other versions, compared as they are sent.
-export function differing(saved: VariantValues, ...others: VariantValues[]): VariantField[] {
-  const now = variantRequest(saved)
-  const known = others.map(variantRequest)
-  return fieldsOf(now).filter((field) => known.every((other) => !same(other[field], now[field])))
-}
+export const differing = (saved: VariantValues, ...others: VariantValues[]) =>
+  fieldsUnlike(variantRequest(saved), ...others.map(variantRequest))
 
 // The form's values once `latest` replaces `saved`: the fields left alone take the new value.
 export function followed(values: VariantValues, saved: VariantValues, latest: VariantValues) {

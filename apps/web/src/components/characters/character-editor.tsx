@@ -35,6 +35,8 @@ export function CharacterEditor({
   if (character) title = t(m.editTitle, { name: character.name })
   let waiting: string | undefined
   if (form.saving) waiting = messages.common.saving
+  let unfinished: string | undefined
+  if (form.aliasLeft) unfinished = m.aliasNotAdded
   const back = backLabel(character, origin, collections, {
     directory: m.back,
     library: messages.nav.library,
@@ -86,6 +88,7 @@ export function CharacterEditor({
       {form.error && <Notice tone="danger">{errorMessage(form.error)}</Notice>}
       <EditConflict
         form={form}
+        waiting={unfinished}
         labels={{
           name: m.name,
           aliases: m.aliases,

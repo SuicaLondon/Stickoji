@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
-import { leaveFor } from '../../hooks/app/use-unsaved'
+import { useLeaveFor } from '../../hooks/app/use-unsaved'
 import { useDeleteCharacter } from '../../hooks/characters/use-characters'
 import type { Character } from '../../types/api'
 import { Button } from '../ui/button'
@@ -24,6 +24,7 @@ export function DeleteCharacter({
   const m = messages.characters.delete
   const [open, setOpen] = useState(false)
   const remove = useDeleteCharacter(onAccepted)
+  const leaveFor = useLeaveFor()
   return (
     <>
       <Button variant="danger" aria-haspopup="dialog" onClick={() => setOpen(true)}>

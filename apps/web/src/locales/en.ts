@@ -514,6 +514,7 @@ export const en = {
     aliasesHint: 'Other names people may search for, in any language.',
     addAlias: 'Add an alias',
     addAliasAction: 'Add',
+    aliasNotAdded: 'Add the alias you typed, or clear it, before you save.',
     removeAlias: 'Remove alias {alias}',
     species: 'Species',
     speciesPlaceholder: 'Cat, penguin, robot…',
