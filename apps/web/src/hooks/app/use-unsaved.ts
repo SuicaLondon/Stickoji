@@ -51,9 +51,10 @@ export function leaveFor(hash: string, how: 'push' | 'replace' = 'push') {
   else window.location.hash = hash
 }
 
-// `leaveFor` for the end of a save, which can come while SessionGate hides the page to check the
-// account, or after the admin has left. An effect waits for the page to come back, and never runs
-// once it is gone.
+// Opens an address at the end of a save, which can come while SessionGate hides the page to check
+// the account, or after the admin has left. An effect waits for the page to come back, and never
+// runs once it is gone. The saved form has rendered by then, so edits that are left belong to
+// another form, and LeaveGuard asks about them.
 export function useLeaveFor() {
   const [way, setWay] = useState<{ from?: string; to: string }>()
   useEffect(() => {
@@ -61,7 +62,9 @@ export function useLeaveFor() {
     // LeaveGuard comes back after this effect, and may know where else the admin wants to go. After
     // Back or Forward the browser is there already, and the page follows it.
     queueMicrotask(() => {
-      if (window.location.hash === way.from) leaveFor(way.to)
+      // An admin who answers that they stay is not asked again after the next check.
+      setWay(undefined)
+      if (window.location.hash === way.from && settle()) window.location.hash = way.to
     })
   }, [way])
   return (to: string) => setWay({ from: shown?.hash, to })

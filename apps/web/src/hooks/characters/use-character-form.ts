@@ -87,7 +87,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // to its sticker failed.
   const [created, setCreated] = useState<Character>()
   const [unlinked, setUnlinked] = useState<Character>()
-  // Set once the API has accepted the edits or deleted the character.
+  // Set once no edits are left to ask about: the API accepted them or deleted the character, or
+  // Save had nothing to send.
   const [settled, setSettled] = useState(false)
   const settle = () => setSettled(true)
   const leaveFor = useLeaveFor()
@@ -156,7 +157,11 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
       )
       return
     }
-    if (isUnchanged(updateRequest(character.id, base, values))) return leave(character)
+    if (isUnchanged(updateRequest(character.id, base, values))) {
+      settle()
+      leave(character)
+      return
+    }
     if (clashes.length > 0 && !replace) return
     update.mutateAsync({ profile: character, base, values }).then(
       (accepted) => {
