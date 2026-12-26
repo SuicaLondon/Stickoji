@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import { keys } from './api/query-keys'
 import type { Page } from './hooks/app/use-route'
-import { sticker } from './testing/fixtures'
+import { job, sticker } from './testing/fixtures'
+import type { Job } from './types/api'
 
 // Supply the browser's route and viewport when rendering the hosted builds without a DOM.
 vi.mock(import('./hooks/app/use-route'), async (original) => ({
@@ -26,6 +27,7 @@ async function dashboard(
     encryptionReady = true,
     environmentActive = true,
     locale = 'en',
+    jobs = [] as Job[],
   } = {},
 ) {
   vi.stubEnv('MODE', 'preview')
@@ -52,6 +54,7 @@ async function dashboard(
       sticker('local', { active_revision: 'v1' }),
     ],
   })
+  client.setQueryData(keys.jobs, { cursor: 'initial', items: jobs })
   return (page: Page, query = '') => {
     vi.mocked(useRoute).mockReturnValue({
       page,
@@ -121,8 +124,18 @@ it('keeps owner pages and paid search and drafts private from production admins'
   expect(render('characters', 'character=new')).not.toContain('Draft with AI')
 })
 
+// The worker has disappeared. Checking this job holds its charge without sending anything.
+const lost = job('lost', { sticker_id: 'local', state: 'running', redeliverable: true })
+
+it('lets admins check a stalled job after its sticker lost the Telegram file', async () => {
+  const render = await dashboard('admin', { jobs: [lost] })
+  expect(render('queue')).toContain('Check stalled job')
+  expect(render('library', 'sticker=local')).toContain('Check stalled job')
+})
+
 it('keeps preview owners read-only even when analysis and encryption are configured', async () => {
-  const render = await dashboard('owner', { production: false })
+  const render = await dashboard('owner', { production: false, jobs: [lost] })
+  expect(render('queue')).not.toContain('Check stalled job')
   expect(render('management', 'tab=keys')).not.toContain('Add key')
   const usage = render('usage')
   expect(usage).toContain('Spending controls')

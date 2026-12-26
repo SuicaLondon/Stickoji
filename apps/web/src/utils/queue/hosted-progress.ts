@@ -16,17 +16,15 @@ export function pendingDeadlines(
   const pending = new Map<string, number>()
   const eligible = new Set(stickers.filter(canAnalyzeSticker).map((sticker) => sticker.id))
   const runningOnLoad =
-    !previous &&
-    jobs.some(
-      (job) => job.state === 'running' && !job.redeliverable && eligible.has(job.sticker_id),
-    )
+    !previous && jobs.some((job) => job.state === 'running' && !job.redeliverable)
   let progressed = false
   for (const job of jobs) {
-    if (!eligible.has(job.sticker_id)) continue
     if (!isPending(job)) {
       if (previous?.has(job.id)) progressed = true
       continue
     }
+    // Only a queued job still needs its sticker's file.
+    if (job.state === 'queued' && !eligible.has(job.sticker_id)) continue
     let started = now
     if (!previous && !runningOnLoad) started = Math.min(now, Date.parse(job.created_at))
     pending.set(job.id, previous?.get(job.id) ?? started + followDuration)

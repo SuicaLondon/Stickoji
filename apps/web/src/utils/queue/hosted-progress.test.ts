@@ -126,6 +126,10 @@ it('resumes a running batch on load without extending the window on every poll',
   const active = pendingDeadlines(jobs, [still], undefined, now)
   expect(active.get('waiting')).toBeGreaterThan(now)
   expect(pendingDeadlines(jobs, [still], active, now + 30_000)).toEqual(active)
+  // An import can move the file meanwhile. The page still has to notice when the worker is gone.
+  const moved = { ...still, telegramBacked: false }
+  const running = pendingDeadlines(jobs, [moved], undefined, now)
+  expect([...running]).toEqual([['worker', now + 5 * 60_000]])
   jobs[0].redeliverable = true
   const stalled = pendingDeadlines(jobs, [still], undefined, now)
   expect(stalled.get('waiting')).toBeLessThan(now)
@@ -305,6 +309,8 @@ it('separates delivery recovery from ordinary retries and leaves held jobs alone
   expect(controls(stalled, video)).toContain('Resume delivery')
   expect(controls(job('failed', { state: 'failed' }), video)).toContain('Retry')
   expect(controls(stalled, { ...still, telegramBacked: false })).toBe('')
+  expect(controls({ ...stalled, state: 'running' }, localTgs)).toContain('Check stalled job')
+  expect(controls(job('failed', { state: 'failed' }), localTgs)).toBe('')
   expect(controls(job('active'))).toBe('')
   expect(controls(job('failed', { state: 'failed' }))).toContain('Retry')
   expect(controls(job('paused', { state: 'paused' }))).toContain('Retry')
