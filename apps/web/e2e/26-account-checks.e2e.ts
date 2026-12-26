@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { analysis, binding, character, job, sticker } from '../src/testing/fixtures'
 import type { PostResponse } from '../src/types/api'
-import { hold, mockDashboard, refocus } from './mock-api'
+import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
 const signedInAs = (userId: string) => ({ mode: 'telegram', account: { userId, role: 'owner' } })
@@ -207,4 +207,68 @@ test('a budget saved during a check of the account never undoes a later one', as
   await page.getByLabel('Daily private AI turns per user').fill('30')
   await save.click()
   await expect.poll(() => saves).toEqual([{ budget: 50_000_000 }, { dailySearchLimit: 30 }])
+})
+
+// Types a note, then checks the account while its API does not answer, for an hour.
+async function failCheck(page: Page) {
+  await page.clock.install()
+  await page.goto('/#/collections?collection=daily')
+  await button(page, 'Analysis context').click()
+  const note = page.getByRole('dialog', { name: 'Analysis context' }).getByRole('textbox')
+  await note.fill('Mine')
+  const outage = await fail(page, '/auth/session')
+  await refocus(page, '/auth/session')
+  const retry = button(page, 'Retry')
+  await expect(retry).toBeVisible()
+  // Not on the language list, which the rest of the note would change.
+  await expect(retry).toBeFocused()
+  await expect(note).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+  // Chromium closes a dialog that prevents this more than once or twice.
+  for (let press = 0; press < 4; press += 1) await page.keyboard.press('Escape')
+  await page.clock.fastForward('01:00:00')
+  await outage.dispose()
+  return { note, retry }
+}
+
+for (const mode of ['local', 'telegram'])
+  test(`unsaved text stays when a check of the ${mode} account fails`, async ({ page }) => {
+    const server = await dashboard(page)
+    if (mode === 'local') server['/auth/session'] = { mode, account: null }
+    const { note, retry } = await failCheck(page)
+    await retry.click()
+    await expect(note).toBeVisible()
+    await expect(note).toHaveValue('Mine')
+    await expect(retry).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Discard your changes?' })).toBeVisible()
+  })
+
+test('one press of Retry gets past an API that fails once more', async ({ page }) => {
+  await dashboard(page)
+  const { note, retry } = await failCheck(page)
+  await page.route(api + '/auth/session', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await retry.click()
+  await expect(note).toHaveValue('Mine')
+  await expect(retry).toBeHidden()
+})
+
+// The import form shows nothing from the API, so its text goes only if the whole page starts over.
+test('another account after a failed check sees nothing of the last one', async ({ page }) => {
+  const server = await dashboard(page)
+  await page.goto('/#/import')
+  const link = page.getByLabel('Share link')
+  await link.fill('https://t.me/addstickers/mine')
+  await expect(page.getByRole('link', { name: 'Library 2' })).toBeVisible()
+  const outage = await fail(page, '/auth/session')
+  await refocus(page, '/auth/session')
+  const retry = button(page, 'Retry')
+  await expect(retry).toBeVisible()
+  await outage.dispose()
+  server['/auth/session'] = signedInAs('789')
+  await hold(page, '/stickers/sync')
+  await retry.click()
+  // No count until the API has answered this account.
+  await expect(page.getByRole('link', { name: 'Library', exact: true })).toBeVisible()
+  await expect(link).toHaveValue('')
 })
