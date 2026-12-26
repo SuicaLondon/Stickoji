@@ -73,6 +73,8 @@ export const jobSchema = z.object({
   error: z.string().nullable(),
   created_at: z.iso.datetime(),
 })
+// The action is required. A page that sends only the job ID cannot tell a check from a paid retry.
+export const retryRequest = z.object({ id, action: z.enum(['retry', 'resume', 'check']) })
 export const revisionSchema = z.object({
   id: z.uuid(),
   created_at: z.iso.datetime(),

@@ -4,7 +4,7 @@ import { jobEventsUrl, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { jobsQuery, type Snapshot } from '../../api/sync'
 import { hostedDashboard, hostedStickerAnalysis } from '../../dashboard'
-import type { Job, Sticker } from '../../types/api'
+import type { Job, RetryRequest, Sticker } from '../../types/api'
 import { hasPendingJobs, latestJobs, sameIds } from '../../utils/queue/jobs'
 import { pendingDeadlines } from '../../utils/queue/hosted-progress'
 import { useAction } from '../app/use-action'
@@ -38,12 +38,23 @@ export function useStickerJobs(ids: readonly string[]) {
   return ids.flatMap((id) => latest.get(id) ?? [])
 }
 
-export const useRetryBatch = () =>
-  useAction((ids: string[]) => post('/jobs/retry-batch', { ids }), [keys.jobs, keys.usage])
+// What a job offers next also depends on its sticker's Telegram file, which an import can move. That
+// read can take long, so nothing waits for it.
+function useRetry<Input, Output>(run: (input: Input) => Promise<Output>, mutationKey?: QueryKey) {
+  const client = useQueryClient()
+  return useAction(
+    (input: Input) =>
+      run(input).finally(() => void client.invalidateQueries({ queryKey: keys.stickers })),
+    [keys.jobs, keys.usage],
+    mutationKey,
+  )
+}
+
+export const useRetryBatch = () => useRetry((ids: string[]) => post('/jobs/retry-batch', { ids }))
 
 const retryKey = ['retry-job'] as const
 export const useRetryJob = () =>
-  useAction((id: string) => post('/jobs/retry', { id }), [keys.jobs, keys.usage], retryKey)
+  useRetry((request: RetryRequest) => post('/jobs/retry', request), retryKey)
 
 // Refreshes the given queries only after a change from a previously loaded value.
 function useRefreshOnChange(value: Job[] | Sticker[] | undefined, queryKeys: readonly QueryKey[]) {
@@ -84,7 +95,10 @@ export function useQueueSync(jobs: Job[] | undefined, stickers: Sticker[] | unde
   const client = useQueryClient()
   const retries = useMutationState({
     filters: { mutationKey: retryKey, status: 'success' },
-    select: ({ state }) => ({ jobId: String(state.variables), submittedAt: state.submittedAt }),
+    select: ({ state }) => ({
+      jobId: (state.variables as RetryRequest).id,
+      submittedAt: state.submittedAt,
+    }),
   })
   const deadlines = useRef<Map<string, number> | undefined>(undefined)
   useEffect(() => {

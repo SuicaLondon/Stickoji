@@ -34,7 +34,12 @@ export function RecordedCharge({
                 size="sm"
                 autoFocus
                 busy={retry.isPending}
-                onClick={() => retry.mutate(retryJobId, { onSuccess: () => done.current?.focus() })}
+                onClick={() =>
+                  retry.mutate(
+                    { id: retryJobId, action: 'retry' },
+                    { onSuccess: () => done.current?.focus() },
+                  )
+                }
               >
                 {m.retryJob}
               </Button>

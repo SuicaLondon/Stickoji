@@ -208,7 +208,7 @@ it('pauses a hosted job until an explicit retry and bills both stages to the new
   await deliver(job.id)
   expect(analyze).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
-  await repository.retry(job.id)
+  await repository.retry(job.id, 'retry')
   await deliver(job.id)
   expect(await repository.listJobs()).toMatchObject([{ state: 'completed' }])
   expect(analyze).toHaveBeenCalledOnce()

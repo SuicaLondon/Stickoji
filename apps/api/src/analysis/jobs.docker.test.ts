@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest'
 import type { Provider } from '../contracts/inference.js'
 import { transaction } from '../platform/db.js'
 import { dockerFixture } from '../testing/docker-fixture.js'
+import { createAuditRepository } from '../repositories/audit-store.js'
 import { createJobRepository, enqueue } from '../repositories/job-store.js'
 import { createContextRepository } from '../repositories/context-store.js'
 import { createUsageRepository } from '../repositories/usage-store.js'
@@ -159,6 +160,33 @@ test.runIf(process.env.DOCKER_TEST === '1')(
       expect(analyze.mock.calls[0][1]?.generate?.name).toBe('Birds')
       expect(analyze.mock.calls[1][1]?.generate).toBeUndefined()
       expect(analyze.mock.calls[1][1]?.sets[0].context).toBe('A flock of birds.')
+    } finally {
+      await dispose()
+    }
+  },
+  15000,
+)
+
+test.runIf(process.env.DOCKER_TEST === '1')(
+  'two admins checking the same lost attempt hold its charge once',
+  async () => {
+    const { db, dispose } = await dockerFixture()
+    try {
+      const {
+        rows: [{ id }],
+      } = await db.query<{ id: string }>(
+        `WITH sticker AS (
+           INSERT INTO stickers(digest,format,moving) VALUES ('a','webp',false) RETURNING id
+         )
+         INSERT INTO jobs(sticker_id,hosted,state,lease_until)
+         SELECT id,true,'running',now() FROM sticker RETURNING id`,
+      )
+      const jobs = createJobRepository(db, { hosted: true })
+      const checks = await Promise.all([jobs.retry(id, 'check'), jobs.retry(id, 'check')])
+      expect(checks.filter(Boolean)).toMatchObject([{ id, state: 'held' }])
+      expect(await jobs.retry(id, 'retry')).toBeNull()
+      const { items } = await createAuditRepository(db).list({ limit: 5 })
+      expect(items).toMatchObject([{ action: 'analysis.retry', changes: { jobId: id } }])
     } finally {
       await dispose()
     }

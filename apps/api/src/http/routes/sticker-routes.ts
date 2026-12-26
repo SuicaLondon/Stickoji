@@ -94,8 +94,12 @@ export function registerStickerRoutes(
     schema.syncResponse(visibleJob),
     ({ cursor }) => jobs.syncJobs(cursor),
   )
-  routes.action('/jobs/retry', 'Retry a failed or paused job', schema.byId, visibleJob, (input) =>
-    jobs.retry(input.id),
+  routes.action(
+    '/jobs/retry',
+    'Retry a failed or paused job, resume a stalled delivery or hold a lost attempt',
+    schema.retryRequest,
+    visibleJob,
+    (input) => jobs.retry(input.id, input.action),
   )
   routes.post(
     '/jobs/retry-batch',

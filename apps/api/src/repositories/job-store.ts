@@ -161,7 +161,15 @@ async function holdExpired(store: ReturnType<typeof orm>, target: SQL | undefine
     .where(and(eq(usageEvents.id, expired.attemptId), eq(usageEvents.outcome, 'pending')))
 }
 
-const retryable = inArray(jobs.state, ['failed', 'paused'])
+// The dashboard names the action its button showed. Another admin may have changed the job since,
+// and a late check of a lost attempt must never become a paid retry.
+const actionStates = {
+  retry: inArray(jobs.state, ['failed', 'paused']),
+  resume: eq(jobs.state, 'queued'),
+  check: eq(jobs.state, 'running'),
+}
+export type JobAction = keyof typeof actionStates
+const retryable = actionStates.retry
 const resetRetry = { state: 'queued' as const, error: null, attempts: 0 }
 
 function retryAudit(
@@ -210,7 +218,7 @@ function retryBatch(db: Pool, ids: string[], hosted: boolean) {
   })
 }
 
-function retry(db: Pool, jobId: string, hosted: boolean) {
+function retry(db: Pool, jobId: string, action: JobAction, hosted: boolean) {
   return transaction(db, async (client) => {
     const store = orm(client)
     await lockAdminGrant(store)
@@ -220,7 +228,7 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
     const [current] = await store
       .select(jobFields)
       .from(jobs)
-      .where(and(target, eligible))
+      .where(and(target, actionStates[action], eligible))
       .for('update')
     if (!current) return null
 
@@ -548,7 +556,7 @@ export function createJobRepository(db: Pool, { hosted = false } = {}) {
       transaction(db, (client) => enqueue(client, id, reanalyze)),
     listJobs: async () => (await syncJobs(db, hosted)).items,
     syncJobs: (cursor?: string) => syncJobs(db, hosted, cursor),
-    retry: (id: string) => retry(db, id, hosted),
+    retry: (id: string, action: JobAction) => retry(db, id, action, hosted),
     retryBatch: (ids: string[]) => retryBatch(db, ids, hosted),
     async claim(budgets: JobBudgets, jobId?: string) {
       if (hosted !== (jobId !== undefined)) return null

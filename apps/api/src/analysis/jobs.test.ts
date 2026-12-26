@@ -232,7 +232,7 @@ test('publishes only complete revisions and reuses the saved draft on embedding 
   expect(await history(id)).toEqual([])
   await runNext(ai, frames)
   expect(await queue.enqueue(id)).toEqual(failure('conflict'))
-  expect(await queue.retry(first.id)).toEqual(failure('conflict'))
+  expect(await queue.retry(first.id, 'retry')).toEqual(failure('conflict'))
   const second = valueOf(await queue.enqueue(id, true))
   await runNext(ai, frames)
   expect(await runNext(ai, frames)).toBe(false)
@@ -248,7 +248,7 @@ test('publishes only complete revisions and reuses the saved draft on embedding 
   ai.embed.mockResolvedValueOnce({ value: [0], inputTokens: 50 })
   await runNext(ai, frames)
   expect((await history(id)).map((r) => r.active)).toEqual([true])
-  expect(valueOf(await queue.retry(second.id))).toMatchObject({ stage: 'embedding' })
+  expect(valueOf(await queue.retry(second.id, 'retry'))).toMatchObject({ stage: 'embedding' })
   await runNext(ai, frames)
   const revisions = revisionSchema.array().parse(json(await history(id)))
   expect(revisions.map((r) => r.active)).toEqual([true, false])
@@ -330,7 +330,7 @@ test('holds ambiguous requests until reconciliation and accepts settlement once'
     Object.assign(new Error('private data'), { name: 'TimeoutError' }),
   )
   await runNext(ai, frames)
-  expect(await queue.retry(job.id)).toEqual(failure('conflict'))
+  expect(await queue.retry(job.id, 'retry')).toEqual(failure('conflict'))
   expect(await runNext(ai, frames)).toBe(false)
   expect(await createJobRepository(db).nextDelay()).toBeNull()
   const report = usageSchema.parse(json(await ledger.usage()))
@@ -345,7 +345,7 @@ test('holds ambiguous requests until reconciliation and accepts settlement once'
   expect(await ledger.reconcile(attempt.id, 10)).toEqual(success({ ok: true }))
   expect(await ledger.reconcile(attempt.id, 100)).toEqual(failure('conflict'))
   expect((await ledger.usage()).monthly[0]).toMatchObject({ cost: 10, reserved: 0 })
-  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+  expect(valueOf(await queue.retry(job.id, 'retry'))).toMatchObject({ state: 'queued' })
 })
 
 test('a budget pause schedules the UTC reset and reconciliation can release it earlier', async () => {
@@ -414,7 +414,7 @@ test('backs off rate limits twice and requires an explicit retry after the third
   }
   expect((await queue.listJobs())[0]).toMatchObject({ state: 'failed', attempts: 3 })
   expect((await ledger.usage()).daily[0]).toMatchObject({ cost: 0, calls: 3 })
-  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+  expect(valueOf(await queue.retry(job.id, 'retry'))).toMatchObject({ state: 'queued' })
 })
 
 test('expired leases do not authorize a second paid call or stale publication', async () => {
@@ -438,7 +438,7 @@ test('frame preparation failures leave no paid attempts and allow a safe retry',
   await runNext(ai, async () => [])
   expect(ai.analyze).not.toHaveBeenCalled()
   expect((await ledger.usage()).daily).toHaveLength(0)
-  expect(valueOf(await queue.retry(job.id))).toMatchObject({ state: 'queued' })
+  expect(valueOf(await queue.retry(job.id, 'retry'))).toMatchObject({ state: 'queued' })
   await runNext(ai, frames)
   expect(ai.analyze).toHaveBeenCalledTimes(1)
 })
@@ -578,7 +578,7 @@ test('a hosted delivery may claim only the selected still and never sends siblin
   expect(await worker.runNext(animated.id)).toBe(false)
   expect(await repository.deliveryState(animated.id)).toEqual({ state: 'done' })
   await store.update(jobs).set({ state: 'failed' }).where(eq(jobs.id, animated.id))
-  expect(await worker.retry(animated.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(animated.id, 'retry')).toEqual(failure('conflict'))
   expect(await worker.runNext(chosen.id)).toBe(true)
   expect(read).toHaveBeenCalledExactlyOnceWith('chosen')
   expect(ai.analyze).toHaveBeenCalledExactlyOnceWith(expect.any(Array), {
@@ -606,7 +606,7 @@ test('a held or paused hosted delivery cannot affect another job or trigger a se
   expect(await repository.deliveryState(waiting.id)).toMatchObject({ state: 'queued' })
   expect(ai.analyze).toHaveBeenCalledOnce()
 
-  valueOf(await worker.retry(chosen.id))
+  valueOf(await worker.retry(chosen.id, 'retry'))
   const queued = await savedJob(chosen.id)
   // Simulate the worker disappearing after reservation but before settlement.
   const cost = { model: 'mock', reserved: analysisEstimate }
@@ -626,7 +626,7 @@ test('a held or paused hosted delivery cannot affect another job or trigger a se
   expect(await worker.runNext(waiting.id)).toBe(true)
   expect(await repository.deliveryState(chosen.id)).toMatchObject({ state: 'running' })
   expect(await worker.runNext(chosen.id)).toBe(false)
-  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(chosen.id, 'retry')).toEqual(failure('conflict'))
   expect(await worker.runNext(chosen.id)).toBe(false)
   expect((await ledger.usage()).held).toHaveLength(1)
   expect(ai.analyze).toHaveBeenCalledTimes(2)
@@ -648,12 +648,12 @@ test('local and hosted claims stay separate until an explicit retry transfers ow
   ai.analyze.mockRejectedValueOnce(Object.assign(new Error('No key'), { name: 'NoUsableKey' }))
   expect(await runNext(ai, frames)).toBe(false)
   expect(await hosted.deliveryState(waiting.id)).toMatchObject({ state: 'queued' })
-  expect(await cloud.retry(original.id)).toMatchObject({ ok: true })
+  expect(await cloud.retry(original.id, 'retry')).toMatchObject({ ok: true })
   expect(await queue.runNext()).toBe(false)
   expect(await cloud.runNext(original.id)).toBe(true)
 
   await hosted.markUndelivered(waiting)
-  valueOf(await queue.retry(waiting.id))
+  valueOf(await queue.retry(waiting.id, 'retry'))
   expect(await cloud.runNext(waiting.id)).toBe(false)
   expect(await queue.runNext()).toBe(true)
   expect((await local.listJobs()).find((row) => row.id === waiting.id)).toMatchObject({
@@ -674,7 +674,7 @@ test('a waiting sticker cannot be redelivered while the hosted queue is progress
   await hosted.claim({ analysis: cost, embedding: cost }, running.id)
   const listed = async () => (await hosted.listJobs()).find((row) => row.id === waiting.id)
   expect(await listed()).toMatchObject({ redeliverable: false })
-  expect(await hosted.retry(waiting.id)).toBeNull()
+  expect(await hosted.retry(waiting.id, 'resume')).toBeNull()
   await store.update(jobs).set({ state: 'completed' }).where(eq(jobs.id, running.id))
   expect(await listed()).toMatchObject({ redeliverable: false })
   const beforeExpiry = await hosted.syncJobs()
@@ -699,39 +699,42 @@ test('manual redelivery only rescues stalled hosted jobs and retains attempts an
   const worker = createJobService(hosted, createContextRepository(db), ai, frames, undefined, send)
   const local = await telegramJob('local', { hosted: false })
   const chosen = await telegramJob('approved')
-  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(chosen.id, 'resume')).toEqual(failure('conflict'))
   const store = orm(db)
   await store.update(jobs).set({ available_at: new Date(0), attempts: 2 })
   const list = async (id: string) => (await worker.listJobs()).find((row) => row.id === id)
   expect(await list(local.id)).toMatchObject({ redeliverable: false })
   expect(await list(chosen.id)).toMatchObject({ redeliverable: true })
-  expect(await worker.retry(local.id)).toEqual(failure('conflict'))
-  expect(await queue.retry(chosen.id)).toEqual(failure('conflict'))
-  expect(valueOf(await worker.retry(chosen.id))).toMatchObject({ state: 'queued', attempts: 2 })
-  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(local.id, 'resume')).toEqual(failure('conflict'))
+  expect(await queue.retry(chosen.id, 'resume')).toEqual(failure('conflict'))
+  expect(valueOf(await worker.retry(chosen.id, 'resume'))).toMatchObject({
+    state: 'queued',
+    attempts: 2,
+  })
+  expect(await worker.retry(chosen.id, 'resume')).toEqual(failure('conflict'))
   expect(await list(chosen.id)).toMatchObject({ redeliverable: false })
   const resumed = await savedJob(chosen.id)
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: chosen.id }))
   await hosted.markUndelivered(resumed)
   expect(await list(chosen.id)).toMatchObject({ state: 'failed', attempts: 2 })
-  valueOf(await worker.retry(chosen.id))
+  valueOf(await worker.retry(chosen.id, 'retry'))
 
   const cost = { model: 'mock', reserved: analysisEstimate }
   const lease = await hosted.claim({ analysis: cost, embedding: cost }, chosen.id)
-  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(chosen.id, 'check')).toEqual(failure('conflict'))
   await store
     .update(jobs)
     .set({ lease_until: new Date(0) })
     .where(eq(jobs.id, chosen.id))
   expect(await list(chosen.id)).toMatchObject({ redeliverable: true })
-  expect(valueOf(await worker.retry(chosen.id))).toMatchObject({
+  expect(valueOf(await worker.retry(chosen.id, 'check'))).toMatchObject({
     state: 'held',
     attempt_id: lease?.attempt_id,
     attempts: 1,
   })
   expect(await list(chosen.id)).toMatchObject({ redeliverable: false })
   expect(send).toHaveBeenCalledTimes(2)
-  expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
+  expect(await worker.retry(chosen.id, 'retry')).toEqual(failure('conflict'))
   expect(await worker.runNext(chosen.id)).toBe(false)
   expect(ai.analyze).not.toHaveBeenCalled()
   expect((await ledger.usage()).held).toMatchObject([
@@ -790,14 +793,14 @@ test('a failed delivery stops its job and keeps a saved draft for the next retry
   const [[jobId]] = send.mock.calls
   expect(await read(jobId)).toMatchObject({ ...undelivered, stage: 'analysis' })
   expect(await worker.runNext(jobId)).toBe(false)
-  valueOf(await worker.retry(jobId))
+  valueOf(await worker.retry(jobId, 'retry'))
   ai.embed.mockRejectedValueOnce(new Error('Invalid response'))
   expect(await worker.runNext(jobId)).toBe(true)
   expect(await worker.runNext(jobId)).toBe(true)
   send.mockRejectedValueOnce(lostResponse)
-  await expect(worker.retry(jobId)).rejects.toThrow(QueueUnavailable)
+  await expect(worker.retry(jobId, 'retry')).rejects.toThrow(QueueUnavailable)
   expect(await read(jobId)).toMatchObject({ ...undelivered, stage: 'embedding' })
-  valueOf(await worker.retry(jobId))
+  valueOf(await worker.retry(jobId, 'retry'))
   expect(await worker.runNext(jobId)).toBe(true)
   expect(await read(jobId)).toMatchObject({ state: 'completed' })
   expect(ai.analyze).toHaveBeenCalledOnce()
@@ -855,12 +858,12 @@ test('a late delivery failure cannot cancel a newer delivery of the same job', a
       .set({ available_at: new Date(0) })
   // No worker has claimed the job for three minutes, so an admin sends it again.
   await stall()
-  const second = await sendLate(() => worker.retry(jobId))
+  const second = await sendLate(() => worker.retry(jobId, 'resume'))
   await first.failLate()
   const waiting = { state: 'queued', stage: 'analysis', attempts: 0, error: null }
   expect(await read(jobId)).toMatchObject(waiting)
   await stall()
-  valueOf(await worker.retry(jobId))
+  valueOf(await worker.retry(jobId, 'resume'))
   await second.failLate()
   expect(await read(jobId)).toMatchObject(waiting)
   expect(send).toHaveBeenCalledTimes(2)
@@ -972,16 +975,19 @@ test('a redelivery holds an expired attempt after its sticker lost the Telegram 
 
 test('an admin can hold an expired attempt after its sticker lost the Telegram file', async () => {
   const { ai, send, worker, read, id, attemptId } = await lostWorker()
-  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await worker.retry(id, 'check')).toEqual(failure('conflict'))
   expect(await read(id)).toMatchObject({ state: 'running', redeliverable: false })
   await expireLease()
   expect(await read(id)).toMatchObject({ state: 'running', redeliverable: true })
-  expect(valueOf(await worker.retry(id))).toMatchObject({ state: 'held', attempt_id: attemptId })
+  expect(valueOf(await worker.retry(id, 'check'))).toMatchObject({
+    state: 'held',
+    attempt_id: attemptId,
+  })
   expect(await read(id)).toMatchObject({ state: 'held', redeliverable: false })
   expect((await ledger.usage()).held).toMatchObject([
     { id: attemptId, job_id: id, reserved: analysisEstimate },
   ])
-  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await worker.retry(id, 'retry')).toEqual(failure('conflict'))
   expect(send).not.toHaveBeenCalled()
   expect(ai.analyze).not.toHaveBeenCalled()
 })
@@ -1000,15 +1006,15 @@ test('reconciling the held attempt frees its budget but a retry waits for a Tele
     state: 'failed',
     error: 'Charge reconciled. Retry manually.',
   })
-  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await worker.retry(id, 'retry')).toEqual(failure('conflict'))
   expect(await worker.retryBatch([id])).toEqual({ accepted: 0, unconfirmed: 0, skipped: 1 })
   expect(send).not.toHaveBeenCalled()
-  valueOf(await worker.retry(other.id))
+  valueOf(await worker.retry(other.id, 'retry'))
   expect(await worker.runNext(other.id)).toBe(true)
   expect(ai.analyze).toHaveBeenCalledOnce()
 
   await importArtwork('returned', 'original')
-  expect(valueOf(await worker.retry(id))).toMatchObject({ state: 'queued' })
+  expect(valueOf(await worker.retry(id, 'retry'))).toMatchObject({ state: 'queued' })
   expect(send).toHaveBeenLastCalledWith(id)
 })
 
@@ -1022,9 +1028,45 @@ test('a queued job whose sticker lost the Telegram file is never claimed or sent
     .update(jobs)
     .set({ available_at: new Date(0) })
   expect(await worker.runNext(id)).toBe(false)
-  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await worker.retry(id, 'resume')).toEqual(failure('conflict'))
   expect(await read(id)).toMatchObject({ state: 'queued', attempts: 0, redeliverable: false })
   expect(send).not.toHaveBeenCalled()
   expect(ai.analyze).not.toHaveBeenCalled()
   expect((await ledger.usage()).monthly).toEqual([])
+})
+
+const past = new Date(0)
+const nextHour = new Date(Date.now() + 3_600_000)
+
+// Another admin can change a job while its old button is still on screen.
+test.each([
+  ['a failed job', { state: 'failed' }, 'retry'],
+  ['a paused job', { state: 'paused' }, 'retry'],
+  ['a stalled delivery', { state: 'queued', available_at: past }, 'resume'],
+  ['a lost attempt', { state: 'running', lease_until: past }, 'check'],
+  ['a job waiting for its worker', { state: 'queued' }, null],
+  ['a job being analyzed', { state: 'running', lease_until: nextHour }, null],
+  ['a held job', { state: 'held' }, null],
+  ['a completed job', { state: 'completed' }, null],
+  ['a delivery to a local worker', { hosted: false, state: 'queued', available_at: past }, null],
+  ['a local attempt', { hosted: false, state: 'running', lease_until: past }, null],
+] as const)('%s refuses every action it does not offer', async (_, fields, offered) => {
+  const { send, worker } = hostedQueue()
+  const { id, sticker_id } = await telegramJob('target')
+  await orm(db).update(jobs).set(fields).where(eq(jobs.id, id))
+  const before = await savedJob(id)
+  for (const action of ['retry', 'resume', 'check'] as const) {
+    if (action === offered) continue
+    expect(await worker.retry(id, action), action).toEqual(failure('conflict'))
+  }
+  for (const action of ['resume', 'check'] as const)
+    expect(await queue.retry(id, action), 'local ' + action).toEqual(failure('conflict'))
+  expect(await savedJob(id)).toEqual(before)
+  const { items } = await createAuditRepository(db).list({ targetId: sticker_id, limit: 1 })
+  expect(items).toEqual([])
+  expect(send).not.toHaveBeenCalled()
+
+  if (!offered) return
+  const { state } = valueOf(await worker.retry(id, offered))
+  expect([state, send.mock.calls.length]).toEqual(offered === 'check' ? ['held', 0] : ['queued', 1])
 })

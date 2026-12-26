@@ -1,11 +1,10 @@
 import { ClipboardCheck, RotateCw } from 'lucide-react'
-import { canAnalyzeSticker, hostedStickerAnalysis } from '../../dashboard'
 import { useAccess } from '../../hooks/app/use-access'
 import { useI18n } from '../../hooks/app/use-i18n'
 import { routeHref } from '../../hooks/app/use-route'
 import type { RetryControl } from '../../hooks/queue/use-jobs'
 import type { Job, Sticker } from '../../types/api'
-import { isPending, isRetryable } from '../../utils/queue/jobs'
+import { jobAction } from '../../utils/queue/job-action'
 import { Button } from '../ui/button'
 import { ButtonLink } from '../ui/button-link'
 
@@ -32,22 +31,22 @@ export function JobActions({
         {messages.review.queueAction}
       </ButtonLink>
     )
-  const stalled = hostedStickerAnalysis && job.redeliverable && isPending(job)
-  // Holding a lost attempt sends nothing, so its sticker no longer needs a Telegram file.
-  const lost = stalled && job.state === 'running'
-  let label = messages.queue.retry
-  if (stalled) label = messages.queue.resumeDelivery
-  if (lost) label = messages.queue.checkStalled
-  if (lost || ((stalled || isRetryable(job)) && canAnalyzeSticker(sticker)))
+  const action = jobAction(job, sticker)
+  const labels = {
+    retry: messages.queue.retry,
+    resume: messages.queue.resumeDelivery,
+    check: messages.queue.checkStalled,
+  }
+  if (action)
     return (
       <Button
         size="sm"
-        busy={retry.isPending && retry.variables === job.id}
+        busy={retry.isPending && retry.variables?.id === job.id}
         disabled={retry.isPending}
-        onClick={() => retry.mutate(job.id)}
+        onClick={() => retry.mutate({ id: job.id, action })}
       >
         <RotateCw aria-hidden className="size-3.5" />
-        {label}
+        {labels[action]}
       </Button>
     )
   if (canEditUsage && job.state === 'held')

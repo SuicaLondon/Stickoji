@@ -241,6 +241,21 @@ test('holds identify the operation and key without offering to replay unrelated 
   expect(settled.size).toBe(3)
 })
 
+test('a refused retry says so while the stickers are still being read again', async ({ page }) => {
+  await mockSync(page, 'jobs', [job('failed', { state: 'failed' })])
+  await page.route(`${api}/jobs/retry`, (route) =>
+    route.fulfill({ status: 409, json: { error: 'Operation not allowed in this state.' } }),
+  )
+  await page.goto('/#/queue')
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect(retry).toBeVisible()
+  await page.route(`${api}/stickers/sync`, () => {})
+  const read = page.waitForRequest(`${api}/stickers/sync`)
+  await retry.click()
+  await expect(page.getByText('That action is not available in the current state.')).toBeVisible()
+  await read
+})
+
 test('retry all sends one batch across pages and filters, leaving held jobs alone', async ({
   page,
 }) => {
@@ -273,8 +288,10 @@ test('retry all sends one batch across pages and filters, leaving held jobs alon
   await expect(dialog).toBeHidden()
   expect(requests).toEqual([])
   await retryAll.click()
+  const read = page.waitForRequest(`${api}/stickers/sync`)
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(dialog).toContainText('Added 2 jobs back to the queue.')
+  await read
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(held).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Queued 2', exact: true })).toBeVisible()

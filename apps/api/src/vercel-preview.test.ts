@@ -960,7 +960,7 @@ describe('hosted analysis', () => {
       expect(response.status, path).toBe(200)
       return response.json()
     }
-    return { send, get, post, cookie, request }
+    return { send, get, post, login, cookie, request }
   }
 
   it('queues WebP, WebM and TGS only once across overlapping sets and collections', async () => {
@@ -1038,7 +1038,8 @@ describe('hosted analysis', () => {
       stickerIds: [],
       queued: 0,
     })
-    expect((await post('/jobs/retry', cookie, { id: failed })).status).toBe(200)
+    const retry = { id: failed, action: 'retry' }
+    expect((await post('/jobs/retry', cookie, retry)).status).toBe(200)
     expect(send).toHaveBeenCalledTimes(eligible.length + 1)
     expect(send).toHaveBeenLastCalledWith(failed)
   })
@@ -1342,7 +1343,7 @@ describe('hosted analysis', () => {
       expect(analyze).not.toHaveBeenCalled()
       const charges = await orm(db).select().from(usageEvents).where(eq(usageEvents.job_id, jobId))
       expect(charges).toEqual([])
-      await request('/jobs/retry', { id: jobId })
+      await request('/jobs/retry', { id: jobId, action: 'retry' })
       expect(send).toHaveBeenNthCalledWith(2, jobId)
       // An interrupted download must not repeat frame extraction or inference.
       const download = vi
@@ -1424,7 +1425,7 @@ describe('hosted analysis', () => {
     expect(analyze).not.toHaveBeenCalled()
     expect(await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId))).toEqual([])
 
-    await request('/jobs/retry', { id: jobId })
+    await request('/jobs/retry', { id: jobId, action: 'retry' })
     download.mockRejectedValueOnce(new TelegramApiError('downloadSticker', 503))
     await deliver(jobId)
     await deliver(jobId)
@@ -1467,7 +1468,7 @@ describe('hosted analysis', () => {
     const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed: vi.fn() })
     await deliver(jobId)
     expect(analyze).not.toHaveBeenCalled()
-    const retry = () => post('/jobs/retry', cookie, { id: jobId })
+    const retry = () => post('/jobs/retry', cookie, { id: jobId, action: 'retry' })
     expect((await retry()).status).toBe(200)
     const history = await store.select().from(auditLog).where(eq(auditLog.targetId, id))
     expect(history.find((e) => e.action === 'analysis.retry')?.changes).toMatchObject({
@@ -1593,13 +1594,15 @@ describe('hosted analysis', () => {
       .where(job)
     const { items } = await request('/jobs/sync', {})
     expect(items).toContainEqual(expect.objectContaining({ id: jobId, redeliverable: true }))
-    const retry = () => post('/jobs/retry', cookie, { id: jobId })
-    expect(await (await retry()).json()).toMatchObject({ state: 'held' })
+    expect(await request('/jobs/retry', { id: jobId, action: 'check' })).toMatchObject({
+      state: 'held',
+    })
     const { held } = await (await get('/usage', cookie)).json()
     const charge = held.find((event: { job_id: string }) => event.job_id === jobId)
     expect(charge).toMatchObject({ operation: 'analysis', reserved: expect.any(Number) })
     await request('/usage/reconcile', { id: charge.id, cost: 12 })
-    expect((await retry()).status).toBe(409)
+    const retry = { id: jobId, action: 'retry' }
+    expect((await post('/jobs/retry', cookie, retry)).status).toBe(409)
 
     // The lost worker answers last. The reconciled charge and the failed job stay as they are.
     answer(new DOMException('Lost response', 'TimeoutError'))
@@ -1612,6 +1615,72 @@ describe('hosted analysis', () => {
     ).toMatchObject([{ held: false, reserved: 0, cost: 12 }])
     expect(analyze).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('never pays for another analysis when a check arrives after the charge was settled', async () => {
+    const bot = coloredSquares('returned-file')
+    const { send, post, login, request } = await ownerDashboard(bot)
+    const store = orm(db)
+    await store.insert(administrators).values({ telegram_user_id: 7020n })
+    const admin = await login('7020')
+    const id = await importSquare(request, 'aqua')
+    await request(confirm, scope(id))
+    const [[jobId]] = send.mock.calls
+    const value = {
+      text: '',
+      description: 'A square',
+      characters: [],
+      actions: [],
+      emotions: [],
+      intent: [],
+      tags: [],
+      motion: null,
+    }
+    const analyze = vi.fn(async () => ({ value, inputTokens: 100, outputTokens: 10 }))
+    const embed = vi.fn(async () => ({
+      value: Array<number>(dimensions).fill(0.1),
+      inputTokens: 20,
+    }))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+
+    // The worker disappears during its paid request and another import takes the sticker's file.
+    analyze.mockReturnValueOnce(new Promise(() => {}))
+    void deliver(jobId)
+    await vi.waitFor(() => expect(analyze).toHaveBeenCalledOnce())
+    await importSquare(request, 'coral')
+    await store
+      .update(jobs)
+      .set({ lease_until: new Date(0) })
+      .where(eq(jobs.id, jobId))
+    const queue = await (await post('/jobs/sync', admin)).json()
+    expect(queue.items).toContainEqual(
+      expect.objectContaining({ id: jobId, state: 'running', redeliverable: true }),
+    )
+
+    // The owner checks the job first and records the charge. The same artwork then returns with
+    // a third set, so the failed job could be analyzed again.
+    const check = { id: jobId, action: 'check' }
+    const held = await request('/jobs/retry', check)
+    expect(held).toMatchObject({ state: 'held' })
+    await request('/usage/reconcile', { id: held.attempt_id, cost: 12 })
+    expect(await importSquare(request, 'cyan')).toBe(id)
+
+    // The admin still sees the stalled job. A tab from before this release sends only its ID.
+    const late = await post('/jobs/retry', admin, check)
+    const outdated = await post('/jobs/retry', admin, { id: jobId })
+    for (const [sent] of send.mock.calls.slice(1)) await deliver(sent)
+    expect({
+      late: late.status,
+      outdated: outdated.status,
+      deliveries: send.mock.calls.length - 1,
+      analyses: analyze.mock.calls.length - 1,
+    }).toEqual({ late: 409, outdated: 400, deliveries: 0, analyses: 0 })
+
+    await request('/jobs/retry', { id: jobId, action: 'retry' })
+    expect(send).toHaveBeenCalledTimes(2)
+    await deliver(jobId)
+    expect(analyze).toHaveBeenCalledTimes(2)
+    expect(await request('/stickers/history', { id })).toMatchObject([{ active: true }])
   })
 })
 
