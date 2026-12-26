@@ -23,7 +23,7 @@ export function CharacterCorrection({
 }: {
   value: AnalysisCharacter[]
   onChange: (value: AnalysisCharacter[]) => void
-  // The next subject as typed, which the review asks about before it closes.
+  // The next subject as typed. The review waits for it before publishing and asks before it closes.
   subject: string
   onSubject: (subject: string) => void
   label: string

@@ -241,6 +241,7 @@ export const en = {
     subjectName: 'Name of subject {number}',
     descriptionRequired: 'Write a description.',
     subjectRequired: 'Name each subject, or remove it.',
+    subjectNotAdded: 'Add the subject you typed, or clear it, before you continue.',
     keywordHint: 'One per line: up to 12 in each language, 64 characters each.',
     keywordCount: 'Remove {extra} to keep 12 or fewer.',
     keywordLength: '“{term}” is longer than 64 characters.',
@@ -252,6 +253,14 @@ export const en = {
     saved: 'Your corrections are saved as a proposal. Publish it to update search.',
     stale:
       'Nothing was saved because this sticker changed in another tab or job. The review now shows its latest state, so choose again.',
+    earlier: {
+      changed: 'This sticker changed while you were correcting it.',
+      kept: 'Your corrections are kept here until you use or discard them.',
+      use: 'Use my corrections',
+      discard: 'Discard my corrections',
+      waiting: 'Use or discard your corrections first.',
+      notReady: 'You can use them once the review is ready.',
+    },
     busy: 'This sticker has an unfinished job. Review or correct its analysis once the job completes.',
     unanalyzed: 'This sticker has no analysis yet.',
     kept: 'Not part of this review',

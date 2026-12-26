@@ -11,7 +11,7 @@ export function ReviewLegend({ review }: { review: AnalysisReview }) {
   const r = messages.review
   const { base, review: proposal } = review
   if (base === undefined) return null
-  const whole = !review.readOnly && proposal !== undefined && review.changed.length > 0
+  const whole = review.editable && proposal !== undefined && review.changed.length > 0
   const current = (
     <VersionHeading
       label={r.current}

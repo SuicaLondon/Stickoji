@@ -2,6 +2,7 @@ import { useI18n } from '../../hooks/app/use-i18n'
 import { useAnalysisReview } from '../../hooks/review/use-analysis-review'
 import type { Job, Sticker } from '../../types/api'
 import { SheetDialog } from '../ui/sheet-dialog'
+import { EarlierCorrections } from './earlier-corrections'
 import { ReviewBody } from './review-body'
 import { ReviewFooter } from './review-footer'
 import { ReviewLayout } from './review-layout'
@@ -35,6 +36,7 @@ export function AnalysisReview({
       )}
     >
       <ReviewLayout sticker={sticker}>
+        <EarlierCorrections review={review} />
         <ReviewBody review={review} sticker={sticker} job={job} />
       </ReviewLayout>
     </SheetDialog>
