@@ -48,13 +48,8 @@ export function IdentityActions({
           size="sm"
           unavailable={isReference || referencesFull}
           title={referenceReason}
-          busy={updating && state.update.variables?.referenceStickerIds !== undefined}
-          onClick={() =>
-            state.update.mutate({
-              id: character.id,
-              referenceStickerIds: [...character.referenceStickerIds, sticker.id],
-            })
-          }
+          busy={updating && state.update.variables?.newReference !== undefined}
+          onClick={() => state.update.mutate({ id: character.id, newReference: sticker.id })}
         >
           {referenceLabel}
         </Button>

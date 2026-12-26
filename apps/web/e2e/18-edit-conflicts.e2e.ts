@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { binding } from '../src/testing/fixtures'
 import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
@@ -683,6 +684,88 @@ test('a profile brings its question into view on Enter, and its saved version cl
   await takeSaved.click()
   await expect(name).toHaveValue('Theirs')
   await expect(error).toBeHidden()
+})
+
+// Opens what a sticker can do for its character. Changing `record` acts as another admin, and a
+// save replaces the whole list of references, as in the API.
+async function openIdentity(page: Page) {
+  const server = await mockDashboard(page)
+  const [record] = server['/characters']
+  await page.route(api + '/characters/bindings', (route) =>
+    route.fulfill({ json: [binding('mochi', 'cat', { manual: 'include' })] }),
+  )
+  let saves = 0
+  await page.route(api + '/characters/update', (route) => {
+    saves += 1
+    return route.fulfill({ json: Object.assign(record, route.request().postDataJSON()) })
+  })
+  await page.goto('/#/library?sticker=cat')
+  const inspector = page.getByRole('complementary')
+  const button = (name: string) => inspector.getByRole('button', { name, exact: true })
+  await button('More for Mochi').click()
+  // The page is still loading. A test's own refresh must not join that read.
+  await refocus(page, '/characters')
+  return {
+    server,
+    record,
+    saves: () => saves,
+    add: button('Add as reference'),
+    added: button('Reference'),
+    full: inspector.getByText('Mochi already has 8 references.'),
+    // A list that fails to load has an alert of its own, with a button to retry.
+    error: inspector.getByRole('alert').filter({ hasNot: page.getByRole('button') }),
+  }
+}
+
+test('adding a reference keeps one that was added elsewhere', async ({ page }) => {
+  const { record, add, added } = await openIdentity(page)
+  record.referenceStickerIds = ['dog']
+  await add.click()
+  await expect(added).toBeVisible()
+  expect(record.referenceStickerIds).toEqual(['dog', 'cat'])
+})
+
+test('references that were filled up elsewhere take no more and say so', async ({ page }) => {
+  const { record, saves, add, full } = await openIdentity(page)
+  record.referenceStickerIds = ['1', '2', '3', '4', '5', '6', '7', '8']
+  await add.click()
+  await expect(full).toBeVisible()
+  await expect(add).toHaveAttribute('aria-disabled', 'true')
+  await expect(add).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+})
+
+test('a sticker that was made a reference elsewhere is not added again', async ({ page }) => {
+  const { record, saves, add, added } = await openIdentity(page)
+  record.referenceStickerIds = ['dog', 'cat']
+  await add.click()
+  await expect(added).toBeVisible()
+  await expect(added).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+})
+
+test('a failed read before adding a reference saves nothing', async ({ page }) => {
+  const { record, saves, add, added, error } = await openIdentity(page)
+  record.referenceStickerIds = ['dog']
+  const outage = await fail(page, '/characters')
+  await add.click()
+  await expect(error).toBeVisible()
+  await expect(add).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+  await outage.dispose()
+  await add.click()
+  await expect(added).toBeVisible()
+  await expect(error).toBeHidden()
+  expect(record.referenceStickerIds).toEqual(['dog', 'cat'])
+})
+
+test('a character deleted elsewhere takes no reference', async ({ page }) => {
+  const { server, saves, add, error } = await openIdentity(page)
+  server['/characters'] = []
+  await add.click()
+  await expect(error).toContainText('no longer exists')
+  await expect(add).toBeHidden()
+  expect(saves()).toBe(0)
 })
 
 test('the keyboard alone reaches the question and its answers', async ({ page }) => {

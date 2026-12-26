@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, get, post } from '../../api/client'
+import { post } from '../../api/client'
 import type { Character, CharacterDraft } from '../../types/api'
 import {
   blankValues,
@@ -24,7 +24,7 @@ import { toggled } from '../../utils/shared/list'
 import { useAction } from '../app/use-action'
 import { routeHref } from '../app/use-route'
 import { useLeaveFor, useUnsaved } from '../app/use-unsaved'
-import { charactersQuery, profileKeys, useBindStickers, useCreateCharacter } from './use-characters'
+import { profileKeys, readCharacter, useBindStickers, useCreateCharacter } from './use-characters'
 
 // Where a new character was started: a collection's page or a sticker's inspector. The form
 // returns there after saving or cancelling.
@@ -100,11 +100,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // The API replaces every field it receives, so this reads the profile first. If an edited field
   // changed to something this form has not shown yet, nothing is saved and the result is false.
   const update = useAction(async ({ profile, base, values }: ProfileEdit) => {
-    // Read it here: a refetch that gets interrupted resolves with the older profile instead.
-    const list = await get('/characters')
-    client.setQueryData(charactersQuery.queryKey, list)
-    const now = list.find(({ id }) => id === profile.id)
-    if (!now) throw new ApiError(404, 'Record not found.')
+    const now = await readCharacter(client, profile.id)
     if (conflicts(base, values, valuesOf(now), valuesOf(profile)).length > 0) return false
     await post('/characters/update', updateRequest(profile.id, base, values))
     settle()
