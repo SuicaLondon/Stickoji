@@ -272,3 +272,145 @@ test('another account after a failed check sees nothing of the last one', async 
   await expect(page.getByRole('link', { name: 'Library', exact: true })).toBeVisible()
   await expect(link).toHaveValue('')
 })
+
+// Saves a character started from a sticker. The API accepts it, but the given refresh, which comes
+// before the link to that sticker, waits until the returned function runs. `linkedBy` lists the
+// accounts that linked it.
+async function saveFromSticker(page: Page, refreshed: string) {
+  const server = await dashboard(page)
+  await page.goto('/#/characters?character=new&sticker=dog')
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await name.fill('Bao')
+  await refocus(page, '/characters')
+  const refresh = await hold(page, refreshed)
+  await page.route(api + '/characters', (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const bao = character('bao', route.request().postDataJSON())
+    server['/characters'].push(bao)
+    return route.fulfill({ json: bao })
+  })
+  const linkedBy: string[] = []
+  await page.route(api + '/characters/stickers', (route) => {
+    const { userId } = (server['/auth/session'] as ReturnType<typeof signedInAs>).account
+    // The API refuses a change that names another account than its session has.
+    const shown = route.request().headers()['x-dashboard-account']
+    if (shown && shown !== userId)
+      return route.fulfill({ status: 403, json: { error: 'Signed in with another account.' } })
+    linkedBy.push(userId)
+    return route.fulfill({ json: { ok: true } })
+  })
+  const refreshing = page.waitForRequest(
+    (request) => request.url() === api + refreshed && request.method() === 'GET',
+  )
+  await button(page, 'Save character').click()
+  await refreshing
+  return { server, name, refresh, linkedBy }
+}
+
+// What another tab of the dashboard sends.
+const tell = (page: Page, message: 'check' | 'logout') =>
+  page.evaluate((text) => new BroadcastChannel('stickoji:session').postMessage(text), message)
+
+// The check hides the page, which cancels one of these refreshes at once. The other one waits for
+// the account.
+for (const refreshed of ['/characters', '/characters/bindings']) {
+  test(`another account does not link a character saved before it signed in: ${refreshed}`, async ({
+    page,
+  }) => {
+    const { server, name, refresh, linkedBy } = await saveFromSticker(page, refreshed)
+    server['/auth/session'] = signedInAs('789')
+    const reloaded = page.waitForRequest(api + '/stickers/sync')
+    await tell(page, 'check')
+    await reloaded
+    refresh()
+    // The address stays, and the form there starts over.
+    await expect(name).toHaveValue('')
+    expect(linkedBy).toEqual([])
+  })
+
+  test(`a character is still linked after a check finds the same account: ${refreshed}`, async ({
+    page,
+  }) => {
+    const { refresh, linkedBy } = await saveFromSticker(page, refreshed)
+    const checked = page.waitForResponse(api + '/auth/session')
+    await tell(page, 'check')
+    await checked
+    refresh()
+    await expect(page).toHaveURL('/#/library?sticker=dog')
+    expect(linkedBy).toEqual(['456'])
+  })
+}
+
+test('a character saved before its session ended is not linked by the next one', async ({
+  page,
+}) => {
+  const { server, linkedBy } = await saveFromSticker(page, '/characters')
+  server['/auth/session'] = signedInAs('789')
+  await tell(page, 'logout')
+  await expect(page.getByRole('link', { name: 'Sign in with Telegram' })).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(linkedBy).toEqual([])
+})
+
+// Saving a reference reads the character first, and the account can change before that is answered.
+async function openReference(page: Page) {
+  const server = await dashboard(page)
+  await reply(page, '/characters/bindings', [binding('mochi', 'cat', { manual: 'include' })])
+  const saved: unknown[] = []
+  await page.route(api + '/characters/update', (route) => {
+    saved.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#/library?sticker=cat')
+  const more = button(page, 'More for Mochi')
+  await more.click()
+  await refocus(page, '/characters')
+  async function add() {
+    const reading = page.waitForRequest(api + '/characters')
+    await button(page, 'Add as reference').click()
+    await reading
+  }
+  // The page of the other account loads its own stickers.
+  const replaced = () => page.waitForRequest(api + '/stickers/sync')
+  async function expectNothingSaved() {
+    await expect(more).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(saved).toEqual([])
+  }
+  return { server, add, replaced, expectNothingSaved }
+}
+
+test('a reference another account was adding is not saved', async ({ page }) => {
+  const { server, add, replaced, expectNothingSaved } = await openReference(page)
+  const read = await hold(page, '/characters')
+  await add()
+  server['/auth/session'] = signedInAs('789')
+  const next = replaced()
+  await tell(page, 'check')
+  await next
+  read()
+  await expectNothingSaved()
+})
+
+// The page stays for a moment after the check has found the other account.
+test('a reference added while another account takes over the page is not saved', async ({
+  page,
+}) => {
+  await page.clock.install({ time: '2026-12-01T00:00:00Z' })
+  const { server, add, replaced, expectNothingSaved } = await openReference(page)
+  // The API would refuse these to the old page, and that hides it.
+  const syncs = await Promise.all(['/stickers/sync', '/jobs/sync'].map((path) => hold(page, path)))
+  server['/auth/session'] = signedInAs('789')
+  await page.clock.pauseAt('2026-12-01T00:10:00Z')
+  const checked = page.waitForResponse(api + '/auth/session')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await (await checked).finished()
+  const read = await hold(page, '/characters')
+  await add()
+  const next = replaced()
+  await page.clock.resume()
+  await next
+  read()
+  for (const release of syncs) release()
+  await expectNothingSaved()
+})

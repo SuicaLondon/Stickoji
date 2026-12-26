@@ -4,7 +4,9 @@ import {
   type QueryKey,
   type UseMutationResult,
 } from '@tanstack/react-query'
-import { useCallback, useRef } from 'react'
+import { useCallback, useContext, useRef } from 'react'
+import { assertAccount } from '../../api/client'
+import { AccountContext } from './use-access'
 import { useGone } from './use-gone'
 
 type Callbacks<Output> = { onSuccess?: (output: Output) => void; onSettled?: () => void }
@@ -40,17 +42,22 @@ export function useReliableCallbacks<Input, Output>(
   return { ...mutation, mutate, reset: forget }
 }
 
-// A mutation that refreshes the given queries once it settles, whether it succeeded or failed.
+// A mutation that refreshes the given queries once it settles, whether it succeeded or failed. It
+// can be the next step of an earlier one, so it only starts for the account of its component.
 export function useAction<Input, Output>(
   run: (input: Input) => Promise<Output>,
   invalidate: readonly QueryKey[],
   mutationKey?: QueryKey,
 ) {
   const client = useQueryClient()
+  const userId = useContext(AccountContext)?.userId
   return useReliableCallbacks(
     useMutation({
       mutationKey,
-      mutationFn: run,
+      mutationFn: async (input: Input) => {
+        assertAccount(userId)
+        return run(input)
+      },
       onSettled: () =>
         Promise.all(invalidate.map((queryKey) => client.invalidateQueries({ queryKey }))),
     }),

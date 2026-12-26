@@ -3,12 +3,20 @@ import {
   Activity,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
   type ReactNode,
 } from 'react'
-import { abortRequests, accessDenied, get, logout, sessionExpired } from '../../api/client'
+import {
+  abortRequests,
+  accessDenied,
+  get,
+  logout,
+  sessionExpired,
+  setAccount,
+} from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { AccountContext } from '../../hooks/app/use-access'
 import { useEscape } from '../../hooks/app/use-escape'
@@ -78,10 +86,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return current
     },
   })
+  const account = session.data?.account
+  // A change names the account whose page it comes from, so this follows the page and not the check.
+  // The requests of a new page start in its effects, which run after this.
+  useLayoutEffect(() => setAccount(account?.userId))
 
   function endSession(expired: boolean) {
     void client.cancelQueries()
     clearPrivateData()
+    setAccount(undefined)
     client.setQueryData(keys.session, signedOut)
     window.history.replaceState(window.history.state, '', '/')
     if (expired) setStatus('expired')
@@ -138,7 +151,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (session.isPending) return loading
   let retry: (() => void) | undefined
   if (session.isError) retry = () => void session.refetch()
-  const account = session.data?.account
   if (!account && session.data?.mode !== 'local')
     return <SignIn retry={retry} expired={status === 'expired'} />
   let cover: ReactNode

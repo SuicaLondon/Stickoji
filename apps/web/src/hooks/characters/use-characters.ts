@@ -5,10 +5,12 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
-import { ApiError, get, post } from '../../api/client'
+import { useContext } from 'react'
+import { ApiError, assertAccount, get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type { BindingMode, CharacterInput, CharacterUpdate, DraftRequest } from '../../types/api'
 import { limits } from '../../utils/characters/character-form'
+import { AccountContext } from '../app/use-access'
 import { useAction } from '../app/use-action'
 import type { CatalogReadOptions } from '../collections/use-collections'
 
@@ -63,10 +65,13 @@ export const useCreateCharacter = (onAccepted: () => void) =>
 // that has the sticker already, or no room for it, stays as it is.
 export function useUpdateCharacter() {
   const client = useQueryClient()
+  const userId = useContext(AccountContext)?.userId
   return useProfileAction(
     async ({ newReference, ...input }: CharacterUpdate & { newReference?: string }) => {
       if (newReference !== undefined) {
         const { referenceStickerIds: now } = await readCharacter(client, input.id)
+        // Another account can have signed in since, and a read names none.
+        assertAccount(userId)
         if (now.includes(newReference) || now.length >= limits.references) return
         input.referenceStickerIds = [...now, newReference]
       }
