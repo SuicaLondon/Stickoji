@@ -101,6 +101,202 @@ for (const lookup of lookups)
     await expect(section.getByRole('alert')).toHaveCount(0)
   })
 
+// Another admin excludes the sticker from Daily replies. Only one lookup brings that at first.
+const viaSet = /^Daily replies\s*via followed set\s*searchable$/
+const excluded = /^Daily replies\s*excluded here$/
+
+for (const lookup of ['/collections', '/scope'])
+  test(`an exclusion half known after a failed ${lookup} keeps the last answer`, async ({
+    page,
+  }) => {
+    const server = await mockDashboard(page)
+    await page.goto('/#/library?sticker=cat')
+    const section = memberships(page)
+    const rows = section.getByRole('listitem')
+    await expect(rows).toHaveText([viaSet])
+
+    server['/collections'][0].overrides = [{ stickerId: 'cat', mode: 'exclude' }]
+    server['/scope'][0].stickerIds = []
+    const outage = await fail(page, lookup)
+    await refocus(page, lookup)
+    const failure = section.getByRole('alert')
+    await expect(failure).toContainText(
+      'The collections that list this sticker could not be loaded.',
+    )
+    await expect(rows).toHaveText([viaSet])
+
+    // Opened again, it has no earlier answer to show.
+    await page.goto('/#/library')
+    await expect(section).toHaveCount(0)
+    await page.goto('/#/library?sticker=cat')
+    await expect(failure).toBeVisible()
+    await expect(rows).toHaveCount(0)
+    await expect(section).not.toContainText('Not in any collection')
+
+    // Opening it asked again, and that has to fail as well before the outage ends.
+    const retry = section.getByRole('button', { name: 'Retry' })
+    await expect(retry).toBeEnabled()
+    await outage.dispose()
+    await retry.click()
+    await expect(rows).toHaveText([excluded])
+    await expect(failure).toHaveCount(0)
+  })
+
+test('an exclusion made between two lookups keeps the last answer until both name it', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/library?sticker=cat')
+  const section = memberships(page)
+  const rows = section.getByRole('listitem')
+  await expect(rows).toHaveText([viaSet])
+
+  // The members were read just before the exclusion, and its rule just after.
+  server['/collections'][0].overrides = [{ stickerId: 'cat', mode: 'exclude' }]
+  await refocus(page, '/collections')
+  await expect(section.getByRole('alert')).toBeVisible()
+  await expect(rows).toHaveText([viaSet])
+
+  server['/scope'][0].stickerIds = []
+  await section.getByRole('button', { name: 'Retry' }).click()
+  await expect(rows).toHaveText([excluded])
+  await expect(section.getByRole('alert')).toHaveCount(0)
+})
+
+test('one retry also finds an exclusion made since the members failed to load', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  const outage = await fail(page, '/scope')
+  await page.goto('/#/library?sticker=cat')
+  const section = memberships(page)
+  const failure = section.getByRole('alert')
+  await expect(failure).toBeVisible()
+
+  server['/collections'][0].overrides = [{ stickerId: 'cat', mode: 'exclude' }]
+  server['/scope'][0].stickerIds = []
+  await outage.dispose()
+  await section.getByRole('button', { name: 'Retry' }).click()
+  await expect(section.getByRole('listitem')).toHaveText([excluded])
+  await expect(failure).toHaveCount(0)
+})
+
+// Another admin stops Daily replies from following the set, its only rule for the sticker.
+for (const [first, second] of [
+  ['/sets', '/collections'],
+  ['/collections', '/sets'],
+])
+  test(`a set unfollowed before the members fail to load keeps the last answer: ${first} first`, async ({
+    page,
+  }) => {
+    const server = await mockDashboard(page)
+    await page.goto('/#/library?sticker=cat')
+    const section = memberships(page)
+    const rows = section.getByRole('listitem')
+    await expect(rows).toHaveText([viaSet])
+
+    server['/collections'][0].sets = []
+    server['/scope'][0].stickerIds = []
+    const outage = await fail(page, '/scope')
+    const release = await hold(page, second)
+    await refocus(page, first)
+    // The page takes a moment to show it.
+    await page.waitForTimeout(300)
+    release()
+    await expect(section.getByRole('alert')).toBeVisible()
+    await expect(rows).toHaveText([viaSet])
+
+    await outage.dispose()
+    await section.getByRole('button', { name: 'Retry' }).click()
+    await expect(section).toContainText('Not in any collection. It cannot appear in search.')
+    await expect(rows).toHaveCount(0)
+    await expect(section.getByRole('alert')).toHaveCount(0)
+  })
+
+test('a set unfollowed after the members loaded keeps the last answer until they load again', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/library?sticker=cat')
+  const section = memberships(page)
+  const rows = section.getByRole('listitem')
+  await expect(rows).toHaveText([viaSet])
+
+  server['/collections'][0].sets = []
+  const rules = await Promise.all(['/sets', '/collections'].map((lookup) => hold(page, lookup)))
+  await refocus(page, '/scope')
+  for (const release of rules) release()
+  await expect(section.getByRole('alert')).toBeVisible()
+  await expect(rows).toHaveText([viaSet])
+
+  server['/scope'][0].stickerIds = []
+  await section.getByRole('button', { name: 'Retry' }).click()
+  await expect(section).toContainText('Not in any collection. It cannot appear in search.')
+  await expect(rows).toHaveCount(0)
+  await expect(section.getByRole('alert')).toHaveCount(0)
+})
+
+// An unfollow made here reads the rules and the members again, but not the sets.
+for (const failing of [false, true])
+  test(`a sticker opened after its set was unfollowed here is not searchable: members failing ${failing}`, async ({
+    page,
+  }) => {
+    const server = await mockDashboard(page)
+    await page.route(api + '/collections/set', (route) => {
+      server['/collections'][0].sets = []
+      server['/scope'][0].stickerIds = []
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.goto('/#/collections?collection=daily')
+    const unfollow = page.getByRole('button', { name: 'Unfollow Cats' })
+    await expect(unfollow).toBeVisible()
+    if (failing) await fail(page, '/scope')
+    const release = await hold(page, '/scope')
+    const rules = page.waitForResponse(api + '/collections')
+    await unfollow.click()
+    await rules
+
+    await page.goto('/#/library?sticker=cat')
+    const section = memberships(page)
+    await expect(section.getByRole('status')).toBeVisible()
+    release()
+    if (failing) await expect(section.getByRole('alert')).toBeVisible()
+    else await expect(section).toContainText('Not in any collection. It cannot appear in search.')
+    await expect(section.getByRole('listitem')).toHaveCount(0)
+  })
+
+test('a collection found by half a refresh replaces the search warning at once', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/library?sticker=dog')
+  const section = memberships(page)
+  await expect(section).toContainText('Not in any collection')
+
+  server['/collections'][0].overrides = [{ stickerId: 'dog', mode: 'include' }]
+  server['/scope'][0].stickerIds.push('dog')
+  await hold(page, '/sets')
+  await refocus(page, '/scope')
+  const included = /^Daily replies\s*directly included\s*searchable$/
+  await expect(section.getByRole('listitem')).toHaveText([included])
+})
+
+test('a sticker added after the rules loaded is searchable once its members load', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/library?sticker=dog')
+  const section = memberships(page)
+  await expect(section).toContainText('Not in any collection')
+
+  const release = await hold(page, '/scope')
+  await refocus(page, '/collections')
+  server['/scope'][0].stickerIds.push('dog')
+  release()
+  await expect(section.getByRole('listitem')).toHaveText([/^Daily replies\s*searchable$/])
+  await expect(section.getByRole('alert')).toHaveCount(0)
+})
+
 test('a sticker in no collection opens with its search warning, and a failed refresh keeps it', async ({
   page,
 }) => {
@@ -168,6 +364,27 @@ test.describe('a sticker another admin just imported', () => {
     await expect(section).not.toContainText('Not in')
 
     for (const release of releases) release()
+    await expect(section.getByRole('listitem')).toHaveText([/^Daily replies.*searchable$/])
+    await expect(section.getByRole('status')).toHaveCount(0)
+  })
+
+  test('is not called unassigned while only its members still load', async ({ page }) => {
+    const [answerSets, answerRules, answerMembers] = await Promise.all(
+      lookups.map((lookup) => hold(page, lookup)),
+    )
+    await refocus(page, '/stickers/sync')
+    await page.goto('/#/library?sticker=owl')
+    const section = memberships(page)
+    // The rules arrive before the set that they follow.
+    const rules = page.waitForResponse(api + '/collections')
+    answerRules()
+    await rules
+    answerSets()
+    await expect(section).toContainText('Owls')
+    await expect(section.getByRole('status')).toHaveText('Loading…')
+    await expect(section).not.toContainText('Not in')
+
+    answerMembers()
     await expect(section.getByRole('listitem')).toHaveText([/^Daily replies.*searchable$/])
     await expect(section.getByRole('status')).toHaveCount(0)
   })
