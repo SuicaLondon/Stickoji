@@ -1,7 +1,14 @@
-import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
-import { get, post } from '../../api/client'
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
+import { ApiError, get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type { BindingMode, CharacterInput, CharacterUpdate, DraftRequest } from '../../types/api'
+import { limits } from '../../utils/characters/character-form'
 import { useAction } from '../app/use-action'
 import type { CatalogReadOptions } from '../collections/use-collections'
 
@@ -12,6 +19,16 @@ export const charactersQuery = queryOptions({
 
 export const useCharacters = (options?: CatalogReadOptions) =>
   useQuery({ ...charactersQuery, ...options })
+
+// The character as it is now, for a save that builds on what others saved. Not a refetch, because
+// one that gets interrupted resolves with the older profile instead.
+export async function readCharacter(client: QueryClient, id: string) {
+  const list = await get('/characters')
+  client.setQueryData(charactersQuery.queryKey, list)
+  const now = list.find((character) => character.id === id)
+  if (!now) throw new ApiError(404, 'Record not found.')
+  return now
+}
 
 export const useCharacterBindings = () =>
   useQuery({
@@ -42,8 +59,21 @@ const useProfileAction = <Input, Output>(
 export const useCreateCharacter = (onAccepted: () => void) =>
   useProfileAction((input: CharacterInput) => post('/characters', input), onAccepted)
 
-export const useUpdateCharacter = (onAccepted?: () => void) =>
-  useProfileAction((input: CharacterUpdate) => post('/characters/update', input), onAccepted)
+// The API replaces the whole list of references, so `newReference` joins the list as it is now. One
+// that has the sticker already, or no room for it, stays as it is.
+export function useUpdateCharacter() {
+  const client = useQueryClient()
+  return useProfileAction(
+    async ({ newReference, ...input }: CharacterUpdate & { newReference?: string }) => {
+      if (newReference !== undefined) {
+        const { referenceStickerIds: now } = await readCharacter(client, input.id)
+        if (now.includes(newReference) || now.length >= limits.references) return
+        input.referenceStickerIds = [...now, newReference]
+      }
+      await post('/characters/update', input)
+    },
+  )
+}
 
 export const useDeleteCharacter = (onAccepted: () => void) =>
   useProfileAction((id: string) => post('/characters/delete', { id }), onAccepted)

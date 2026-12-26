@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { binding } from '../src/testing/fixtures'
 import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
@@ -557,17 +558,188 @@ test('a variant accepted during a session check closes its form', async ({ page 
   await expect(page.getByRole('heading', { name: 'Tiger suit' })).toBeVisible()
 })
 
-test('a profile brings its question into view on Enter, and its saved version clears an old error', async ({
-  page,
-}) => {
+// Opens a character's profile in its form. Changing `record` acts as another admin, and a save
+// replaces only the fields it sends, as in the API.
+async function openProfile(page: Page, session?: unknown) {
   const server = await mockDashboard(page)
+  if (session) server['/auth/session'] = session
+  const [record] = server['/characters']
+  await page.route(api + '/characters/update', (route) =>
+    route.fulfill({ json: Object.assign(record, route.request().postDataJSON()) }),
+  )
   await page.goto('/#/characters?character=mochi&edit=profile')
   const main = page.getByRole('main')
   const name = main.getByRole('textbox', { name: 'Name' })
-  const keepMine = main.getByRole('button', { name: 'Keep my version' })
-  const takeSaved = main.getByRole('button', { name: 'Use the saved version' })
+  await expect(name).toHaveValue('Mochi')
+  // The page is still loading. A test's own refresh must not join that read.
+  await refocus(page, '/characters')
+  const button = (label: string) => main.getByRole('button', { name: label, exact: true })
+  return {
+    record,
+    name,
+    save: button('Save changes'),
+    edit: main.getByRole('link', { name: 'Edit profile' }),
+    question: main.getByText('Name also changed somewhere else'),
+    keepMine: button('Keep my version'),
+    takeSaved: button('Use the saved version'),
+    error: main.getByRole('alert'),
+  }
+}
+
+test('a profile field changed on both sides is replaced only once you choose to', async ({
+  page,
+}) => {
+  const { record, name, edit, question, keepMine, takeSaved } = await openProfile(page)
   await name.fill('Mine')
-  server['/characters'][0].name = 'Theirs'
+  Object.assign(record, { name: 'Theirs', species: 'Rabbit', aliases: ['Momo'] })
+  await name.press('Enter')
+  await expect(question).toBeVisible()
+  // The answers start below the visible page. Focus stays, so another Enter gives none of them.
+  for (const answer of [keepMine, takeSaved]) await expect(answer).toBeInViewport({ ratio: 1 })
+  await expect(name).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveValue('Mine')
+  expect(record.name).toBe('Theirs')
+  await keepMine.click()
+  await expect(edit).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(record).toMatchObject({ name: 'Mine', species: 'Rabbit', aliases: ['Momo'] })
+})
+
+test('keeping your profile asks again only when it changed once more', async ({ page }) => {
+  const { record, name, save, edit, question, keepMine } = await openProfile(page)
+  await name.fill('Mine')
+  record.name = 'Theirs'
+  await save.click()
+  await expect(keepMine).toBeEnabled()
+  record.name = 'Theirs again'
+  const read = await hold(page, '/characters')
+  await keepMine.click()
+  await expect(keepMine).toHaveAttribute('aria-busy', 'true')
+  read()
+  await expect(keepMine).toBeEnabled()
+  await expect(question).toBeVisible()
+  expect(record.name).toBe('Theirs again')
+  // The other admin takes it back.
+  record.name = 'Mochi'
+  await keepMine.click()
+  await expect(edit).toBeVisible()
+  expect(record.name).toBe('Mine')
+})
+
+test('typing back to the text a profile started from does not answer the question', async ({
+  page,
+}) => {
+  const { record, name, save, question, takeSaved } = await openProfile(page)
+  await name.fill('Mochis')
+  record.name = 'Theirs'
+  await refocus(page, '/characters')
+  await expect(question).toBeVisible()
+  await name.press('Backspace')
+  await expect(name).toHaveValue('Mochi')
+  await expect(question).toBeVisible()
+  // Save waits for the answer, and Enter leads to it.
+  await name.press('Enter')
+  await expect(takeSaved).toBeInViewport({ ratio: 1 })
+  await name.pressSequentially(' Mouse')
+  await expect(name).toHaveValue('Mochi Mouse')
+  await expect(question).toBeVisible()
+  expect(record.name).toBe('Theirs')
+  await takeSaved.click()
+  await expect(name).toHaveValue('Theirs')
+  await expect(save).toBeDisabled()
+  // Writing on from there clashes with nothing.
+  await name.fill('Theirs too')
+  await expect(save).toBeEnabled()
+  await expect(question).toBeHidden()
+})
+
+test('keeping the text a profile started from saves it again', async ({ page }) => {
+  const { record, name, edit, question, keepMine } = await openProfile(page)
+  await name.fill('Mochis')
+  Object.assign(record, { name: 'Theirs', species: 'Rabbit' })
+  await refocus(page, '/characters')
+  await expect(question).toBeVisible()
+  await name.press('Backspace')
+  await expect(name).toHaveValue('Mochi')
+  await keepMine.click()
+  await expect(edit).toBeVisible()
+  expect(record).toMatchObject({ name: 'Mochi', species: 'Rabbit' })
+})
+
+test('a failed read or save leaves a profile as it is and keeps your edits', async ({ page }) => {
+  const { record, name, save, edit, error } = await openProfile(page)
+  await name.fill('Mine')
+  record.species = 'Rabbit'
+  for (const path of ['/characters', '/characters/update']) {
+    const outage = await fail(page, path)
+    const refused = page.waitForResponse(api + path)
+    await save.click()
+    await refused
+    await expect(error).toBeVisible()
+    await expect(save).toBeEnabled()
+    await expect(name).toHaveValue('Mine')
+    expect(record).toMatchObject({ name: 'Mochi', species: 'Rabbit' })
+    await outage.dispose()
+  }
+  await save.click()
+  await expect(edit).toBeVisible()
+  expect(record).toMatchObject({ name: 'Mine', species: 'Rabbit' })
+})
+
+test('Save keeps focus while a saved profile refreshes', async ({ page }) => {
+  const { name, save, edit } = await openProfile(page)
+  const refreshed = await hold(page, '/characters/bindings')
+  await name.fill('Mine')
+  await save.press('Enter')
+  // The form shows what is saved now, and one list is still on its way.
+  await expect(page.getByRole('heading', { name: 'Edit “Mine”' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeFocused()
+  refreshed()
+  await expect(edit).toBeVisible()
+})
+
+test('Save finishes an edit that was saved although its answer was lost', async ({ page }) => {
+  const { record, name, save, edit, error } = await openProfile(page)
+  let saves = 0
+  await page.route(api + '/characters/update', (route) => {
+    saves += 1
+    Object.assign(record, route.request().postDataJSON())
+    return route.abort()
+  })
+  await name.fill('Mine')
+  await save.click()
+  await expect(error).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Edit “Mine”' })).toBeVisible()
+  await save.click()
+  await expect(edit).toBeVisible()
+  expect(saves).toBe(1)
+})
+
+test('a session check during the read before a save loses neither profile', async ({ page }) => {
+  const { record, name, save, question } = await openProfile(page, signedIn)
+  await name.fill('Mine')
+  record.name = 'Theirs'
+  const read = await hold(page, '/characters')
+  const reading = page.waitForRequest(api + '/characters')
+  await save.click()
+  await reading
+  const finish = await recheck(page)
+  const answered = page.waitForResponse(api + '/characters')
+  read()
+  await answered
+  finish()
+  await expect(question).toBeVisible()
+  await expect(name).toHaveValue('Mine')
+  expect(record.name).toBe('Theirs')
+})
+
+test('a profile brings its question into view on Enter, and its saved version clears an old error', async ({
+  page,
+}) => {
+  const { record, name, keepMine, takeSaved, error } = await openProfile(page)
+  await name.fill('Mine')
+  record.name = 'Theirs'
   await refocus(page, '/characters')
   await expect(keepMine).toBeVisible()
   await expect(keepMine).not.toBeInViewport()
@@ -577,10 +749,92 @@ test('a profile brings its question into view on Enter, and its saved version cl
 
   await fail(page, '/characters/update')
   await keepMine.click()
-  await expect(main.getByRole('alert')).toBeVisible()
+  await expect(error).toBeVisible()
   await takeSaved.click()
   await expect(name).toHaveValue('Theirs')
-  await expect(main.getByRole('alert')).toBeHidden()
+  await expect(error).toBeHidden()
+})
+
+// Opens what a sticker can do for its character. Changing `record` acts as another admin, and a
+// save replaces the whole list of references, as in the API.
+async function openIdentity(page: Page) {
+  const server = await mockDashboard(page)
+  const [record] = server['/characters']
+  await page.route(api + '/characters/bindings', (route) =>
+    route.fulfill({ json: [binding('mochi', 'cat', { manual: 'include' })] }),
+  )
+  let saves = 0
+  await page.route(api + '/characters/update', (route) => {
+    saves += 1
+    return route.fulfill({ json: Object.assign(record, route.request().postDataJSON()) })
+  })
+  await page.goto('/#/library?sticker=cat')
+  const inspector = page.getByRole('complementary')
+  const button = (name: string) => inspector.getByRole('button', { name, exact: true })
+  await button('More for Mochi').click()
+  // The page is still loading. A test's own refresh must not join that read.
+  await refocus(page, '/characters')
+  return {
+    server,
+    record,
+    saves: () => saves,
+    add: button('Add as reference'),
+    added: button('Reference'),
+    full: inspector.getByText('Mochi already has 8 references.'),
+    // A list that fails to load has an alert of its own, with a button to retry.
+    error: inspector.getByRole('alert').filter({ hasNot: page.getByRole('button') }),
+  }
+}
+
+test('adding a reference keeps one that was added elsewhere', async ({ page }) => {
+  const { record, add, added } = await openIdentity(page)
+  record.referenceStickerIds = ['dog']
+  await add.click()
+  await expect(added).toBeVisible()
+  expect(record.referenceStickerIds).toEqual(['dog', 'cat'])
+})
+
+test('references that were filled up elsewhere take no more and say so', async ({ page }) => {
+  const { record, saves, add, full } = await openIdentity(page)
+  record.referenceStickerIds = ['1', '2', '3', '4', '5', '6', '7', '8']
+  await add.click()
+  await expect(full).toBeVisible()
+  await expect(add).toHaveAttribute('aria-disabled', 'true')
+  await expect(add).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+})
+
+test('a sticker that was made a reference elsewhere is not added again', async ({ page }) => {
+  const { record, saves, add, added } = await openIdentity(page)
+  record.referenceStickerIds = ['dog', 'cat']
+  await add.click()
+  await expect(added).toBeVisible()
+  await expect(added).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+})
+
+test('a failed read before adding a reference saves nothing', async ({ page }) => {
+  const { record, saves, add, added, error } = await openIdentity(page)
+  record.referenceStickerIds = ['dog']
+  const outage = await fail(page, '/characters')
+  await add.click()
+  await expect(error).toBeVisible()
+  await expect(add).not.toHaveAttribute('aria-busy')
+  expect(saves()).toBe(0)
+  await outage.dispose()
+  await add.click()
+  await expect(added).toBeVisible()
+  await expect(error).toBeHidden()
+  expect(record.referenceStickerIds).toEqual(['dog', 'cat'])
+})
+
+test('a character deleted elsewhere takes no reference', async ({ page }) => {
+  const { server, saves, add, error } = await openIdentity(page)
+  server['/characters'] = []
+  await add.click()
+  await expect(error).toContainText('no longer exists')
+  await expect(add).toBeHidden()
+  expect(saves()).toBe(0)
 })
 
 test('the keyboard alone reaches the question and its answers', async ({ page }) => {

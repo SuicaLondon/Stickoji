@@ -16,6 +16,9 @@ export function EditorFooter({ form }: { form: CharacterForm }) {
   if (form.character) saveLabel = m.saveEdit
   let waiting: string | undefined
   if (form.clashes.length > 0) waiting = m.conflict.waiting
+  // With nothing to save the button is disabled, but not while a save ends, since that would drop
+  // the focus, and not after an error, since the edits may be saved and only the answer lost.
+  const unchanged = form.character && !form.dirty && !form.saving && !form.error
   return (
     <div className="flex flex-wrap items-center gap-2 max-sm:*:grow">
       {form.character && (
@@ -28,7 +31,7 @@ export function EditorFooter({ form }: { form: CharacterForm }) {
       <Button
         type="submit"
         variant="primary"
-        disabled={!form.named || (form.character !== undefined && !form.dirty)}
+        disabled={!form.named || unchanged}
         unavailable={waiting !== undefined}
         title={waiting}
         busy={form.saving}

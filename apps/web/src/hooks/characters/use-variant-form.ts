@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ApiError, get, post } from '../../api/client'
+import { ApiError, post } from '../../api/client'
 import type { Character, Variant } from '../../types/api'
 import { same, withFields } from '../../utils/characters/character-form'
 import {
@@ -12,7 +12,7 @@ import {
 } from '../../utils/characters/variant-form'
 import { useAction } from '../app/use-action'
 import { useUnsaved } from '../app/use-unsaved'
-import { charactersQuery, profileKeys, useCharacters } from './use-characters'
+import { profileKeys, readCharacter, useCharacters } from './use-characters'
 
 // The form for a new variant or a saved one. Like the profile form, it shows and keeps what was
 // saved elsewhere in every field left alone, and asks about a field changed on both sides.
@@ -27,12 +27,11 @@ export function useVariantForm(
   // The variant as last saved, and what each field held when its edit began.
   const [saved, setSaved] = useState(values)
   const [base, setBase] = useState(values)
-  function savedIn(list: Character[] | undefined) {
-    const variants = list?.find(({ id }) => id === characterId)?.variants
-    const found = variants?.find(({ id }) => id === variant?.id)
+  function savedIn(character: Character | undefined) {
+    const found = character?.variants?.find(({ id }) => id === variant?.id)
     if (found) return variantValues(found)
   }
-  const latest = savedIn(characters.data)
+  const latest = savedIn(characters.data?.find(({ id }) => id === characterId))
   // Only a new saved version moves the fields left alone. Typing back to the text a field started
   // from must not swap it under the cursor, or answer a question that is still open.
   if (latest && differing(latest, saved).length > 0) {
@@ -48,10 +47,7 @@ export function useVariantForm(
   const save = useAction(async (form: Record<'base' | 'saved' | 'values', VariantValues>) => {
     let { values } = form
     if (variant) {
-      // Read it here: a refetch that gets interrupted resolves with the older variant instead.
-      const list = await get('/characters')
-      client.setQueryData(charactersQuery.queryKey, list)
-      const now = savedIn(list)
+      const now = savedIn(await readCharacter(client, characterId))
       if (!now) throw new ApiError(404, 'Record not found.')
       values = followed(values, form.saved, now)
       if (differing(now, form.base, form.saved, values).length > 0) return false
