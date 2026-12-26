@@ -22,9 +22,15 @@ export function publishedBy(
       copy('variantIds')
     }
   }
-  if (decision.edits !== undefined) Object.assign(merged, editedFields(decision.edits))
-  return merged
+  if (decision.edits === undefined) return merged
+  return correctedBy(merged, decision.edits)
 }
+
+// A version with corrections in place of its own fields.
+export const correctedBy = (version: Analysis, edits: Edits): Analysis => ({
+  ...version,
+  ...editedFields(edits),
+})
 
 // Corrections as the API reads them: labels lose their surrounding spaces, lettering keeps them.
 function editedFields(edits: Edits): Record<string, unknown> {

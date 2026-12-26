@@ -8,15 +8,19 @@ import {
   correct,
   decisionOf,
   discardCorrection,
+  draftFrom,
   editsOf,
   emptyDraft,
   invalidFields,
   isEdited,
+  leavesOutSubject,
   linesOf,
   motionOf,
   resultOf,
   sourceOf,
   startCorrection,
+  typedEdits,
+  typeSubject,
   valuesOf,
   versionOf,
   withProfileNames,
@@ -172,6 +176,50 @@ it('can lose a subject typed but not added, until its correction is discarded', 
   expect(isEdited(base, undefined, startCorrection(draft, 'text', 'current', base.text))).toBe(true)
   expect(isEdited(base, undefined, discardCorrection(draft, 'text'))).toBe(true)
   expect(isEdited(base, undefined, discardCorrection(draft, 'characters'))).toBe(false)
+})
+
+it('leaves out a typed subject until it is cleared or another version is chosen', () => {
+  const opened = startCorrection(emptyDraft, 'characters', 'proposal', candidate.characters)
+  const typed = typeSubject(opened, 'dog')
+  expect(leavesOutSubject(opened, true)).toBe(false)
+  expect(leavesOutSubject(typed, true)).toBe(true)
+  expect(leavesOutSubject(typeSubject(typed, ' '), true)).toBe(false)
+  expect(leavesOutSubject(discardCorrection(typed, 'characters'), true)).toBe(false)
+  const replaced = choose(typed, 'characters', 'proposal')
+  expect(leavesOutSubject(replaced, true)).toBe(false)
+  // Typing in the correction chooses it again.
+  expect(leavesOutSubject(typeSubject(replaced, 'dogs'), true)).toBe(true)
+})
+
+it('tells what was typed from what was only opened or picked', () => {
+  let draft = startCorrection(emptyDraft, 'text', 'proposal', candidate.text)
+  draft = choose(draft, 'description', 'current')
+  expect(typedEdits(base, candidate, draft)).toBeUndefined()
+  draft = correct(draft, 'tags', ['cat', 'nap'])
+  draft = choose(draft, 'tags', 'proposal')
+  const typed = { corrections: { tags: ['cat', 'nap'] }, subject: '' }
+  expect(typedEdits(base, candidate, draft)).toEqual(typed)
+  // Another review may already say the same.
+  expect(typedEdits(base, { ...candidate, tags: ['cat', 'nap'] }, typed)).toBeUndefined()
+  expect(typedEdits(base, candidate, { corrections: {}, subject: 'dog' })?.subject).toBe('dog')
+})
+
+it('starts another review from what was typed for an earlier one', () => {
+  const typed = { corrections: { tags: ['cat', 'nap'] }, subject: '' }
+  const correcting = draftFrom(typed, base, undefined)
+  expect(resultOf(base, undefined, correcting)).toEqual({ ...base, tags: ['cat', 'nap'] })
+  const other = { ...candidate, tags: ['sun'] }
+  const reviewing = draftFrom(typed, base, other)
+  expect(resultOf(base, other, reviewing)).toEqual({ ...other, tags: ['cat', 'nap'] })
+  expect(resultOf(base, other, discardCorrection(reviewing, 'tags'))).toEqual(other)
+})
+
+it('opens the characters again for a subject typed but not added', () => {
+  const draft = draftFrom({ corrections: {}, subject: 'dog' }, base, candidate)
+  expect(draft.subject).toBe('dog')
+  expect(draft.corrections).toEqual({ characters: candidate.characters })
+  expect(resultOf(base, candidate, draft)).toEqual(candidate)
+  expect(leavesOutSubject(draft, true)).toBe(true)
 })
 
 it('corrects the current version without a proposal', () => {

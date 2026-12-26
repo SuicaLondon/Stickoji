@@ -4,25 +4,33 @@ import { Button } from '../ui/button'
 import { Hint } from '../ui/hint'
 
 // The final choice and what it does. Publishing names the paid embedding, or its reuse when only
-// keywords change, and the collections whose search switches; keeping says nothing changes. A correction is only
-// saved as a proposal, and says so. On a phone the title's close button stands in for "Decide
-// later", which leaves the two decisions room on one row.
+// keywords change, and the collections whose search switches; keeping says nothing changes. A
+// correction is only saved as a proposal, and says so. Publishing and saving wait while a field is
+// invalid or a typed subject is not added. Keeping drops every correction, so it waits for neither.
+// All of them wait until corrections typed for an earlier review are used or discarded. On a phone
+// the title's close button stands in for "Decide later", which leaves the two decisions room on one
+// row.
 export function ReviewFooter({ review, close }: { review: AnalysisReview; close: () => void }) {
   const { messages, t } = useI18n()
   const r = messages.review
-  const invalid = review.invalid.length > 0
+  const waiting = review.earlier !== undefined
+  // Why publishing and saving wait, if they do. An invalid field also says so itself, so the other
+  // reasons come before it.
+  let problem: string | undefined
+  if (review.invalid.length > 0) problem = r.invalid
+  if (review.leavesOutSubject) problem = r.subjectNotAdded
+  if (waiting) problem = r.earlier.waiting
   let tone: 'muted' | 'warn' = 'muted'
-  if (invalid) tone = 'warn'
+  if (problem !== undefined) tone = 'warn'
 
   if (review.readOnly) return <Button onClick={close}>{messages.common.close}</Button>
   if (review.phase === 'correct') {
     let note = r.nothingCorrected
     if (review.corrections > 0) note = r.correctSummary
-    if (invalid) note = r.invalid
     return (
       <>
         <Hint tone={tone} className="min-w-0 flex-1 basis-64">
-          {note}
+          {problem ?? note}
         </Hint>
         <Button variant="ghost" onClick={close}>
           {messages.common.cancel}
@@ -31,7 +39,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
           variant="primary"
           busy={review.save.isPending}
           busyLabel={messages.common.saving}
-          unavailable={review.corrections === 0 || invalid}
+          unavailable={review.corrections === 0 || problem !== undefined}
           onClick={review.saveCorrections}
         >
           {r.saveProposal}
@@ -68,10 +76,10 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
   if (recommended === 'keep' && publish === undefined) note = r.keepSummary
   if (recommended === 'keep' && publish !== undefined) note = r.identicalSummary
   if (recommended === 'keep' && publish !== undefined && review.reuses) note = r.identicalReuse
-  if (invalid) note = r.invalid
   let keepVariant: 'primary' | 'secondary' = 'secondary'
   let publishVariant: 'primary' | 'secondary' = 'primary'
-  if (recommended === 'keep') {
+  // Keeping would drop a typed subject, so it is not recommended while one waits to be added.
+  if (recommended === 'keep' && !review.leavesOutSubject) {
     keepVariant = 'primary'
     publishVariant = 'secondary'
   }
@@ -80,7 +88,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
   return (
     <>
       <Hint tone={tone} className="min-w-0 flex-1 basis-64">
-        {note}
+        {problem ?? note}
       </Hint>
       <Button variant="ghost" className="max-sm:hidden" onClick={close}>
         {r.later}
@@ -89,7 +97,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
         variant={keepVariant}
         busy={keeping}
         busyLabel={r.keeping}
-        unavailable={deciding}
+        unavailable={deciding || waiting}
         onClick={review.keep}
       >
         {r.keep}
@@ -99,7 +107,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
           variant={publishVariant}
           busy={deciding && !keeping}
           busyLabel={r.publishing}
-          unavailable={deciding || invalid}
+          unavailable={deciding || problem !== undefined}
           onClick={review.publish}
         >
           {publishLabel}

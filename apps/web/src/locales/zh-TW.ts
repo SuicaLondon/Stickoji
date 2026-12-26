@@ -236,6 +236,7 @@ export const zhTW: Messages = {
     subjectName: '第 {number} 個主體的名稱',
     descriptionRequired: '請填寫描述。',
     subjectRequired: '請為每個主體命名，或將它移除。',
+    subjectNotAdded: '請先加入或清除你輸入的主體。',
     keywordHint: '每行一個；每種語言最多 12 個，每個最多 64 字元。',
     keywordCount: '請刪除 {extra} 個，最多 12 個。',
     keywordLength: '「{term}」超過 64 個字元。',
@@ -246,6 +247,14 @@ export const zhTW: Messages = {
     saved: '你的修正已儲存為提案。發布後才會更新搜尋。',
     stale:
       '這張貼圖已在其他分頁或工作中變更，因此沒有儲存任何內容。審核畫面已顯示最新狀態，請重新選擇。',
+    earlier: {
+      changed: '在你修正期間，這張貼圖已變更。',
+      kept: '你的修正會保留在這裡，直到你採用或捨棄。',
+      use: '採用我的修正',
+      discard: '捨棄我的修正',
+      waiting: '請先採用或捨棄你的修正。',
+      notReady: '審核內容就緒後，即可採用。',
+    },
     busy: '這張貼圖還有未完成的工作。工作完成後，才能審核或修正分析結果。',
     unanalyzed: '這張貼圖尚未分析。',
     kept: '不在這次審核範圍內',

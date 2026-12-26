@@ -11,6 +11,7 @@ import {
   editsOf,
   invalidFields,
   isEdited,
+  leavesOutSubject,
   resultOf,
   reviewFields,
   sourceOf,
@@ -23,15 +24,16 @@ import {
   type ReviewField,
   type ReviewPlan,
   type ReviewValues,
+  type TypedEdits,
   type Version,
 } from '../../utils/review/review-fields'
-import { publishedBy, reusesEmbedding } from '../../utils/review/embedding-reuse'
+import { correctedBy, publishedBy, reusesEmbedding } from '../../utils/review/embedding-reuse'
 import { isConflict } from '../../utils/review/review-refresh'
 import { combinedRetry, type CombinedRetry } from '../../utils/shared/combined-retry'
 import { useCharacterCatalog } from '../characters/use-character-catalog'
 import { useStickerMemberships } from '../sticker/use-sticker-memberships'
 import { useHistory } from '../sticker/use-stickers'
-import { useReviewDraft } from './use-review-draft'
+import { useReviewDraft, type DraftVersions } from './use-review-draft'
 import { useDecideReview, useReviews, useSaveCorrection, type Review } from './use-reviews'
 
 // A decision the API accepted, followed until its embedding job publishes it. A keywords-only
@@ -85,8 +87,6 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
   const review = reviews.data?.find((item) => item.decision === null)
   const active = revisions.find((revision) => revision.active)
   const base = revisions.find((revision) => revision.id === review?.baseRevisionId) ?? active
-  const drafts = useReviewDraft([review?.reviewId, base?.id].join(':'))
-  const onAccepted = () => setAccepted(drafts.draft)
   const failed: CombinedRetry | undefined = combinedRetry(
     [reviews, history].filter((query) => query.data === undefined),
   )
@@ -108,6 +108,11 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
     candidate = valuesOf(proposal)
   }
   const proposed = candidate !== undefined
+  let versions: DraftVersions | undefined
+  if (phase === 'review' || phase === 'correct')
+    versions = { key: [review?.reviewId, base?.id].join(':'), base: baseValues, candidate }
+  const drafts = useReviewDraft(versions, accepted)
+  const onAccepted = () => setAccepted(drafts.draft)
   const result = resultOf(baseValues, candidate, drafts.draft)
   let changed: ReviewField[] = []
   let taken: ReviewField[] = []
@@ -134,13 +139,13 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
   let published: Analysis | undefined
   if (proposal !== undefined && plan.publish !== undefined)
     published = publishedBy(current, proposal, bodyOf(plan.publish))
-  if (proposal === undefined)
-    published = publishedBy(current, current, {
-      action: 'merge',
-      fromCandidate: [],
-      edits: corrections,
-    })
+  if (proposal === undefined) published = correctedBy(current, corrections)
   const reuses = proposal !== undefined && reusesEmbedding(current, published)
+
+  // What the admin typed for a review that has changed since. A refresh can show their own
+  // decision before its answer arrives, so nothing is asked while they send one.
+  let earlier: TypedEdits | undefined
+  if (!decide.isPending) earlier = drafts.earlier
 
   function send(chosen: Decision) {
     if (review === undefined) return
@@ -166,6 +171,9 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
   return {
     phase,
     readOnly: !canAnalyzeSticker(sticker),
+    // Choosing, correcting and deciding wait until earlier corrections are used or discarded.
+    earlier,
+    editable: canAnalyzeSticker(sticker) && earlier === undefined,
     failed,
     base,
     baseNumber: revisions.length - revisions.findIndex((revision) => revision === base),
@@ -187,6 +195,7 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
     corrected: correctedFields(baseValues, candidate, result),
     corrections: Object.keys(corrections).length,
     invalid: invalidFields(result),
+    leavesOutSubject: leavesOutSubject(drafts.draft, proposed),
     // The collections whose search a publication reaches, named while they are few, kept through
     // the outcome. Until every collection's members load, the reach is unknown rather than empty.
     reach: reachOf(memberships, collections.length, names),
@@ -211,9 +220,8 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
     },
     // Closing now would lose choices or corrections the API has not accepted.
     unsaved:
-      sent === undefined &&
-      drafts.draft !== accepted &&
-      isEdited(baseValues, candidate, drafts.draft),
+      drafts.earlier !== undefined ||
+      (drafts.draft !== accepted && isEdited(baseValues, candidate, drafts.draft)),
     decide,
     save,
     sent,
