@@ -394,15 +394,19 @@ test('saving or discarding an edited profile leaves without asking', async ({ pa
   await expect(question(page)).toBeHidden()
 })
 
-for (const [name, from, to] of [
+// Where a new character starts, and what opens once it is saved.
+const fromSticker = '#/characters?character=new&sticker=dog'
+const starts = [
   ['its own page', '#/characters?character=new', '#/characters?character=bao'],
-  ['its sticker', '#/characters?character=new&sticker=dog', '#/library?sticker=dog'],
+  ['its sticker', fromSticker, anotherSticker.to],
   [
     'its collection',
     '#/characters?character=new&collection=daily',
     '#/collections?collection=daily',
   ],
-])
+] as const
+
+for (const [name, from, to] of starts)
   test(`saving a new character opens ${name} without asking`, async ({ page }) => {
     await dashboard(page)
     await page.goto('/' + from)
@@ -690,6 +694,16 @@ const refreshes = {
   review: '/stickers/reviews',
   note: '/collections',
 }
+// Lets a save end after the admin has left, which must not take them back.
+async function staysAt(page: Page, { to, shows }: Way, path: string, end: () => void) {
+  const ended = page.waitForResponse(api + path)
+  end()
+  await (await ended).finished()
+  await page.waitForTimeout(100)
+  await expect(page).toHaveURL('/' + to)
+  await expect(shows(page)).toBeVisible()
+}
+
 for (const [name, form] of Object.entries<Form>(forms))
   test(`edits the API has accepted are saved before the refresh ends: ${name}`, async ({
     page,
@@ -704,7 +718,7 @@ for (const [name, form] of Object.entries<Form>(forms))
     await form.save(page)
     await sent
     const refresh = refreshes[name as keyof typeof refreshes]
-    await hold(page, refresh)
+    const end = await hold(page, refresh)
     const refreshing = page.waitForRequest(api + refresh)
     accept()
     await refreshing
@@ -712,6 +726,7 @@ for (const [name, form] of Object.entries<Form>(forms))
     await page.goBack()
     await expect(back.shows(page)).toBeVisible()
     expect(asked()).toBe(0)
+    await staysAt(page, back, refresh, end)
   })
 
 test('a new character the API has accepted is saved before the refresh ends', async ({ page }) => {
@@ -726,7 +741,7 @@ test('a new character the API has accepted is saved before the refresh ends', as
   )
   await button(page, 'Save character').click()
   await sent
-  await hold(page, '/characters')
+  const end = await hold(page, '/characters')
   const refreshing = page.waitForRequest(api + '/characters')
   accept()
   await refreshing
@@ -734,6 +749,7 @@ test('a new character the API has accepted is saved before the refresh ends', as
   await sidebar.go(page)
   await expect(sidebar.shows(page)).toBeVisible()
   expect(asked()).toBe(0)
+  await staysAt(page, sidebar, '/characters', end)
 })
 
 for (const [form, action] of [
@@ -761,6 +777,7 @@ test('leaving while a character from a sticker is saved still links them', async
   await page.goto('/#/characters?character=new&sticker=dog')
   await page.getByRole('textbox', { name: 'Name' }).fill('Bao')
   const read = await hold(page, '/characters')
+  const end = await hold(page, '/characters/stickers')
   const linked = page.waitForRequest(api + '/characters/stickers')
   await button(page, 'Save character').click()
   await expect(button(page, 'Saving…')).toBeVisible()
@@ -772,6 +789,7 @@ test('leaving while a character from a sticker is saved still links them', async
   read()
   await expect(sidebar.shows(page)).toBeVisible()
   expect((await linked).postDataJSON()).toMatchObject({ characterId: 'bao', stickerIds: ['dog'] })
+  await staysAt(page, sidebar, '/characters/stickers', end)
 })
 
 for (const [way, { go, to, shows }] of Object.entries({ 'a link': sidebar, Back: back }))
@@ -1106,12 +1124,12 @@ test('a check of the account keeps the edits, the question and the warning', asy
 })
 
 // Lets a held request answer while the page is hidden to check the account.
-async function answerDuringCheck(page: Page, path: string, answer: () => void) {
+async function answerDuringCheck(page: Page, path: string, answer: () => unknown) {
   const checked = await hold(page, '/auth/session')
   await tell(page, 'check')
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
   const answered = page.waitForResponse(api + path)
-  answer()
+  await answer()
   await (await answered).finished()
   // The hidden page takes a moment to notice.
   await page.waitForTimeout(300)
@@ -1119,36 +1137,92 @@ async function answerDuringCheck(page: Page, path: string, answer: () => void) {
 }
 
 // Saves an edited profile and has the API accept it during a check of the account.
-async function saveDuringCheck(page: Page, meanwhile = async () => {}) {
+async function saveDuringCheck(page: Page, before = async () => {}, during = async () => {}) {
   const server = await dashboard(page)
   server['/auth/session'] = owner
+  await page.goto('/#/queue')
   await openForm(page, forms.profile)
   await forms.profile.field(page).fill('Mine')
   const accept = await hold(page, forms.profile.path)
   await forms.profile.save(page)
-  await meanwhile()
-  await answerDuringCheck(page, forms.profile.path, accept)
+  await before()
+  await answerDuringCheck(page, forms.profile.path, () => during().then(accept))
 }
 
-test('a save that lands during a check of the account lets the admin go on', async ({ page }) => {
-  await saveDuringCheck(page, async () => {
-    await sidebar.go(page)
-    await expect(question(page)).toBeVisible()
-  })
-  await expect(sidebar.shows(page)).toBeVisible()
+test('a save that lands during a check of the account closes the form', async ({ page }) => {
+  await saveDuringCheck(page)
+  await expect(page).toHaveURL('/' + forms.variant.hash)
+  await expect(page.getByText('Mine')).toBeVisible()
   await expect(question(page)).toBeHidden()
 })
 
-test('an alias typed after a save that landed during a check asks', async ({ page }) => {
-  await saveDuringCheck(page)
-  const alias = page.getByRole('textbox', { name: 'Add an alias' })
-  await alias.fill('Mo')
-  await sidebar.go(page)
-  await keepEditing(page)
-  await expect(alias).toHaveValue('Mo')
-  await alias.clear()
-  await sidebar.go(page)
-  await expect(sidebar.shows(page)).toBeVisible()
+for (const [way, { go, to, shows }] of Object.entries({ 'a link': sidebar, Back: back }))
+  test(`a save that lands during a check of the account lets ${way} go on`, async ({ page }) => {
+    await saveDuringCheck(page, async () => {
+      await go(page)
+      await expect(question(page)).toBeVisible()
+    })
+    await expect(shows(page)).toBeVisible()
+    await expect(page).toHaveURL('/' + to)
+    await expect(question(page)).toBeHidden()
+  })
+
+test('Back during a check of the account goes on after a save that lands', async ({ page }) => {
+  await saveDuringCheck(page, undefined, async () => void (await page.goBack()))
+  await expect(back.shows(page)).toBeVisible()
+  await expect(page).toHaveURL('/' + back.to)
+  await expect(question(page)).toBeHidden()
+})
+
+// Names a new character on a dashboard that can check the account.
+async function nameCharacter(page: Page, from: string) {
+  const server = await dashboard(page)
+  server['/auth/session'] = owner
+  await page.goto('/' + from)
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await name.fill('Bao')
+  // The page is still loading, and that read must not pass for the answer to a save.
+  await refocus(page, '/characters')
+  return { name, saved: () => server['/characters'].map(({ id }) => id) }
+}
+
+// Saves that character and has the API answer this path during a check of the account.
+async function createDuringCheck(page: Page, path: string) {
+  const answer = await hold(page, path)
+  const sent = page.waitForRequest(api + path)
+  await button(page, 'Save character').click()
+  await sent
+  await answerDuringCheck(page, path, answer)
+}
+
+for (const [where, from, to] of starts)
+  test(`a new character that lands during a check opens ${where} and is saved once`, async ({
+    page,
+  }) => {
+    const { name, saved } = await nameCharacter(page, from)
+    await createDuringCheck(page, '/characters')
+    await expect(page).toHaveURL('/' + to)
+    await expect(name).toBeHidden()
+    await expect(question(page)).toBeHidden()
+    expect(saved()).toEqual(['mochi', 'bao'])
+  })
+
+test('a sticker link that lands during a check opens the sticker', async ({ page }) => {
+  await nameCharacter(page, fromSticker)
+  await createDuringCheck(page, '/characters/stickers')
+  await expect(anotherSticker.shows(page)).toBeVisible()
+  await expect(page).toHaveURL('/' + anotherSticker.to)
+})
+
+test('a sticker link that fails during a check can be tried again', async ({ page }) => {
+  const { saved } = await nameCharacter(page, fromSticker)
+  const outage = await fail(page, '/characters/stickers')
+  await createDuringCheck(page, '/characters/stickers')
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('“Bao” is saved')
+  await outage.dispose()
+  await button(page, 'Link again').click()
+  await expect(anotherSticker.shows(page)).toBeVisible()
+  expect(saved()).toEqual(['mochi', 'bao'])
 })
 
 // Opens the question about a paid AI draft for a new character.

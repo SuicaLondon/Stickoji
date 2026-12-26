@@ -23,7 +23,7 @@ import {
 import { toggled } from '../../utils/shared/list'
 import { useAction } from '../app/use-action'
 import { routeHref } from '../app/use-route'
-import { leaveFor, useUnsaved } from '../app/use-unsaved'
+import { useLeaveFor, useUnsaved } from '../app/use-unsaved'
 import { charactersQuery, profileKeys, useBindStickers, useCreateCharacter } from './use-characters'
 
 // Where a new character was started: a collection's page or a sticker's inspector. The form
@@ -87,13 +87,13 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // to its sticker failed.
   const [created, setCreated] = useState<Character>()
   const [unlinked, setUnlinked] = useState<Character>()
-  // What the form held when the API last accepted it. Those edits are settled.
-  const [settled, setSettled] = useState<string>()
-  const held = JSON.stringify([values, alias])
-  const settle = () => setSettled(held)
+  // Set once the API has accepted the edits or deleted the character.
+  const [settled, setSettled] = useState(false)
+  const settle = () => setSettled(true)
+  const leaveFor = useLeaveFor()
   const linksOrigin = origin.stickerId !== null && linkOrigin
   const create = useCreateCharacter(() => {
-    // Leaving before the refresh ends would skip the link to the sticker.
+    // Closing the tab before the refresh ends would skip the link to the sticker.
     if (!linksOrigin) settle()
   })
   // The API replaces every field it receives, so this reads the profile first. If an edited field
@@ -117,7 +117,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const saving = create.isPending || update.isPending || bind.isPending
   const dirty = !same(values, base)
   const unsaved = !same(shown, saved ?? base) || alias.trim() !== ''
-  useUnsaved(unsaved && created === undefined && settled !== held)
+  useUnsaved(unsaved && created === undefined && !settled)
 
   function edit(changes: Partial<CharacterValues>) {
     setBase(rebased(base, values, saved, Object.keys(changes) as CharacterField[]))
@@ -133,9 +133,9 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // The sticker the character was started from shows it. If only that link fails, the saved
   // profile stays here with the reason, and the link alone can be tried again.
   function link(profile: Character, stickerId: string) {
-    bind.mutate(
-      { characterId: profile.id, stickerIds: [stickerId], mode: 'include' },
-      { onSuccess: () => leave(profile), onError: () => setUnlinked(profile) },
+    bind.mutateAsync({ characterId: profile.id, stickerIds: [stickerId], mode: 'include' }).then(
+      () => leave(profile),
+      () => setUnlinked(profile),
     )
   }
 
@@ -145,21 +145,24 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     link(profile, origin.stickerId)
   }
 
+  // Each step of a save waits for a promise. Callbacks given to `mutate` are skipped while
+  // SessionGate hides the page, and the form would stay open with edits that are already saved.
   function submit(replace = false) {
     if (!isNamed(shown) || saving || created !== undefined) return
     if (character === undefined) {
-      create.mutate(createRequest(values), { onSuccess: afterCreate })
+      create.mutateAsync(createRequest(values)).then(
+        afterCreate,
+        () => {}, // Shown as `create.error`.
+      )
       return
     }
     if (isUnchanged(updateRequest(character.id, base, values))) return leave(character)
     if (clashes.length > 0 && !replace) return
-    update.mutate(
-      { profile: character, base, values },
-      {
-        onSuccess: (accepted) => {
-          if (accepted) leave(character)
-        },
+    update.mutateAsync({ profile: character, base, values }).then(
+      (accepted) => {
+        if (accepted) leave(character)
       },
+      () => {}, // Shown as `update.error`.
     )
   }
 
