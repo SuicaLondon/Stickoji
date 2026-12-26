@@ -1,0 +1,210 @@
+import type { Locator, Page } from '@playwright/test'
+import { analysis, binding, character, job, sticker } from '../src/testing/fixtures'
+import type { PostResponse } from '../src/types/api'
+import { hold, mockDashboard, refocus } from './mock-api'
+import { api, expect, test } from './test'
+
+const signedInAs = (userId: string) => ({ mode: 'telegram', account: { userId, role: 'owner' } })
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, exact: true })
+
+async function dashboard(page: Page) {
+  const server = await mockDashboard(page)
+  server['/auth/session'] = signedInAs('456')
+  return server
+}
+
+// Another tab makes this one check the account, which hides the page. Meanwhile the API answers
+// the request that `send` starts.
+async function answerDuringCheck(
+  page: Page,
+  path: string,
+  send: () => Promise<void>,
+  meanwhile: () => Promise<unknown> = async () => {},
+) {
+  const navigation = page.getByRole('navigation', { name: 'Main' })
+  const answer = await hold(page, path)
+  const sent = page.waitForRequest(api + path)
+  await send()
+  const request = await sent
+  const finish = await hold(page, '/auth/session')
+  await page.evaluate(() => new BroadcastChannel('stickoji:session').postMessage('check'))
+  await expect(navigation).toBeHidden()
+  await meanwhile()
+  answer()
+  await (await request.response())!.finished()
+  // The hidden page takes a moment to notice.
+  await page.waitForTimeout(300)
+  finish()
+  await expect(navigation).toBeVisible()
+}
+
+const reply = (page: Page, path: string, json: unknown) =>
+  page.route(api + path, (route) => route.fulfill({ json }))
+
+const panel: PostResponse<'/search'>['panels'][number] = {
+  mode: 'agent',
+  actualMode: 'agent',
+  status: 'ok',
+  message: null,
+  results: [{ id: 'cat', text: '', description: 'A cat waves.', score: 0.9 }],
+  elapsedMs: 5,
+  providerCalls: 3,
+  inputTokens: 100,
+  outputTokens: 20,
+  costMicros: 900,
+  toolLimit: 6,
+  tools: [],
+}
+const proposal: PostResponse<'/stickers/reviews'>[number] = {
+  stickerId: 'cat',
+  baseRevisionId: 'r1',
+  reviewId: 'p1',
+  createdAt: '2026-12-02T00:00:00Z',
+  model: 'simulated',
+  promptVersion: '1',
+  candidate: analysis({ description: 'A yellow cat waves.' }),
+  decision: null,
+  resultRevisionId: null,
+}
+
+// Each opens the page with a mocked API and returns the button that sends the request to `path`.
+// Once the API has answered, the page shows `done`.
+type Action = {
+  path: string
+  open: (page: Page) => Promise<Locator>
+  done: (page: Page) => Locator
+}
+const actions: Record<string, Action> = {
+  'the answer to a paid search': {
+    path: '/search',
+    async open(page) {
+      // The chosen collection's members, unlike the list of every collection's.
+      await page.route(api + '/scope', (route) => {
+        if (!route.request().postDataJSON()?.collections) return route.fallback()
+        return route.fulfill({ json: { stickerIds: ['cat'] } })
+      })
+      await reply(page, '/search', { panels: [panel] })
+      await page.goto('/#/search?in=daily')
+      await page.getByPlaceholder('Search query, in any language').fill('a cat')
+      return button(page, 'Run Agent')
+    },
+    done: (page) => page.getByRole('region', { name: 'Agent', exact: true }).getByRole('listitem'),
+  },
+  'a paid analysis': {
+    path: '/analysis/confirm',
+    async open(page) {
+      await reply(page, '/analysis/preview', { stickerIds: ['dog'], estimatedMicros: 100 })
+      await reply(page, '/analysis/confirm', { stickerIds: ['dog'], queued: 1 })
+      await page.goto('/#/library?sticker=dog')
+      await button(page, /^Start analysis/).click()
+      return page.getByRole('dialog').getByRole('button', { name: 'Queue analysis' })
+    },
+    done: (page) => page.getByText('Analysis queued.'),
+  },
+  'the receipt of an import': {
+    path: '/imports/telegram/confirm',
+    async open(page) {
+      await reply(page, '/imports/telegram/preview', {
+        id: '00000000-0000-4000-8000-000000000001',
+        name: 'Garden',
+        stickerCount: 1,
+        samples: [],
+        alreadyImported: false,
+        analysisEnabled: true,
+      })
+      const receipt = { setId: 'cats', stickerIds: ['cat'], queued: 0 }
+      await reply(page, '/imports/telegram/confirm', receipt)
+      await page.goto('/#/import')
+      await page.getByLabel('Share link').fill('https://t.me/addstickers/garden')
+      await button(page, 'Preview set').click()
+      return button(page, 'Import 1 sticker')
+    },
+    done: (page) => page.getByRole('region', { name: 'Imported “Garden”' }),
+  },
+  'a published decision': {
+    path: '/stickers/reviews/decide',
+    async open(page) {
+      const waiting = [proposal]
+      await page.route(api + '/stickers/reviews', (route) => route.fulfill({ json: waiting }))
+      await page.route(api + '/stickers/reviews/decide', (route) => {
+        waiting.pop()
+        const json = job('j1', { sticker_id: 'cat', stage: 'embedding' })
+        return route.fulfill({ json })
+      })
+      await page.goto('/#/library?sticker=cat&analysis=review')
+      return button(page, 'Publish proposal')
+    },
+    done: (page) => page.getByText('Decision saved'),
+  },
+  'stickers taken from a character': {
+    path: '/characters/stickers',
+    async open(page) {
+      const linked = ['cat', 'dog'].map((id) => binding('mochi', id, { inferred: true }))
+      await page.route(api + '/characters/bindings', (route) => route.fulfill({ json: linked }))
+      await page.route(api + '/characters/stickers', (route) => {
+        linked[0] = binding('mochi', 'cat', { inferred: true, manual: 'exclude' })
+        return route.fulfill({ json: { ok: true } })
+      })
+      await page.goto('/#/characters?character=mochi')
+      await button(page, 'Remove from stickers…').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('listitem').first().click()
+      return dialog.getByRole('button', { name: 'Remove from 1 sticker' })
+    },
+    done: (page) => page.getByText('Removed from 1 sticker.'),
+  },
+}
+for (const [name, { path, open, done }] of Object.entries(actions))
+  test(`${name} shows up even if it lands during a check of the account`, async ({ page }) => {
+    const server = await dashboard(page)
+    server['/stickers'][1] = sticker('dog')
+    const press = await open(page)
+    await answerDuringCheck(page, path, () => press.click())
+    await expect(done(page)).toBeVisible()
+  })
+
+test('Back during a check of the account counts more than the way out of a deleted character', async ({
+  page,
+}) => {
+  const server = await dashboard(page)
+  server['/characters'] = [character('mochi', { name: 'Mochi' })]
+  await page.goto('/#/queue')
+  await page.goto('/#/characters?character=mochi&edit=profile')
+  await button(page, 'Delete character…').click()
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Delete character' })
+  await answerDuringCheck(
+    page,
+    '/characters/delete',
+    () => confirm.click(),
+    () => page.goBack(),
+  )
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Analysis queue')
+  await expect(page).toHaveURL('/#/queue')
+})
+
+test('a budget saved during a check of the account never undoes a later one', async ({ page }) => {
+  const server = await dashboard(page)
+  const settings = Object.assign(server['/settings'], { budget: 20_000_000 })
+  const saves: unknown[] = []
+  await page.route(api + '/settings', (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const changes = route.request().postDataJSON()
+    saves.push(changes)
+    return route.fulfill({ json: Object.assign(settings, changes) })
+  })
+  await page.goto('/#/usage')
+  const budget = page.getByLabel('Monthly AI budget (USD)')
+  const save = button(page, 'Save')
+  await budget.fill('50')
+  await answerDuringCheck(page, '/settings', () => save.click())
+  await expect(budget).toHaveValue('50')
+
+  // Another owner lowers it while this page stays open.
+  settings.budget = 5_000_000
+  await refocus(page, '/settings')
+  await expect(budget).toHaveValue('5')
+  await page.getByLabel('Daily private AI turns per user').fill('30')
+  await save.click()
+  await expect.poll(() => saves).toEqual([{ budget: 50_000_000 }, { dailySearchLimit: 30 }])
+})

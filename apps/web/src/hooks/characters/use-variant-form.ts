@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ApiError, post } from '../../api/client'
 import type { Character, Variant } from '../../types/api'
 import { same, withFields } from '../../utils/characters/character-form'
@@ -57,15 +57,13 @@ export function useVariantForm(
     return true
   }, profileKeys)
 
-  // An onSuccess given to mutate would be skipped while the dashboard is hidden to check the
-  // session, and the form would stay open with edits that are already saved.
-  useEffect(() => {
-    if (save.data) onSaved()
-  }, [save.data, onSaved])
-
   // Saves this form's version, also of the fields that changed elsewhere.
   function keepMine() {
-    if (!save.isPending) save.mutate({ base, saved, values })
+    if (save.isPending) return
+    const onSuccess = (done: boolean) => {
+      if (done) onSaved()
+    }
+    save.mutate({ base, saved, values }, { onSuccess })
   }
 
   return {

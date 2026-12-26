@@ -136,8 +136,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     link(profile, origin.stickerId)
   }
 
-  // Each step of a save waits for a promise. Callbacks given to `mutate` are skipped while
-  // SessionGate hides the page, and the form would stay open with edits that are already saved.
+  // Each step of a save waits for a promise. A callback given to `mutate` never runs once the form
+  // is gone, and a new character is linked to its sticker even then.
   function submit(replace = false) {
     if (!isNamed(values) || aliasLeft || saving || created !== undefined) return
     if (character === undefined) {

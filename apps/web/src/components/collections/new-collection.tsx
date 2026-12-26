@@ -20,16 +20,14 @@ export function NewCollection() {
   const leaveFor = useLeaveFor()
   const trimmed = name.trim()
 
-  // Waits for the promise: a callback given to `mutate` is skipped while SessionGate hides the page.
   function save() {
-    create.mutateAsync(trimmed).then(
-      (collection) => {
+    create.mutate(trimmed, {
+      onSuccess: (collection) => {
         // The admin may stay for a note they are writing, and that name is taken now.
         setName('')
         leaveFor(routeHref('collections', { collection: collection.id }))
       },
-      () => {}, // Shown as `create.error`.
-    )
+    })
   }
 
   return (

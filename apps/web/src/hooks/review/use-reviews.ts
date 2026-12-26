@@ -9,6 +9,7 @@ import {
   refreshAfter,
   type ReviewOutcome,
 } from '../../utils/review/review-refresh'
+import { useReliableCallbacks } from '../app/use-action'
 
 export type Review = PostResponse<'/stickers/reviews'>[number]
 export type ReviewRequest = PostBody<'/stickers/reviews/decide'>
@@ -54,14 +55,16 @@ function useReviewAction<Input extends ReviewInput, Output extends { state: stri
         client.invalidateQueries({ queryKey }),
       ),
     )
-  return useMutation({
-    mutationFn: ({ input }: Sent<Input>) => run(input),
-    onSuccess: (job, { input, onAccepted }) => {
-      onAccepted()
-      return refresh(input, outcomeOf(input.action, job.state))
-    },
-    onError: (error, { input }) => refresh(input, failureOf(error)),
-  })
+  return useReliableCallbacks(
+    useMutation({
+      mutationFn: ({ input }: Sent<Input>) => run(input),
+      onSuccess: (job, { input, onAccepted }) => {
+        onAccepted()
+        return refresh(input, outcomeOf(input.action, job.state))
+      },
+      onError: (error, { input }) => refresh(input, failureOf(error)),
+    }),
+  )
 }
 
 export const useDecideReview = () =>
