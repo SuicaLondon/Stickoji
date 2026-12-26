@@ -96,7 +96,9 @@ the original grant before saving. Dashboard tabs signal sign-out and session
 checks without sharing account details. Each tab hides the dashboard and open
 dialogs during a cross-tab check. The same account can resume its work. While
 checks fail, the tab keeps its data and unsaved edits hidden behind Retry. An
-account or role change clears the previous session's private data.
+account or role change clears the previous session's private data. Dashboard writes
+name the account they are for. The API refuses them once the browser's session
+belongs to another account.
 Only owners can manage invitations and grants, inspect keys, read audit history
 and see usage or budget settings. Admins see estimates before confirming analysis.
 

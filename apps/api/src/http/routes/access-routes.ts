@@ -166,6 +166,10 @@ export function registerAccessRoutes(
     }
     const current = await access.session(getCookie(c, sessionCookie))
     if (!current) return c.json({ error: 'Sign in with Telegram.' }, 401)
+    // A tab names the account it shows. Another tab can have replaced the shared cookie since.
+    const shown = c.req.header('x-dashboard-account')
+    if (shown && shown !== current.account.userId)
+      return c.json({ error: 'Signed in with another account.' }, 403)
     c.set('onSessionEnd', current.onEnd)
     await auditActor.run(current.actor, next)
   })
