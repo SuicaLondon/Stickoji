@@ -92,8 +92,14 @@ function hostedMedia(store: ReturnType<typeof orm>) {
   )
 }
 
+// An import can move a sticker's only Telegram file while its job is running. A lost attempt
+// must still be found and held, which sends nothing. Every other step needs the file.
+function hostedReady(store: ReturnType<typeof orm>) {
+  return or(eq(jobs.state, 'running'), hostedMedia(store))
+}
+
 function hostedTarget(store: ReturnType<typeof orm>, jobId: string) {
-  return and(eq(jobs.id, jobId), eq(jobs.hosted, true), hostedMedia(store))
+  return and(eq(jobs.id, jobId), eq(jobs.hosted, true), hostedReady(store))
 }
 
 const expiredLease = and(eq(jobs.state, 'running'), lte(jobs.lease_until, now))
@@ -116,7 +122,7 @@ function stalled(store: ReturnType<typeof orm>) {
 
 function listingFields(store: ReturnType<typeof orm>, expired?: SQL) {
   if (!expired) return jobFields
-  const redeliverable = sql<boolean>`case when ${expired} then ${hostedMedia(store)} else false end`
+  const redeliverable = sql<boolean>`case when ${expired} then ${hostedReady(store)} else false end`
   return { ...jobFields, redeliverable }
 }
 
@@ -209,7 +215,7 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
     const store = orm(client)
     await lockAdminGrant(store)
     let eligible: SQL | undefined = retryable
-    if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled(store)))
+    if (hosted) eligible = and(hostedReady(store), or(retryable, stalled(store)))
     const target = eq(jobs.id, jobId)
     const [current] = await store
       .select(jobFields)

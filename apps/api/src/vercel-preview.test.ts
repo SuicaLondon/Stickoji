@@ -953,14 +953,14 @@ describe('hosted analysis', () => {
 
   async function ownerDashboard(bot = simulatedTelegram()) {
     const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { post, login } = dashboard(env, bot, send)
+    const { get, post, login } = dashboard(env, bot, send)
     const cookie = await login()
     const request = async (path: string, input: object) => {
       const response = await post(path, cookie, input)
       expect(response.status, path).toBe(200)
       return response.json()
     }
-    return { send, post, cookie, request }
+    return { send, get, post, cookie, request }
   }
 
   it('queues WebP, WebM and TGS only once across overlapping sets and collections', async () => {
@@ -1563,6 +1563,54 @@ describe('hosted analysis', () => {
       ['embedding', 'success'],
     ])
     expect(charges.every((event) => event.reserved === 0)).toBe(true)
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it('reconciles a lost attempt after another import took its Telegram file', async () => {
+    const bot = coloredSquares('moved-file')
+    const { send, get, post, cookie, request } = await ownerDashboard(bot)
+    const id = await importSquare(request, 'navy')
+    await request(confirm, scope(id))
+    const [[jobId]] = send.mock.calls
+    let answer!: (error: Error) => void
+    const analyze = vi.fn(
+      () =>
+        new Promise<never>((_, reject) => {
+          answer = reject
+        }),
+    )
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed: vi.fn() })
+    const lost = deliver(jobId)
+    await vi.waitFor(() => expect(analyze).toHaveBeenCalledOnce())
+    await importSquare(request, 'olive')
+    await expect(deliver(jobId)).rejects.toThrow(RetryDelivery)
+
+    const store = orm(db)
+    const job = eq(jobs.id, jobId)
+    await store
+      .update(jobs)
+      .set({ lease_until: new Date(0) })
+      .where(job)
+    const { items } = await request('/jobs/sync', {})
+    expect(items).toContainEqual(expect.objectContaining({ id: jobId, redeliverable: true }))
+    const retry = () => post('/jobs/retry', cookie, { id: jobId })
+    expect(await (await retry()).json()).toMatchObject({ state: 'held' })
+    const { held } = await (await get('/usage', cookie)).json()
+    const charge = held.find((event: { job_id: string }) => event.job_id === jobId)
+    expect(charge).toMatchObject({ operation: 'analysis', reserved: expect.any(Number) })
+    await request('/usage/reconcile', { id: charge.id, cost: 12 })
+    expect((await retry()).status).toBe(409)
+
+    // The lost worker answers last. The reconciled charge and the failed job stay as they are.
+    answer(new DOMException('Lost response', 'TimeoutError'))
+    await lost
+    expect(await store.select().from(jobs).where(job)).toMatchObject([
+      { state: 'failed', error: 'Charge reconciled. Retry manually.' },
+    ])
+    expect(
+      await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId)),
+    ).toMatchObject([{ held: false, reserved: 0, cost: 12 }])
+    expect(analyze).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledOnce()
   })
 })

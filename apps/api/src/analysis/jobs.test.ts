@@ -17,10 +17,16 @@ import { createJobRepository } from '../repositories/job-store.js'
 import { createAnalysisBatchRepository } from '../repositories/analysis-batch-store.js'
 import { createAuditRepository } from '../repositories/audit-store.js'
 import { createContextRepository } from '../repositories/context-store.js'
+import { createImportRepository } from '../repositories/import-store.js'
 import { createLibraryRepository } from '../repositories/library-store.js'
 import { createUsageRepository } from '../repositories/usage-store.js'
 import { createAnalysisBatchService } from '../services/analysis-batch.js'
-import { createDelivery, QueueUnavailable } from '../services/hosted-analysis.js'
+import {
+  createDelivery,
+  createJobConsumer,
+  QueueUnavailable,
+  RetryDelivery,
+} from '../services/hosted-analysis.js'
 import { createJobService, type AnalysisProvider } from '../services/jobs.js'
 import { analysisEstimate, createUsageService } from '../services/usage.js'
 import { jobSchema, revisionSchema, usageSchema } from '../http/schemas.js'
@@ -771,7 +777,8 @@ function hostedQueue() {
     return { jobId: send.mock.calls[0][0], failLate }
   }
   const read = async (id: string) => (await worker.listJobs()).find((job) => job.id === id)
-  return { ai, send, worker, reviews, confirm, sendLate, read }
+  const consume = createJobConsumer(worker, repository)
+  return { ai, send, repository, worker, reviews, confirm, sendLate, read, consume }
 }
 
 test('a failed delivery stops its job and keeps a saved draft for the next retry', async () => {
@@ -916,4 +923,108 @@ test('a batch that sends a job late leaves the stage an earlier message has star
   expect(ai.analyze).toHaveBeenCalledTimes(5)
   for (const id of ids)
     expect(await read(id)).toMatchObject({ state: 'queued', stage: 'embedding', error: null })
+})
+
+const expireLease = () =>
+  orm(db)
+    .update(jobs)
+    .set({ lease_until: new Date(0) })
+
+// Another set can bring different artwork under a known Telegram file. The import then moves
+// the file to the sticker with that artwork.
+async function importArtwork(uniqueId: string, digest: string) {
+  await createImportRepository(db).transact(async (write) => {
+    const id = await write.upsertImportedSticker({ digest, format: 'webp', moving: false })
+    await write.saveTelegramFile(id, { uniqueId, fileId: digest })
+  })
+}
+
+// The worker disappears with a paid attempt open and an import takes the sticker's only file.
+async function lostWorker() {
+  const hosted = hostedQueue()
+  const { id } = await telegramJob('original')
+  const cost = { model: 'mock', reserved: analysisEstimate }
+  const lease = await hosted.repository.claim({ analysis: cost, embedding: cost }, id)
+  await importArtwork('original', 'replacement')
+  return { ...hosted, id, attemptId: lease!.attempt_id }
+}
+
+test('a redelivery holds an expired attempt after its sticker lost the Telegram file', async () => {
+  const { ai, consume, read, id, attemptId } = await lostWorker()
+  // While the lease lasts, the queue must keep the message to come back and hold the attempt.
+  await expect(consume(id)).rejects.toThrow(RetryDelivery)
+  expect(await read(id)).toMatchObject({ state: 'running', redeliverable: false })
+  expect((await ledger.usage()).held).toEqual([])
+  await expireLease()
+  await consume(id)
+  expect(await read(id)).toMatchObject({
+    state: 'held',
+    attempt_id: attemptId,
+    error: 'Lease expired. Verify billing before retrying.',
+  })
+  expect((await ledger.usage()).held).toMatchObject([
+    { id: attemptId, job_id: id, reserved: analysisEstimate },
+  ])
+  await consume(id)
+  expect(ai.analyze).not.toHaveBeenCalled()
+  expect(ai.embed).not.toHaveBeenCalled()
+})
+
+test('an admin can hold an expired attempt after its sticker lost the Telegram file', async () => {
+  const { ai, send, worker, read, id, attemptId } = await lostWorker()
+  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await read(id)).toMatchObject({ state: 'running', redeliverable: false })
+  await expireLease()
+  expect(await read(id)).toMatchObject({ state: 'running', redeliverable: true })
+  expect(valueOf(await worker.retry(id))).toMatchObject({ state: 'held', attempt_id: attemptId })
+  expect(await read(id)).toMatchObject({ state: 'held', redeliverable: false })
+  expect((await ledger.usage()).held).toMatchObject([
+    { id: attemptId, job_id: id, reserved: analysisEstimate },
+  ])
+  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(send).not.toHaveBeenCalled()
+  expect(ai.analyze).not.toHaveBeenCalled()
+})
+
+test('reconciling the held attempt frees its budget but a retry waits for a Telegram file', async () => {
+  const { ai, send, worker, read, id, attemptId } = await lostWorker()
+  await ledger.configure({ budget: analysisEstimate })
+  await expireLease()
+  await worker.runNext(id)
+  const other = await telegramJob('other')
+  expect(await worker.runNext(other.id)).toBe(false)
+  expect(await read(other.id)).toMatchObject({ error: 'Monthly AI budget exhausted.' })
+
+  valueOf(await ledger.reconcile(attemptId, 0))
+  expect(await read(id)).toMatchObject({
+    state: 'failed',
+    error: 'Charge reconciled. Retry manually.',
+  })
+  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await worker.retryBatch([id])).toEqual({ accepted: 0, unconfirmed: 0, skipped: 1 })
+  expect(send).not.toHaveBeenCalled()
+  valueOf(await worker.retry(other.id))
+  expect(await worker.runNext(other.id)).toBe(true)
+  expect(ai.analyze).toHaveBeenCalledOnce()
+
+  await importArtwork('returned', 'original')
+  expect(valueOf(await worker.retry(id))).toMatchObject({ state: 'queued' })
+  expect(send).toHaveBeenLastCalledWith(id)
+})
+
+test('a queued job whose sticker lost the Telegram file is never claimed or sent again', async () => {
+  const { ai, send, repository, worker, consume, read } = hostedQueue()
+  const { id } = await telegramJob('original')
+  await importArtwork('original', 'replacement')
+  await consume(id)
+  expect(await repository.deliveryState(id)).toEqual({ state: 'done' })
+  await orm(db)
+    .update(jobs)
+    .set({ available_at: new Date(0) })
+  expect(await worker.runNext(id)).toBe(false)
+  expect(await worker.retry(id)).toEqual(failure('conflict'))
+  expect(await read(id)).toMatchObject({ state: 'queued', attempts: 0, redeliverable: false })
+  expect(send).not.toHaveBeenCalled()
+  expect(ai.analyze).not.toHaveBeenCalled()
+  expect((await ledger.usage()).monthly).toEqual([])
 })
