@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
-import { job } from '../src/testing/fixtures'
+import { character, job } from '../src/testing/fixtures'
 import type { Job } from '../src/types/api'
-import { mockDashboard } from './mock-api'
+import { hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, mockSync, test } from './test'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -21,13 +21,14 @@ async function answer(page: Page, name: 'Keep editing' | 'Discard changes') {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)))
 }
 
-// A form that can hold unsaved edits.
+// A form that can hold unsaved edits. Before it writes, its save reads `read` again.
 type Form = {
   hash: string
   open?: (page: Page) => Promise<void>
   type: (page: Page, text: string) => Promise<void>
   holds: (page: Page, text: string) => Promise<void>
   save: (page: Page) => Promise<void>
+  read?: string
 }
 const textIn = (field: (page: Page) => Locator) => ({
   type: (page: Page, text: string) => field(page).fill(text),
@@ -42,6 +43,23 @@ const forms = {
     },
     holds: (page, text) => expect(button(page, 'Remove tag ' + text)).toBeVisible(),
     save: (page) => button(page, 'Save tags').click(),
+    read: '/stickers/sync',
+  },
+  variant: {
+    hash: '#/characters?character=mochi',
+    open: (page) => button(page, 'Edit').click(),
+    ...textIn((page) => page.getByRole('textbox', { name: 'Visual features' })),
+    save: (page) => button(page, 'Save').click(),
+    read: '/characters',
+  },
+  note: {
+    hash: '#/collections?collection=daily',
+    open: (page) => button(page, 'Analysis context').click(),
+    ...textIn((page) =>
+      page.getByRole('dialog', { name: 'Analysis context' }).getByRole('textbox'),
+    ),
+    save: (page) => button(page, 'Save').click(),
+    read: '/collections',
   },
   review: {
     hash: '#/library?sticker=cat&analysis=review',
@@ -58,8 +76,21 @@ async function dashboard(page: Page, jobs: Job[] = []) {
   await mockSync(page, 'jobs', jobs)
   server['/auth/session'] = { mode: 'telegram', account: { userId: '456', role: 'owner' } }
   const [cat] = server['/stickers']
+  const [daily] = server['/collections']
+  const raincoat = {
+    id: 'v1',
+    characterId: 'mochi',
+    name: 'Raincoat',
+    aliases: [],
+    visualFeatures: 'A yellow coat',
+    costume: true,
+    avatarStickerId: null,
+  }
+  server['/characters'] = [character('mochi', { name: 'Mochi', variants: [raincoat] })]
   const writes: Record<string, (body: Record<string, unknown>) => unknown> = {
     '/stickers/tags': ({ tags }) => Object.assign(cat, { manual_tags: tags }),
+    '/characters/variants': (body) => Object.assign(raincoat, body),
+    '/collections/context': ({ context }) => Object.assign(daily, { context }),
     '/stickers/reviews/edit': () => job('j1', { sticker_id: 'cat', state: 'review' }),
     '/jobs/retry-batch': () => {
       for (const item of jobs) item.state = 'queued'
@@ -135,6 +166,87 @@ for (const [name, form] of [
     await expect.poll(() => received).toEqual([expect.stringContaining('Mine')])
     expect(received.join()).not.toContain('Dropped')
   })
+
+// Another tab makes this one check the account, which hides the page until the returned function
+// runs.
+async function checkAccount(page: Page) {
+  const finish = await hold(page, '/auth/session')
+  await page.evaluate(() => new BroadcastChannel('stickoji:session').postMessage('check'))
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+  return finish
+}
+
+for (const [name, form, leave] of [
+  ['manual tags', forms.tags, back],
+  ['a variant', forms.variant, back],
+  ['a context note', forms.note, back],
+  ['a context note closed by itself', forms.note, pressEscape],
+] as const)
+  test(`edits discarded while their save still reads are never written: ${name}`, async ({
+    page,
+  }) => {
+    const received = await dashboard(page)
+    // Saves the text, and leaves while the read before the write is still on its way.
+    async function leaveDuringSave(text: string) {
+      await edit(page, form, text)
+      const release = await hold(page, form.read)
+      const reading = page.waitForRequest(api + form.read)
+      await form.save(page)
+      const read = await reading
+      await leave(page)
+      return { read, release }
+    }
+
+    // After staying, the save goes on, even while the page is hidden.
+    const kept = await leaveDuringSave('Kept')
+    await answer(page, 'Keep editing')
+    const finish = await checkAccount(page)
+    kept.release()
+    await expect.poll(() => received).toEqual([expect.stringContaining('Kept')])
+    finish()
+
+    // Discarding stops that save alone, and not one made after it.
+    const dropped = await leaveDuringSave('Dropped')
+    await answer(page, 'Discard changes')
+    await edit(page, form, 'Mine')
+    await form.save(page)
+    dropped.release()
+    await (await dropped.read.response())?.finished()
+    await expect.poll(() => received.at(-1)).toContain('Mine')
+    await refocus(page, '/stickers/sync')
+    expect(received).toEqual([expect.stringContaining('Kept'), expect.stringContaining('Mine')])
+    expect(received.join()).not.toContain('Dropped')
+  })
+
+test('discarding stops neither other edits being saved nor a write already sent', async ({
+  page,
+}) => {
+  const received = await dashboard(page)
+  await edit(page, forms.tags, 'Mine')
+  const read = await hold(page, '/stickers/sync')
+  const reading = page.waitForRequest(api + '/stickers/sync')
+  await forms.tags.save(page)
+  await reading
+  // The review opens above the tags. Discarding its edits leaves theirs alone.
+  await go(page, forms.review.hash)
+  await forms.review.open(page)
+  await forms.review.type(page, 'Dropped')
+  await pressEscape(page)
+  await answer(page, 'Discard changes')
+  const accept = await hold(page, '/stickers/tags')
+  const sent = page.waitForRequest(api + '/stickers/tags')
+  read()
+  await sent
+
+  await page.getByRole('complementary').getByRole('button', { name: 'Close' }).click()
+  await answer(page, 'Discard changes')
+  await page.getByPlaceholder('Filter by lettering, description or tag').fill('Mine')
+  const cat = page.locator('[data-sticker="cat"]')
+  await expect(cat).toBeHidden()
+  accept()
+  await expect(cat).toBeVisible()
+  expect(received).toEqual([expect.stringContaining('Mine')])
+})
 
 // Work that costs money once an admin confirms it in a dialog.
 const paid = {

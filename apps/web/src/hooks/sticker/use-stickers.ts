@@ -6,6 +6,7 @@ import { stickersQuery, type Snapshot } from '../../api/sync'
 import type { Sticker } from '../../types/api'
 import { withEdits, type TagEdits } from '../../utils/sticker/tag-edits'
 import { useAction } from '../app/use-action'
+import { useGone } from '../app/use-gone'
 
 export const useStickers = () => useQuery(stickersQuery)
 
@@ -45,6 +46,7 @@ export function useActiveAnalyses(stickers: Sticker[]) {
 // The API replaces the whole list, so your edits go onto the tags read just before the save.
 export function useSaveTags(id: string) {
   const client = useQueryClient()
+  const gone = useGone()
   return useAction(
     async (edits: TagEdits) => {
       // Read them here: a refetch that gets interrupted resolves with the older tags instead.
@@ -53,6 +55,7 @@ export function useSaveTags(id: string) {
       let latest = items.find((sticker) => sticker.id === id)
       if (!latest && !reset) latest = snapshot?.items.find((sticker) => sticker.id === id)
       if (!latest) throw new ApiError(404, 'Record not found.')
+      if (gone.current) return
       const tags = withEdits(latest.manual_tags, edits)
       const { manual_tags } = await post('/stickers/tags', { id, tags })
       // The refresh that follows can fail, so show what the API accepted right away. Not over a

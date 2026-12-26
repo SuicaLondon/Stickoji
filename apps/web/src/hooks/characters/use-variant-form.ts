@@ -11,6 +11,7 @@ import {
   type VariantValues,
 } from '../../utils/characters/variant-form'
 import { useAction } from '../app/use-action'
+import { useGone } from '../app/use-gone'
 import { useUnsaved } from '../app/use-unsaved'
 import { charactersQuery, profileKeys, useCharacters } from './use-characters'
 
@@ -22,6 +23,7 @@ export function useVariantForm(
   onSaved: () => void,
 ) {
   const client = useQueryClient()
+  const gone = useGone()
   const characters = useCharacters({ refetchOnMount: false })
   const [values, setValues] = useState(() => variantValues(variant))
   // The variant as last saved, and what each field held when its edit began.
@@ -55,6 +57,7 @@ export function useVariantForm(
       if (!now) throw new ApiError(404, 'Record not found.')
       values = followed(values, form.saved, now)
       if (differing(now, form.base, form.saved, values).length > 0) return false
+      if (gone.current) return false
     }
     await post('/characters/variants', { characterId, id: variant?.id, ...variantRequest(values) })
     setAccepted(true)

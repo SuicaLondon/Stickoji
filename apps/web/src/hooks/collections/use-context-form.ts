@@ -4,6 +4,7 @@ import { ApiError, get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type { Collection, StickerSet } from '../../types/api'
 import { useAction } from '../app/use-action'
+import { useGone } from '../app/use-gone'
 import { useCollections, useSets } from './use-collections'
 
 type Target = Collection | StickerSet
@@ -12,6 +13,7 @@ const noteOf = (target: Target | undefined) => target?.context ?? ''
 
 export function useContextForm(collectionId?: string) {
   const client = useQueryClient()
+  const gone = useGone()
   const collections = useCollections()
   const sets = useSets()
   const [choice, setChoice] = useState(collectionId)
@@ -55,6 +57,7 @@ export function useContextForm(collectionId?: string) {
       if (!saved) throw new ApiError(404, 'Record not found.')
       const now = noteOf(saved)
       if (now !== context && !known.includes(now)) return false
+      if (gone.current) return false
       await post(`${path}/context`, { id: target.id, context })
       // The refresh that follows can be slow or fail, so show what the API accepted right away.
       client.setQueryData<Target[]>(key, (items) =>
