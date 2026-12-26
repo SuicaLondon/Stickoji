@@ -144,4 +144,4 @@ export function useQueueSync(jobs: Job[] | undefined, stickers: Sticker[] | unde
 
 export type RetryJob = ReturnType<typeof useRetryJob>
 // What a retry button reads. A list can hold it steady between retries, unlike the whole mutation.
-export type RetryControl = Pick<RetryJob, 'isPending' | 'variables' | 'mutate'>
+export type RetryControl = Pick<RetryJob, 'isPending' | 'variables' | 'submittedAt' | 'mutate'>

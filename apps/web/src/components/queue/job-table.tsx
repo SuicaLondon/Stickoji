@@ -24,9 +24,12 @@ export function JobTable({ jobs, retry }: { jobs: Job[]; retry: RetryJob }) {
   if (page > last) setPage(last)
   const start = page * pageSize
   const shown = jobs.slice(start, start + pageSize)
-  const { isPending, variables, mutate } = retry
+  const { isPending, variables, submittedAt, mutate } = retry
   // Steady between retries, so rows render again only when their own job or sticker changes.
-  const control = useMemo(() => ({ isPending, variables, mutate }), [isPending, variables, mutate])
+  const control = useMemo(
+    () => ({ isPending, variables, submittedAt, mutate }),
+    [isPending, variables, submittedAt, mutate],
+  )
   // Move focus only on explicit navigation, never when a background update changes the page.
   const navigating = useRef(false)
   function goTo(next: number) {

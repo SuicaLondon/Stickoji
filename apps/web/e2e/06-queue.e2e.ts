@@ -52,7 +52,9 @@ test('external jobs appear without reloading and support retry and reconciliatio
   await record.click()
   // The card stays with its next step, since the job now waits for a manual retry.
   await expect(charge).toContainText('Cost recorded at $0.004200.')
-  await expect(charge.getByRole('button', { name: 'Retry job' })).toBeFocused()
+  // Pressing Enter once more must not start it.
+  await expect(charge.getByRole('button', { name: 'Retry job' })).toBeVisible()
+  await expect(charge.getByRole('button', { name: 'Done' })).toBeFocused()
   await charge.getByRole('button', { name: 'Done' }).click()
   await expect(held.getByText('No held charges.')).toBeVisible()
   await expect(held.getByRole('heading', { name: 'Held charges' })).toBeFocused()
@@ -239,6 +241,49 @@ test('holds identify the operation and key without offering to replay unrelated 
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
   }
   expect(settled.size).toBe(3)
+})
+
+test('Done stays in place when Retry job appears beside it on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const held = job('held', { state: 'held', attempt_id: 'charge' })
+  await mockSync(page, 'jobs', [held])
+  const usage = {
+    daily: [],
+    monthly: [],
+    held: [
+      {
+        id: 'charge',
+        job_id: held.id,
+        operation: 'analysis',
+        keyId: null,
+        reserved: 200,
+        created_at: held.created_at,
+      },
+    ],
+  }
+  await page.route(`${api}/usage`, (route) => route.fulfill({ json: usage }))
+  await page.route(`${api}/usage/reconcile`, (route) => {
+    held.state = 'failed'
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#/usage')
+  const card = page.getByRole('article')
+  await card.getByLabel('Verified cost (USD)').fill('0.0042')
+  await card.getByRole('checkbox').check()
+  let answer = () => {}
+  const wait = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(`${api}/jobs/sync`, async (route) => {
+    await wait
+    await route.fallback()
+  })
+  await card.getByRole('button', { name: 'Record cost' }).click()
+  const done = card.getByRole('button', { name: 'Done' })
+  await expect(done).toBeFocused()
+  const place = await done.boundingBox()
+  answer()
+  await expect(card.getByRole('button', { name: 'Retry job' })).toBeVisible()
+  expect(await done.boundingBox()).toEqual(place)
+  await expect(done).toBeFocused()
 })
 
 test('a refused retry says so while the stickers are still being read again', async ({ page }) => {

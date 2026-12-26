@@ -40,10 +40,16 @@ export function JobActions({
   if (action)
     return (
       <Button
+        // A refresh can change the action during a press. A new button keeps it from ending as a retry.
+        key={action}
         size="sm"
         busy={retry.isPending && retry.variables?.id === job.id}
         disabled={retry.isPending}
-        onClick={() => retry.mutate({ id: job.id, action })}
+        // The answer can put the Retry of another job, or of this one, in the same place. So the second
+        // of two quick presses starts nothing.
+        onClick={() => {
+          if (Date.now() - retry.submittedAt >= 500) retry.mutate({ id: job.id, action })
+        }}
       >
         <RotateCw aria-hidden className="size-3.5" />
         {labels[action]}
