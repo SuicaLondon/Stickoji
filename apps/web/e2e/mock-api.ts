@@ -54,9 +54,13 @@ export async function mockDashboard(page: Page) {
 // answer with older data and swallow the event, so this repeats until a new one starts.
 export async function refocus(page: Page, path: string) {
   await expect(async () => {
-    const started = page.waitForRequest(api + path, { timeout: 500 })
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-    await (await (await started).response())!.finished()
+    // Awaited together: a wait that ended while the event was still on its way would fail the test
+    // at once instead of repeating this.
+    const [started] = await Promise.all([
+      page.waitForRequest(api + path, { timeout: 500 }),
+      page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))),
+    ])
+    await (await started.response())!.finished()
   }).toPass()
 }
 
