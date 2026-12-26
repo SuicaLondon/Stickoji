@@ -221,16 +221,48 @@ export function correctedFields(
   return reviewFields.filter((field) => edits[field] !== undefined)
 }
 
+// What the admin typed: corrections that match neither version, even ones that another version
+// replaced, and a subject not added yet.
+export type TypedEdits = { corrections: Edits; subject: string }
+
+export function typedEdits(
+  base: ReviewValues,
+  candidate: ReviewValues | undefined,
+  { corrections, subject }: Pick<ReviewDraft, 'corrections' | 'subject'>,
+): TypedEdits | undefined {
+  const typed = editsOf(base, candidate, { ...base, ...corrections })
+  if (Object.keys(typed).length === 0 && subject.trim() === '') return undefined
+  return { corrections: typed, subject }
+}
+
+// A new review's choices, starting with what the admin typed for an earlier one. Discarding a
+// correction there returns to the version that review starts from.
+export function draftFrom(
+  { corrections, subject }: TypedEdits,
+  base: ReviewValues,
+  candidate: ReviewValues | undefined,
+): ReviewDraft {
+  const values: Partial<ReviewValues> = { ...corrections }
+  // A subject is typed beside corrected characters, so those open with it.
+  if (subject.trim() !== '') values.characters ??= (candidate ?? base).characters
+  let draft: ReviewDraft = { ...emptyDraft, subject }
+  for (const field of reviewFields) {
+    const value = values[field]
+    if (value === undefined) continue
+    draft = startCorrection(draft, field, versionOf(draft, field, candidate !== undefined), value)
+  }
+  return draft
+}
+
 // Whether leaving the review now would lose something: a choice that changes what it started
-// from, a typed correction, even one that another version replaced, or a subject not added yet.
+// from, or anything typed.
 export const isEdited = (
   base: ReviewValues,
   candidate: ReviewValues | undefined,
   draft: ReviewDraft,
 ) =>
   changedFields(candidate ?? base, resultOf(base, candidate, draft)).length > 0 ||
-  correctedFields(base, candidate, { ...base, ...draft.corrections }).length > 0 ||
-  draft.subject.trim() !== ''
+  typedEdits(base, candidate, draft) !== undefined
 
 export type Decision =
   | { action: 'keep' }

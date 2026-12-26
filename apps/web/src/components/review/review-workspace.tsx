@@ -29,7 +29,7 @@ export function ReviewWorkspace({ review, sticker }: { review: AnalysisReview; s
     { title: r.same, fields: review.unchanged },
   ]
   if (!proposed) groups = [{ title: r.generated, fields: review.unchanged }]
-  if (review.readOnly)
+  if (!review.editable)
     return (
       <>
         <ReviewLegend review={review} />
@@ -68,7 +68,12 @@ export function ReviewWorkspace({ review, sticker }: { review: AnalysisReview; s
         value={view}
         onChange={setView}
       />
-      <div hidden={view !== 'compare'} className="flex flex-col gap-5">
+      {/* A correction typed after the decision left would not be part of it. */}
+      <div
+        hidden={view !== 'compare'}
+        inert={review.decide.isPending}
+        className="flex flex-col gap-5"
+      >
         <ReviewLegend review={review} />
         <FieldGroups
           groups={groups}

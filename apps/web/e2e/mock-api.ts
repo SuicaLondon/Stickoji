@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { analysis, character, collection, sticker, stickerSet } from '../src/testing/fixtures'
-import type { Revision } from '../src/types/api'
+import type { Job, PostResponse, Revision } from '../src/types/api'
 import { api, expect, mockSync } from './test'
 
 // Sticker "cat" reaches "Daily replies" through its set. Sticker "dog" is in no collection.
@@ -23,7 +23,9 @@ const records = () => ({
       embedding_model: 'simulated',
       data: analysis({ description: 'A cat waves.' }),
     },
-  ] satisfies Revision[],
+  ] as Revision[],
+  '/stickers/reviews': [] as PostResponse<'/stickers/reviews'>,
+  '/jobs': [] as Job[],
   '/usage': { daily: [], monthly: [], held: [] },
   '/settings': { budget: 0, toolLimit: 6, dailySearchLimit: 20 },
   '/admins': { ownerIds: ['456'], adminIds: [], profiles: [] },
@@ -45,7 +47,7 @@ export async function mockDashboard(page: Page) {
       })
     return route.fulfill({ json: served[path as keyof typeof served] ?? [] })
   })
-  await mockSync(page, 'jobs', [])
+  await mockSync(page, 'jobs', served['/jobs'])
   await mockSync(page, 'stickers', served['/stickers'])
   return served
 }

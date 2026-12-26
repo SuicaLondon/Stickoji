@@ -5,20 +5,23 @@ import { Hint } from '../ui/hint'
 
 // The final choice and what it does. Publishing names the paid embedding, or its reuse when only
 // keywords change, and the collections whose search switches; keeping says nothing changes. A correction is only
-// saved as a proposal, and says so. On a phone the title's close button stands in for "Decide
-// later", which leaves the two decisions room on one row.
+// saved as a proposal, and says so. All of them wait until corrections typed for an earlier review
+// are used or discarded. On a phone the title's close button stands in for "Decide later", which
+// leaves the two decisions room on one row.
 export function ReviewFooter({ review, close }: { review: AnalysisReview; close: () => void }) {
   const { messages, t } = useI18n()
   const r = messages.review
   const invalid = review.invalid.length > 0
+  const waiting = review.earlier !== undefined
   let tone: 'muted' | 'warn' = 'muted'
-  if (invalid) tone = 'warn'
+  if (invalid || waiting) tone = 'warn'
 
   if (review.readOnly) return <Button onClick={close}>{messages.common.close}</Button>
   if (review.phase === 'correct') {
     let note = r.nothingCorrected
     if (review.corrections > 0) note = r.correctSummary
     if (invalid) note = r.invalid
+    if (waiting) note = r.earlier.waiting
     return (
       <>
         <Hint tone={tone} className="min-w-0 flex-1 basis-64">
@@ -69,6 +72,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
   if (recommended === 'keep' && publish !== undefined) note = r.identicalSummary
   if (recommended === 'keep' && publish !== undefined && review.reuses) note = r.identicalReuse
   if (invalid) note = r.invalid
+  if (waiting) note = r.earlier.waiting
   let keepVariant: 'primary' | 'secondary' = 'secondary'
   let publishVariant: 'primary' | 'secondary' = 'primary'
   if (recommended === 'keep') {
@@ -89,7 +93,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
         variant={keepVariant}
         busy={keeping}
         busyLabel={r.keeping}
-        unavailable={deciding}
+        unavailable={deciding || waiting}
         onClick={review.keep}
       >
         {r.keep}
@@ -99,7 +103,7 @@ export function ReviewFooter({ review, close }: { review: AnalysisReview; close:
           variant={publishVariant}
           busy={deciding && !keeping}
           busyLabel={r.publishing}
-          unavailable={deciding || invalid}
+          unavailable={deciding || invalid || waiting}
           onClick={review.publish}
         >
           {publishLabel}
