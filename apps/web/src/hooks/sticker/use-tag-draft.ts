@@ -9,9 +9,12 @@ export function useTagDraft(saved: string[]) {
   const [edits, setEdits] = useState(none)
   const [input, setInput] = useState('')
   const tags = withEdits(saved, edits)
-  const dirty = tags.join('\n') !== saved.join('\n')
-  // Edits the saved list already has are done. Kept, they would undo a later change to it.
-  if (!dirty && edits !== none) setEdits(none)
+  // An edit the saved list already has is done, even while others are open. Kept, it would undo a
+  // later change to the list.
+  const open = editsBetween(saved, tags)
+  if (open.added.length < edits.added.length || open.removed.length < edits.removed.length)
+    setEdits(open)
+  const dirty = open.added.length > 0 || open.removed.length > 0
 
   const edit = (next: string[]) => setEdits(editsBetween(saved, next))
 

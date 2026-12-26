@@ -224,6 +224,39 @@ test('an edit someone else made too does not undo their next change', async ({ p
   await expect(save).toBeDisabled()
 })
 
+// You remove "ours" and add "mine". Another admin makes one of these edits too, then undoes it.
+for (const when of ['before', 'after'])
+  for (const { title, made, undone } of [
+    {
+      title: 'a tag you both removed and they restored stays',
+      made: { stored: ['theirs'], seen: ['theirs', 'mine'] },
+      undone: { stored: ['theirs', 'ours'], seen: ['theirs', 'ours', 'mine'] },
+    },
+    {
+      title: 'a tag you both added and they removed stays away',
+      made: { stored: ['ours', 'mine', 'theirs'], seen: ['mine', 'theirs'] },
+      undone: { stored: ['ours', 'theirs'], seen: ['theirs'] },
+    },
+  ])
+    test(`${title} when you save your other edit ${when} a refresh`, async ({ page }) => {
+      const { cat, tag, shown, add, save, saved } = await openTags(page)
+      await tag('ours').click()
+      await add('mine')
+      const refreshed = [made]
+      if (when === 'after') refreshed.push(undone)
+      for (const { stored, seen } of refreshed) {
+        cat.manual_tags = stored
+        await refocus(page, '/stickers/sync')
+        await expect(shown).toHaveText(seen)
+        await expect(save).toBeEnabled()
+      }
+      cat.manual_tags = undone.stored
+      await save.click()
+      await expect(saved).toBeVisible()
+      expect(cat.manual_tags).toEqual(undone.seen)
+      await expect(shown).toHaveText(undone.seen)
+    })
+
 test('during a save, tags wait, focus stays on its button and typed text is kept', async ({
   page,
 }) => {
