@@ -49,13 +49,13 @@ export function AliasField({ form }: { form: CharacterForm }) {
           aria-describedby={hintId}
           placeholder={m.addAlias}
           maxLength={limits.alias}
-          disabled={full}
+          disabled={full && form.alias === ''}
           readOnly={form.saving}
           onChange={(event) => form.setAlias(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
             event.preventDefault()
-            form.addAlias()
+            if (!full) form.addAlias()
           }}
           className="flex-1"
         />

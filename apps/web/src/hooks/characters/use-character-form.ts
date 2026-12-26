@@ -107,8 +107,9 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const bind = useBindStickers()
   const back = returnHref(character, origin)
   const saving = create.isPending || update.isPending || bind.isPending
-  const dirty = !same(values, saved)
-  const unsaved = dirty || alias.trim() !== ''
+  // Typed but not added. Saving would leave it out, so that waits until it is added or cleared.
+  const aliasLeft = alias.trim() !== ''
+  const unsaved = aliasLeft || !same(values, saved)
   useUnsaved(unsaved && created === undefined && !settled)
 
   const edit = (changes: Partial<CharacterValues>) =>
@@ -138,7 +139,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // Each step of a save waits for a promise. Callbacks given to `mutate` are skipped while
   // SessionGate hides the page, and the form would stay open with edits that are already saved.
   function submit(replace = false) {
-    if (!isNamed(values) || saving || created !== undefined) return
+    if (!isNamed(values) || aliasLeft || saving || created !== undefined) return
     if (character === undefined) {
       create.mutateAsync(createRequest(values)).then(
         afterCreate,
@@ -211,9 +212,9 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     },
     linking: bind.isPending,
     linkError: bind.error,
-    dirty,
+    aliasLeft,
     // What leaving would lose: edits the saved profile does not have yet, and an alias typed but
-    // not added, which Save leaves out.
+    // not added.
     unsaved,
     // Nothing is left to ask about once the API has accepted the form or deleted the character.
     settle,

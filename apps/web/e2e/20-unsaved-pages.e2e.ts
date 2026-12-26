@@ -974,7 +974,6 @@ test('a profile takes no edits while it is being saved, and loses neither edits 
   const alias = page.getByRole('textbox', { name: 'Add an alias' })
   const chip = button(page, 'Daily replies')
   await profile.field(page).fill('Mine')
-  await alias.fill('Mo')
   await fail(page, profile.path)
   const answer = await hold(page, profile.path)
   await name.press('Enter')
@@ -1005,12 +1004,10 @@ test('a profile takes no edits while it is being saved, and loses neither edits 
   await expect(name).toBeFocused()
   await expect(name).toHaveValue('Mochi')
   await expect(profile.field(page)).toHaveValue('Mine')
-  await expect(alias).toHaveValue('Mo')
+  await expect(alias).toHaveValue('')
   await expect(chip).toHaveAttribute('aria-pressed', 'false')
   await expect(removeAlias).toBeVisible()
   await expect(removeSticker).toBeVisible()
-  await alias.press('Enter')
-  await expect(button(page, 'Remove alias Mo')).toBeVisible()
 })
 
 test('an alias typed but not added is an edit, and leaving says that it is discarded', async ({
@@ -1020,12 +1017,100 @@ test('an alias typed but not added is an edit, and leaving says that it is disca
   await openForm(page, forms.profile)
   const alias = page.getByRole('textbox', { name: 'Add an alias' })
   await alias.fill('Mo')
+  // Save says why it waits, so the keyboard reaches it.
+  await button(page, 'Save changes').focus()
+  await expect(button(page, 'Save changes')).toBeFocused()
   await sidebar.go(page)
   await keepEditing(page)
   await expect(alias).toHaveValue('Mo')
   await button(page, 'Discard changes').click()
   await expect(page).toHaveURL('/' + forms.variant.hash)
   await expect(question(page)).toBeHidden()
+})
+
+for (const [name, { hash, save, path }] of Object.entries({
+  'an existing': { hash: forms.profile.hash, save: 'Save changes', path: forms.profile.path },
+  'a new': { hash: '#/characters?character=new', save: 'Save character', path: '/characters' },
+}))
+  test(`saving ${name} character waits for an alias typed but not added`, async ({ page }) => {
+    await dashboard(page)
+    await page.goto('/' + hash)
+    const sent: Record<string, unknown>[] = []
+    page.on('request', (request) => {
+      if (request.url() === api + path && request.method() === 'POST')
+        sent.push(request.postDataJSON())
+    })
+    const field = page.getByRole('textbox', { name: 'Name' })
+    const alias = page.getByRole('textbox', { name: 'Add an alias' })
+    const reason = page
+      .getByRole('main')
+      .getByText('Add the alias you typed, or clear it, before you save.')
+    const saveButton = button(page, save)
+    await field.fill('Bao')
+    await expect(saveButton).toBeEnabled()
+    await alias.fill('Bun')
+    await expect(reason).toBeVisible()
+    await expect(saveButton).toBeDisabled()
+    await saveButton.press('Enter')
+    await field.press('Enter')
+    await expect(alias).toHaveValue('Bun')
+
+    await alias.fill(' ')
+    await expect(reason).toBeHidden()
+    await expect(saveButton).toBeEnabled()
+    await alias.fill('Bun')
+    await alias.press('Enter')
+    await expect(reason).toBeHidden()
+    await saveButton.click()
+    await expect(heading('Bao')(page)).toBeVisible()
+    expect(sent).toMatchObject([{ name: 'Bao', aliases: ['Bun'] }])
+  })
+
+test('keeping your version of a profile waits for an alias typed but not added', async ({
+  page,
+}) => {
+  const server = await dashboard(page)
+  const [mochi] = server['/characters']
+  const { profile } = forms
+  await openForm(page, profile)
+  const alias = page.getByRole('textbox', { name: 'Add an alias' })
+  const keep = button(page, 'Keep my version')
+  await profile.field(page).fill('Mine')
+  mochi!.description = 'Theirs'
+  await profile.save(page)
+  await expect(keep).toBeEnabled()
+  await alias.fill('Mo')
+  await expect(keep).toBeDisabled()
+  await keep.press('Enter')
+  await expect(profile.field(page)).toHaveValue('Mine')
+  await alias.press('Enter')
+  await keep.click()
+  await expect(heading('Mochi')(page)).toBeVisible()
+  expect(mochi).toMatchObject({ description: 'Mine', aliases: ['Mo'] })
+})
+
+test('an alias typed before the list filled up elsewhere waits until there is room', async ({
+  page,
+}) => {
+  const server = await dashboard(page)
+  const [mochi] = server['/characters']
+  const names = Array.from({ length: 20 }, (_, index) => `Name ${index}`)
+  mochi!.aliases = names.slice(1)
+  await openForm(page, forms.profile)
+  const alias = page.getByRole('textbox', { name: 'Add an alias' })
+  const added = page.getByRole('button', { name: /^Remove alias / })
+  await alias.fill('Mo')
+  mochi!.aliases = names
+  await refocus(page, '/characters')
+  await expect(added).toHaveCount(20)
+  await alias.press('Enter')
+  await expect(alias).toHaveValue('Mo')
+  await expect(added).toHaveCount(20)
+
+  await button(page, 'Remove alias Name 0').click()
+  await alias.press('Enter')
+  await expect(alias).toHaveValue('')
+  await expect(button(page, 'Remove alias Mo')).toBeVisible()
 })
 
 test('Enter that confirms an input method composition does not add the alias yet', async ({
