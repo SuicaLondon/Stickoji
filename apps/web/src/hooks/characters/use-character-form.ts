@@ -1,23 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { post } from '../../api/client'
-import type { Character, CharacterDraft } from '../../types/api'
+import type { Character, CharacterDraft, CharacterUpdate } from '../../types/api'
 import {
   blankValues,
-  conflicts,
   createRequest,
+  differing,
   draftedValues,
+  followed,
   isNamed,
   isUnchanged,
-  rebased,
-  reverted,
   same,
-  shownValues,
   updateRequest,
   valuesOf,
   withAlias,
   withDraft,
-  type CharacterField,
+  withFields,
   type CharacterValues,
 } from '../../utils/characters/character-form'
 import { toggled } from '../../utils/shared/list'
@@ -33,8 +31,8 @@ export type FormOrigin = { collectionId: string | null; stickerId: string | null
 // A draft that filled the form, with the values it replaced, so discarding it restores them.
 type AppliedDraft = { before: CharacterValues; costMicros: number | null }
 
-// The profile as this form shows it, and what was edited.
-type ProfileEdit = { profile: Character; base: CharacterValues; values: CharacterValues }
+// The changes to save, and the versions of the profile that this form knows.
+type ProfileEdit = { request: CharacterUpdate; known: CharacterValues[] }
 
 function initialValues(character: Character | undefined, origin: FormOrigin) {
   if (character) return valuesOf(character)
@@ -55,31 +53,28 @@ function returnHref(character: Character | undefined, origin: FormOrigin) {
   return routeHref('characters')
 }
 
-function savedValues(character: Character | undefined) {
-  if (character === undefined) return undefined
-  return valuesOf(character)
-}
-
-// Fields this form changed that were also saved elsewhere since it opened.
-function clashesWith(
-  saved: CharacterValues | undefined,
-  base: CharacterValues,
-  values: CharacterValues,
-) {
-  if (saved === undefined) return []
-  return conflicts(base, values, saved)
-}
-
 // The profile form for a new character or an existing one. Edits stay in the form until it is
 // saved. Fields the admin leaves alone show the saved profile as it refreshes, and an update
 // sends only the fields changed here, so a change saved elsewhere meanwhile stays. A field
 // changed on both sides is replaced only when the admin says so.
 export function useCharacterForm(character: Character | undefined, origin: FormOrigin) {
   const client = useQueryClient()
-  // Where each field's edit is measured from: the value the form opened with, or the saved
-  // value when the field was first changed.
-  const [base, setBase] = useState(() => initialValues(character, origin))
-  const [values, setValues] = useState(base)
+  const [values, setValues] = useState(() => initialValues(character, origin))
+  // The profile as last saved, and what each field held when its edit began. For a new character
+  // both stay as the form opened.
+  const [saved, setSaved] = useState(values)
+  const [base, setBase] = useState(values)
+  let latest = saved
+  if (character) latest = valuesOf(character)
+  // Only a new saved version moves the fields left alone. Typing back to the text a field started
+  // from must not swap it under the cursor, or answer a question that is still open.
+  if (!same(latest, saved)) {
+    const next = followed(values, saved, latest)
+    setValues(next)
+    setSaved(latest)
+    setBase(withFields(latest, base, differing(latest, next)))
+  }
+  const clashes = differing(saved, base, values)
   const [alias, setAlias] = useState('')
   const [linkOrigin, setLinkOrigin] = useState(true)
   const [draft, setDraft] = useState<AppliedDraft>()
@@ -99,27 +94,22 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   })
   // The API replaces every field it receives, so this reads the profile first. If an edited field
   // changed to something this form has not shown yet, nothing is saved and the result is false.
-  const update = useAction(async ({ profile, base, values }: ProfileEdit) => {
-    const now = await readCharacter(client, profile.id)
-    if (conflicts(base, values, valuesOf(now), valuesOf(profile)).length > 0) return false
-    await post('/characters/update', updateRequest(profile.id, base, values))
+  const update = useAction(async ({ request, known }: ProfileEdit) => {
+    const now = valuesOf(await readCharacter(client, request.id))
+    if (differing(now, ...known).some((field) => field in request)) return false
+    await post('/characters/update', request)
     settle()
     return true
   }, profileKeys)
   const bind = useBindStickers()
   const back = returnHref(character, origin)
-  const saved = savedValues(character)
-  const shown = shownValues(base, values, saved)
-  const clashes = clashesWith(saved, base, values)
   const saving = create.isPending || update.isPending || bind.isPending
-  const dirty = !same(values, base)
-  const unsaved = !same(shown, saved ?? base) || alias.trim() !== ''
+  const dirty = !same(values, saved)
+  const unsaved = dirty || alias.trim() !== ''
   useUnsaved(unsaved && created === undefined && !settled)
 
-  function edit(changes: Partial<CharacterValues>) {
-    setBase(rebased(base, values, saved, Object.keys(changes) as CharacterField[]))
+  const edit = (changes: Partial<CharacterValues>) =>
     setValues((current) => ({ ...current, ...changes }))
-  }
 
   // A new character opens its own page, unless it was started somewhere else.
   function leave(profile: Character) {
@@ -145,7 +135,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // Each step of a save waits for a promise. Callbacks given to `mutate` are skipped while
   // SessionGate hides the page, and the form would stay open with edits that are already saved.
   function submit(replace = false) {
-    if (!isNamed(shown) || saving || created !== undefined) return
+    if (!isNamed(values) || saving || created !== undefined) return
     if (character === undefined) {
       create.mutateAsync(createRequest(values)).then(
         afterCreate,
@@ -153,13 +143,14 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
       )
       return
     }
-    if (isUnchanged(updateRequest(character.id, base, values))) {
+    const request = updateRequest(character.id, saved, values)
+    if (isUnchanged(request)) {
       settle()
       leave(character)
       return
     }
     if (clashes.length > 0 && !replace) return
-    update.mutateAsync({ profile: character, base, values }).then(
+    update.mutateAsync({ request, known: [base, saved, values] }).then(
       (accepted) => {
         if (accepted) leave(character)
       },
@@ -170,25 +161,25 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   return {
     character,
     origin,
-    values: shown,
+    values,
     edit,
     alias,
     setAlias,
     // Every field waits during a save, but Enter would still add an alias.
     addAlias() {
       if (saving) return
-      edit({ aliases: withAlias(shown, alias) })
+      edit({ aliases: withAlias(values, alias) })
       setAlias('')
     },
     removeAlias: (text: string) =>
-      edit({ aliases: shown.aliases.filter((value) => value !== text) }),
+      edit({ aliases: values.aliases.filter((value) => value !== text) }),
     toggleCollection: (id: string) =>
-      edit({ collectionIds: toggled(shown.collectionIds, id).toSorted() }),
+      edit({ collectionIds: toggled(values.collectionIds, id).toSorted() }),
     linkOrigin,
     setLinkOrigin,
     draft,
     applyDraft(result: CharacterDraft, costMicros: number | null) {
-      setDraft({ before: shown, costMicros })
+      setDraft({ before: values, costMicros })
       edit(draftedValues(result))
     },
     // Only the drafted fields go back; the name, stickers and collections stay as they are now.
@@ -204,7 +195,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     // Drops this form's version of those fields, so they show the saved one.
     takeSaved() {
       update.reset()
-      setValues(reverted(values, base, clashes))
+      setValues(withFields(values, saved, clashes))
+      setBase(withFields(base, saved, clashes))
     },
     unlinked,
     linkAgain() {
@@ -222,7 +214,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     unsaved,
     // Nothing is left to ask about once the API has accepted the form or deleted the character.
     settle,
-    named: isNamed(shown),
+    named: isNamed(values),
     saving,
     error: create.error ?? update.error,
     back,

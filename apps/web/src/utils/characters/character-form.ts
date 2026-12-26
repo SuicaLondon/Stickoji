@@ -84,43 +84,21 @@ export const same = (left: unknown, right: unknown) =>
 
 export const fieldsOf = <T extends object>(values: T) => Object.keys(values) as (keyof T)[]
 
-export type CharacterField = keyof CharacterValues
+// Fields whose value is in none of the other versions.
+export const fieldsUnlike = <T extends object>(values: T, ...others: T[]) =>
+  fieldsOf(values).filter((field) => others.every((other) => !same(other[field], values[field])))
 
-// The fields the form changed since it opened, and only those, since the API replaces every list
-// it receives. A field saved elsewhere meanwhile keeps that value unless it was edited here too.
-export function updateRequest(
-  id: string,
-  base: CharacterValues,
-  values: CharacterValues,
-): CharacterUpdate {
+// The same for versions of a profile, compared as they are sent.
+export const differing = (values: CharacterValues, ...others: CharacterValues[]) =>
+  fieldsUnlike(trimmed(values), ...others.map(trimmed))
+
+// Only the fields that differ from the saved profile, since the API replaces every list it
+// receives. A change saved elsewhere meanwhile then stays, unless its field was edited here too.
+export function updateRequest(id: string, saved: CharacterValues, values: CharacterValues) {
   const next = trimmed(values)
-  const before = trimmed(base)
   const changes: CharacterUpdate = { id }
-  for (const field of fieldsOf(next))
-    if (!same(next[field], before[field])) Object.assign(changes, { [field]: next[field] })
+  for (const field of differing(values, saved)) Object.assign(changes, { [field]: next[field] })
   return changes
-}
-
-// Fields edited here that were also saved elsewhere, to something else, since the form opened.
-// Saving would replace that other change, so the form asks first. A version the admin has `seen`
-// was asked about already.
-export function conflicts(
-  base: CharacterValues,
-  values: CharacterValues,
-  saved: CharacterValues,
-  seen = base,
-): CharacterField[] {
-  const next = trimmed(values)
-  const before = trimmed(base)
-  const now = trimmed(saved)
-  const known = trimmed(seen)
-  return fieldsOf(next).filter(
-    (field) =>
-      !same(next[field], before[field]) &&
-      !same(now[field], before[field]) &&
-      !same(now[field], next[field]) &&
-      !same(now[field], known[field]),
-  )
 }
 
 // Copies the given fields from one set of values onto another.
@@ -129,42 +107,18 @@ export const withFields = <T extends object>(values: T, source: T, fields: (keyo
   ...Object.fromEntries(fields.map((field) => [field, source[field]])),
 })
 
-const valueFields = Object.keys(blankValues()) as CharacterField[]
-
-// The fields the form has not changed since it opened, as typed.
-const untouched = (base: CharacterValues, values: CharacterValues) =>
-  valueFields.filter((field) => same(values[field], base[field]))
-
-// What the form shows while it edits a saved character: the fields changed here, and the saved
-// value of every other field, so a change saved elsewhere meanwhile shows up in the form.
-export function shownValues(
-  base: CharacterValues,
+// The form's values once `latest` replaces `saved`: the fields left alone take the new value. One
+// with a space just typed is not left alone, so nothing changes under the cursor.
+export const followed = (
   values: CharacterValues,
-  saved: CharacterValues | undefined,
-) {
-  if (saved === undefined) return values
-  return withFields(values, saved, untouched(base, values))
-}
-
-// Where an edit is measured from: a field changed for the first time starts from its saved
-// value, so the change builds on what is saved now rather than on what the form opened with.
-export function rebased(
-  base: CharacterValues,
-  values: CharacterValues,
-  saved: CharacterValues | undefined,
-  fields: CharacterField[],
-) {
-  if (saved === undefined) return base
-  const first = untouched(base, values).filter((field) => fields.includes(field))
-  return withFields(base, saved, first)
-}
-
-// Puts the given fields back to where the form started, so they show the saved value again.
-export const reverted = (
-  values: CharacterValues,
-  base: CharacterValues,
-  fields: CharacterField[],
-) => withFields(values, base, fields)
+  saved: CharacterValues,
+  latest: CharacterValues,
+) =>
+  withFields(
+    values,
+    latest,
+    fieldsOf(values).filter((field) => same(values[field], saved[field])),
+  )
 
 export const isUnchanged = (request: CharacterUpdate) => Object.keys(request).length === 1
 

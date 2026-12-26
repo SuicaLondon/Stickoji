@@ -2,17 +2,15 @@ import { expect, it } from 'vitest'
 import { character } from '../../testing/fixtures'
 import {
   blankValues,
-  isNamed,
-  conflicts,
   createRequest,
+  differing,
   draftRequest,
   filledDraftFields,
+  followed,
+  isNamed,
   isUnchanged,
   updateRequest,
   valuesOf,
-  rebased,
-  reverted,
-  shownValues,
   withAlias,
   withDraft,
 } from './character-form'
@@ -49,30 +47,24 @@ it('sends only the fields an edit changed, since lists are replaced', () => {
   })
 })
 
-it('measures an edit from where the form opened, so changes saved elsewhere stay', () => {
-  const pip = character('pip', { name: 'Pip' })
-  const base = valuesOf(pip)
-  // Another tab links Pip to a collection while this form changes only the species.
-  const saved = valuesOf({ ...pip, collectionIds: ['friends'] })
-  const values = { ...base, species: 'Mouse' }
-  expect(updateRequest('pip', base, values)).toEqual({ id: 'pip', species: 'Mouse' })
-  expect(conflicts(base, values, saved)).toEqual([])
+it('takes what is saved now in every field left alone and keeps the others as typed', () => {
+  const base = valuesOf(character('pip', { name: 'Pip', species: 'Mouse' }))
+  // A space was just typed after the name.
+  const values = { ...base, name: 'Pip ', species: 'Hamster' }
+  const latest = { ...base, name: 'Pippin', species: 'Rabbit', collectionIds: ['friends'] }
+  const next = followed(values, base, latest)
+  expect(next).toEqual({ ...values, collectionIds: ['friends'] })
+  expect(updateRequest('pip', latest, next)).toEqual({ id: 'pip', name: 'Pip', species: 'Hamster' })
 })
 
-it('finds fields changed both here and elsewhere, unless both chose the same value', () => {
+it('finds fields whose value is in no other version', () => {
   const base = valuesOf(character('pip', { name: 'Pip', species: 'Mouse' }))
   const values = { ...base, species: 'Hamster', collectionIds: ['daily'] }
-  expect(conflicts(base, values, { ...base, species: 'Rabbit' })).toEqual(['species'])
-  expect(conflicts(base, values, { ...base, species: ' Hamster ' })).toEqual([])
-  expect(conflicts(base, values, { ...base, collectionIds: ['work'] })).toEqual(['collectionIds'])
-  expect(conflicts(base, values, { ...base, aliases: ['ピップ'] })).toEqual([])
-  // Keeping this version answers for the change already shown, not for the next one.
-  const seen = { ...base, species: 'Rabbit' }
-  expect(conflicts(base, values, seen, seen)).toEqual([])
-  expect(conflicts(base, values, base, seen)).toEqual([])
-  expect(conflicts(base, values, { ...base, species: 'Vole' }, seen)).toEqual(['species'])
-  // Taking the saved version puts the field back to where the form started.
-  expect(reverted(values, base, ['species'])).toEqual({ ...values, species: 'Mouse' })
+  const saved = { ...base, species: 'Rabbit', collectionIds: ['work'] }
+  expect(differing(saved, base, values)).toEqual(['species', 'collectionIds'])
+  expect(differing({ ...base, species: ' Hamster ' }, base, values)).toEqual([])
+  // Typing back to where an edit began does not agree with what is saved.
+  expect(differing(saved, base, { ...values, species: 'Mouse' })).toContain('species')
 })
 
 it('sees no change in the same collections or reference stickers in another order', () => {
@@ -82,20 +74,6 @@ it('sees no change in the same collections or reference stickers in another orde
     character('pip', { collectionIds: ['daily', 'work'], referenceStickerIds: ['s1', 's2'] }),
   )
   expect(isUnchanged(updateRequest('pip', base, saved))).toBe(true)
-})
-
-it('shows what was saved elsewhere in the fields the form left alone', () => {
-  const base = valuesOf(character('pip', { name: 'Pip', species: 'Mouse' }))
-  const values = { ...base, species: 'Hamster' }
-  const saved = { ...base, species: 'Rabbit', collectionIds: ['friends'] }
-  expect(shownValues(base, values, saved)).toEqual({ ...values, collectionIds: ['friends'] })
-  expect(shownValues(base, values, undefined)).toBe(values)
-  // A field changed for the first time builds on its saved value; one already changed does not.
-  expect(rebased(base, values, saved, ['collectionIds'])).toEqual({
-    ...base,
-    collectionIds: ['friends'],
-  })
-  expect(rebased(base, values, saved, ['species'])).toEqual(base)
 })
 
 it('adds an alias unless it is blank, the name or already listed in another case', () => {

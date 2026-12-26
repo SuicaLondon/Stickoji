@@ -627,6 +627,46 @@ test('keeping your profile asks again only when it changed once more', async ({ 
   expect(record.name).toBe('Mine')
 })
 
+test('typing back to the text a profile started from does not answer the question', async ({
+  page,
+}) => {
+  const { record, name, save, question, takeSaved } = await openProfile(page)
+  await name.fill('Mochis')
+  record.name = 'Theirs'
+  await refocus(page, '/characters')
+  await expect(question).toBeVisible()
+  await name.press('Backspace')
+  await expect(name).toHaveValue('Mochi')
+  await expect(question).toBeVisible()
+  // Save waits for the answer, and Enter leads to it.
+  await name.press('Enter')
+  await expect(takeSaved).toBeInViewport({ ratio: 1 })
+  await name.pressSequentially(' Mouse')
+  await expect(name).toHaveValue('Mochi Mouse')
+  await expect(question).toBeVisible()
+  expect(record.name).toBe('Theirs')
+  await takeSaved.click()
+  await expect(name).toHaveValue('Theirs')
+  await expect(save).toBeDisabled()
+  // Writing on from there clashes with nothing.
+  await name.fill('Theirs too')
+  await expect(save).toBeEnabled()
+  await expect(question).toBeHidden()
+})
+
+test('keeping the text a profile started from saves it again', async ({ page }) => {
+  const { record, name, edit, question, keepMine } = await openProfile(page)
+  await name.fill('Mochis')
+  Object.assign(record, { name: 'Theirs', species: 'Rabbit' })
+  await refocus(page, '/characters')
+  await expect(question).toBeVisible()
+  await name.press('Backspace')
+  await expect(name).toHaveValue('Mochi')
+  await keepMine.click()
+  await expect(edit).toBeVisible()
+  expect(record).toMatchObject({ name: 'Mochi', species: 'Rabbit' })
+})
+
 test('a failed read or save leaves a profile as it is and keeps your edits', async ({ page }) => {
   const { record, name, save, edit, error } = await openProfile(page)
   await name.fill('Mine')
@@ -645,6 +685,35 @@ test('a failed read or save leaves a profile as it is and keeps your edits', asy
   await save.click()
   await expect(edit).toBeVisible()
   expect(record).toMatchObject({ name: 'Mine', species: 'Rabbit' })
+})
+
+test('Save keeps focus while a saved profile refreshes', async ({ page }) => {
+  const { name, save, edit } = await openProfile(page)
+  const refreshed = await hold(page, '/characters/bindings')
+  await name.fill('Mine')
+  await save.press('Enter')
+  // The form shows what is saved now, and one list is still on its way.
+  await expect(page.getByRole('heading', { name: 'Edit “Mine”' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeFocused()
+  refreshed()
+  await expect(edit).toBeVisible()
+})
+
+test('Save finishes an edit that was saved although its answer was lost', async ({ page }) => {
+  const { record, name, save, edit, error } = await openProfile(page)
+  let saves = 0
+  await page.route(api + '/characters/update', (route) => {
+    saves += 1
+    Object.assign(record, route.request().postDataJSON())
+    return route.abort()
+  })
+  await name.fill('Mine')
+  await save.click()
+  await expect(error).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Edit “Mine”' })).toBeVisible()
+  await save.click()
+  await expect(edit).toBeVisible()
+  expect(saves).toBe(1)
 })
 
 test('a session check during the read before a save loses neither profile', async ({ page }) => {
