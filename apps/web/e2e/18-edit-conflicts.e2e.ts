@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { binding } from '../src/testing/fixtures'
+import { binding, sticker } from '../src/testing/fixtures'
 import { fail, hold, mockDashboard, refocus } from './mock-api'
 import { api, expect, test } from './test'
 
@@ -313,6 +313,7 @@ async function openVariant(page: Page, session?: unknown) {
   await refocus(page, '/characters')
   const button = (name: string) => section.getByRole('button', { name, exact: true })
   return {
+    server,
     record,
     name: section.getByLabel('Name'),
     aliases: section.getByLabel('Aliases'),
@@ -575,6 +576,7 @@ async function openProfile(page: Page, session?: unknown) {
   await refocus(page, '/characters')
   const button = (label: string) => main.getByRole('button', { name: label, exact: true })
   return {
+    server,
     record,
     name,
     save: button('Save changes'),
@@ -686,6 +688,161 @@ test('a failed read or save leaves a profile as it is and keeps your edits', asy
   await expect(edit).toBeVisible()
   expect(record).toMatchObject({ name: 'Mine', species: 'Rabbit' })
 })
+
+// The pickers that fill a field of a form. Each opens with the cat, and another admin saves
+// something else before the choice is confirmed.
+const avatar = {
+  field: 'avatarStickerId',
+  button: 'Choose sticker',
+  title: 'Choose the avatar',
+  role: 'radio',
+  label: 'Avatar',
+  opened: 'cat',
+  theirs: null,
+  both: 'dog',
+  mine: 'owl',
+  // Choices that differ from both, and what turns them into the other admin's version.
+  first: ['owldig'],
+  remove: 'Remove avatar',
+  next: 'dogdig',
+} as const
+const pickers = [
+  {
+    name: 'the references of a profile',
+    open: openProfile,
+    field: 'referenceStickerIds',
+    button: 'Choose stickers',
+    title: 'Choose reference stickers',
+    role: 'checkbox',
+    label: 'Reference stickers',
+    opened: ['cat'],
+    theirs: ['cat', 'dog'],
+    both: ['cat', 'dog'],
+    mine: ['cat', 'owl'],
+    first: ['dogdig', 'owldig'],
+    remove: 'Remove owldig',
+    next: 'owldig',
+  },
+  { name: 'the avatar of a profile', open: openProfile, ...avatar },
+  { name: 'the avatar of a variant', open: openVariant, ...avatar },
+] as const
+
+async function openPicker(page: Page, picker: (typeof pickers)[number]) {
+  const form = await picker.open(page)
+  form.server['/stickers'].push(sticker('owl'))
+  const dialog = page.getByRole('dialog', { name: picker.title })
+  const open = () => page.getByRole('button', { name: picker.button, exact: true }).click()
+  // Acts as another admin, then refreshes the form. It counts its references, and only an avatar
+  // that is set can be removed.
+  async function change(value: string | readonly string[] | null) {
+    Object.assign(form.record, { [picker.field]: value })
+    await refocus(page, '/characters')
+    if (picker.role === 'checkbox')
+      await expect(page.getByText(`${value?.length} of 8`, { exact: true })).toBeVisible()
+    else await expect(page.getByText('Remove avatar')).toHaveCount(Number(value !== null))
+  }
+  await change(picker.opened)
+  await open()
+  return {
+    ...form,
+    open,
+    change,
+    choose: (name: string) => dialog.getByRole(picker.role, { name }).click(),
+    async confirm() {
+      await dialog.getByRole('button', { name: /^Use / }).click()
+      await expect(dialog).toBeHidden()
+    },
+    question: page.getByText(picker.label + ' also changed somewhere else'),
+    saved: () => new Map<string, unknown>(Object.entries(form.record)).get(picker.field),
+  }
+}
+
+for (const picker of pickers) {
+  test(`confirming ${picker.name} unchanged keeps what was saved elsewhere`, async ({ page }) => {
+    const { name, save, edit, question, change, confirm, saved } = await openPicker(page, picker)
+    await change(picker.theirs)
+    await confirm()
+    await expect(question).toBeHidden()
+    await name.fill('Mine')
+    await save.click()
+    await expect(edit).toBeVisible()
+    expect(saved()).toEqual(picker.theirs)
+  })
+
+  test(`choosing ${picker.name} asks before it replaces what was saved elsewhere`, async ({
+    page,
+  }) => {
+    const form = await openPicker(page, picker)
+    const { question, change, choose, confirm, saved } = form
+    await choose('owldig')
+    await change(picker.theirs)
+    await confirm()
+    await expect(question).toBeVisible()
+    await form.takeSaved.click()
+    await expect(question).toBeHidden()
+
+    await change(picker.opened)
+    await form.open()
+    await choose('owldig')
+    await change(picker.theirs)
+    await confirm()
+    await expect(question).toBeVisible()
+    expect(saved()).toEqual(picker.theirs)
+    await form.keepMine.click()
+    await expect(form.edit).toBeVisible()
+    expect(saved()).toEqual(picker.mine)
+  })
+
+  test(`choosing ${picker.name} again asks nothing when nobody else saved`, async ({ page }) => {
+    const form = await openPicker(page, picker)
+    await form.choose('dogdig')
+    await form.confirm()
+    await form.open()
+    if (picker.role === 'checkbox') await form.choose('dogdig')
+    await form.choose('owldig')
+    await form.confirm()
+    await expect(form.question).toBeHidden()
+    await form.save.click()
+    await expect(form.edit).toBeVisible()
+    expect(form.saved()).toEqual(picker.mine)
+  })
+
+  test(`choosing ${picker.name} as another admin did makes that the start of the next edit`, async ({
+    page,
+  }) => {
+    const { record, open, question, change, choose, confirm } = await openPicker(page, picker)
+    await change(picker.both)
+    await choose('dogdig')
+    await confirm()
+    await open()
+    await choose('owldig')
+    await confirm()
+    await expect(question).toBeHidden()
+    // The other admin takes it back.
+    Object.assign(record, { [picker.field]: picker.opened })
+    await refocus(page, '/characters')
+    await expect(question).toBeVisible()
+  })
+
+  test(`choosing ${picker.name} after going back to the other version starts from that one`, async ({
+    page,
+  }) => {
+    const { record, open, question, change, choose, confirm } = await openPicker(page, picker)
+    for (const name of picker.first) await choose(name)
+    await confirm()
+    Object.assign(record, { [picker.field]: picker.theirs })
+    await refocus(page, '/characters')
+    await expect(question).toBeVisible()
+    await page.getByRole('button', { name: picker.remove, exact: true }).click()
+    await expect(question).toBeHidden()
+
+    await open()
+    await change(picker.opened)
+    await choose(picker.next)
+    await confirm()
+    await expect(question).toBeVisible()
+  })
+}
 
 test('Save keeps focus while a saved profile refreshes', async ({ page }) => {
   const { name, save, edit } = await openProfile(page)

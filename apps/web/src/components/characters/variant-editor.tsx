@@ -29,7 +29,8 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
   if (initial !== 'new') variant = initial
   const form = useVariantForm(characterId, variant, onClose)
   const avatar = form.values.avatarStickerId ?? ''
-  const [choosing, setChoosing] = useState(false)
+  // The form's base when the picker opened, which a choice there builds on.
+  const [began, setBegan] = useState<typeof form.base>()
   let waiting: string | undefined
   if (form.clashes.length > 0) waiting = c.conflict.waiting
   let saving: string | undefined
@@ -100,7 +101,7 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
             size="sm"
             unavailable={form.saving}
             title={saving}
-            onClick={() => setChoosing(true)}
+            onClick={() => setBegan(form.base)}
           >
             {c.chooseAvatar}
           </Button>
@@ -157,15 +158,15 @@ export function VariantEditor({ characterId, initial, onClose, onDelete }: Props
           </Button>
         </div>
       </form>
-      {choosing && (
+      {began && (
         <StickerChoice
           title={c.picker.avatarTitle}
           hint={m.preview}
           max={1}
           initial={[avatar].filter(Boolean)}
           confirmLabel={() => c.picker.useAvatar}
-          onChoose={(ids) => form.edit({ avatarStickerId: ids[0] ?? null })}
-          onClose={() => setChoosing(false)}
+          onChoose={(ids) => form.edit({ avatarStickerId: ids[0] ?? null }, began)}
+          onClose={() => setBegan(undefined)}
         />
       )}
     </>

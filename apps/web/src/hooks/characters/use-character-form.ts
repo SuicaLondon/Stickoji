@@ -7,6 +7,7 @@ import {
   createRequest,
   differing,
   draftedValues,
+  fieldsOf,
   followed,
   isNamed,
   isUnchanged,
@@ -113,8 +114,16 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const unsaved = aliasLeft || !linkOrigin || !same(values, saved)
   useUnsaved(unsaved && created === undefined && !settled)
 
-  const edit = (changes: Partial<CharacterValues>) =>
+  // `began` is the base from when a longer edit started, such as a choice in a picker. A version
+  // saved elsewhere since then is asked about, like one that arrives after the edit.
+  function edit(changes: Partial<CharacterValues>, began?: CharacterValues) {
     setValues((current) => ({ ...current, ...changes }))
+    if (!began) return
+    // Choosing what is saved by now agrees with it, so the next edit starts from there.
+    let start = began
+    if (same({ ...saved, ...changes }, saved)) start = saved
+    setBase((current) => withFields(current, start, fieldsOf(changes)))
+  }
 
   // A new character opens its own page, unless it was started somewhere else.
   function leave(profile: Character) {
@@ -167,6 +176,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     character,
     origin,
     values,
+    // What a picker opened now builds on. A field that shows the saved version starts from that.
+    base: withFields(saved, base, differing(saved, values)),
     edit,
     alias,
     setAlias,

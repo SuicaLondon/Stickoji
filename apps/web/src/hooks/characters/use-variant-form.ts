@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError, post } from '../../api/client'
 import type { Character, Variant } from '../../types/api'
-import { same, withFields } from '../../utils/characters/character-form'
+import { fieldsOf, same, withFields } from '../../utils/characters/character-form'
 import {
   differing,
   followed,
@@ -71,9 +71,16 @@ export function useVariantForm(
 
   return {
     values,
-    edit(changes: Partial<VariantValues>) {
+    base: withFields(saved, base, differing(saved, values)),
+    // `began` is the base from when a longer edit started, as in the profile form.
+    edit(changes: Partial<VariantValues>, began?: VariantValues) {
       // The form closes once it is saved, so an edit made meanwhile would be lost.
-      if (!save.isPending) setValues((current) => ({ ...current, ...changes }))
+      if (save.isPending) return
+      setValues((current) => ({ ...current, ...changes }))
+      if (!began) return
+      let start = began
+      if (same({ ...saved, ...changes }, saved)) start = saved
+      setBase((current) => withFields(current, start, fieldsOf(changes)))
     },
     clashes,
     refused: save.data === false,
