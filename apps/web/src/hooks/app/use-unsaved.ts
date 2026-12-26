@@ -18,8 +18,28 @@ export const PageAsks = createContext(false)
 // sticker, such as under its open review. Every other form is lost at any other address.
 const edits = new Set<{ keptAt?: string; since: number }>()
 
+// Where the browser is in its history. Without the Navigation API no entry can tell, so each keeps
+// its place in its own state, which a reload leaves alone. A new one comes after the last.
+let nextPlace = 0
+export function historyPlace() {
+  if (navigation) return 0
+  let place: number | undefined = window.history.state?.place
+  if (place === undefined) {
+    place = nextPlace
+    window.history.replaceState({ place }, '')
+  }
+  nextPlace = place + 1
+  return place
+}
+
+// Starts before the dashboard, because the address can change while the account is still checked.
+export function trackHistory() {
+  historyPlace()
+  window.addEventListener('popstate', historyPlace)
+}
+
 // The page on screen: its address and its entry in the browser's history.
-let shown: { hash: string; entry?: NavigationHistoryEntry } | undefined
+let shown: { hash: string; entry?: NavigationHistoryEntry; place: number } | undefined
 
 export const isShown = (hash: string) => hash === shown?.hash
 
@@ -37,7 +57,8 @@ export const maySaveEdits = (began: number) => [...edits].some(({ since }) => si
 // moved the browser by then, so the page stays until the admin decides.
 export function followAddress() {
   const { hash } = window.location
-  if (!shown || !losesEdits(hash)) shown = { hash, entry: navigation?.currentEntry }
+  const place = historyPlace()
+  if (!shown || !losesEdits(hash)) shown = { hash, entry: navigation?.currentEntry, place }
   return shown
 }
 
@@ -47,8 +68,11 @@ export function followAddress() {
 export function leaveFor(hash: string, how: 'push' | 'replace' = 'push') {
   for (const edit of lostAt(hash)) edits.delete(edit)
   if (!settle()) return
-  if (how === 'replace') window.location.replace(hash)
-  else window.location.hash = hash
+  if (how === 'replace') {
+    // The new entry takes the place of this one.
+    nextPlace -= 1
+    window.location.replace(hash)
+  } else window.location.hash = hash
 }
 
 // While `unsaved`, leaving asks first and closing the tab shows the browser's own warning. An

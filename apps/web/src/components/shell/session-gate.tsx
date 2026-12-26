@@ -53,7 +53,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     void client.cancelQueries()
     clearPrivateData()
     client.setQueryData(keys.session, signedOut)
-    window.history.replaceState(null, '', '/')
+    window.history.replaceState(window.history.state, '', '/')
     if (expired) setStatus('expired')
     else setStatus('idle')
   }

@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app'
 import { I18nProvider } from './components/shell/i18n-provider'
+import { trackHistory } from './hooks/app/use-unsaved'
 import './styles.css'
 
 const client = new QueryClient({
@@ -13,6 +14,8 @@ const client = new QueryClient({
     mutations: { retry: 0, networkMode: 'always' },
   },
 })
+
+trackHistory()
 
 const root = document.getElementById('root')
 if (root === null) throw new Error('index.html has no #root element.')

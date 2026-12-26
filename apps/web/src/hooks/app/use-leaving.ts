@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import {
   editsSettled,
   followAddress,
+  historyPlace,
   isShown,
   leaveFor,
   losesEdits,
@@ -95,13 +96,15 @@ export function useLeaving() {
         // The dialog also reports, a frame late, that it closed after an answer.
         if (!asking) return
         setWish(null)
-        const { hash, entry } = followAddress()
+        const { hash, entry, place } = followAddress()
         if (window.location.hash === hash) return
-        // By its key and not by a number of steps, because another Back may be on its way. The
-        // entry is unknown without the API, and gone once another address has replaced it.
+        const steps = place - historyPlace()
+        // By its key and not by a number of steps, because another Back may be on its way. Only
+        // an entry that another address has replaced takes this address again.
         if (navigation && entry && entry.index >= 0)
           navigation.traverseTo(entry.key).committed.catch(() => {})
-        else window.history.replaceState(null, '', hash)
+        else if (steps !== 0) window.history.go(steps)
+        else window.history.replaceState(window.history.state, '', hash)
       },
       onDiscard: leave,
     },
