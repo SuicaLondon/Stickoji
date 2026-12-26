@@ -41,6 +41,7 @@ async function openReview(page: Page, first?: ReturnType<typeof proposal>) {
     button,
     correction,
     correct,
+    subject: sheet.getByRole('textbox', { name: 'Add a subject' }),
     waiting: sheet.getByRole('region', { name: 'Your corrections are kept here' }),
     use: button('Use my corrections'),
     discard: button('Discard my corrections'),
@@ -204,13 +205,13 @@ test('only what was typed waits for an answer', async ({ page }) => {
 
 test('every corrected field comes back, with a subject not added yet', async ({ page }) => {
   const first = proposal('p1', { description: 'A yellow cat waves.', characters: ['cat'] })
-  const { server, sheet, button, correction, correct, waiting, use } = await openReview(page, first)
+  const review = await openReview(page, first)
+  const { server, sheet, button, correction, correct, subject, waiting, use } = review
   await correct('Intent', 'polite greeting\nthanks')
   await button('Correct Search keywords').click()
   const keywords = sheet.getByRole('textbox', { name: 'Search keywords, English' })
   await keywords.fill('bow')
   await button('Correct Characters').click()
-  const subject = sheet.getByRole('textbox', { name: 'Add a subject' })
   await subject.fill('dog')
   await reanalyze(page, server, { description: 'Two cats greet.', characters: ['cat', 'kitten'] })
   for (const text of ['polite greeting', 'bow', 'dog']) await expect(waiting).toContainText(text)
@@ -313,6 +314,90 @@ test('a session check does not bring the corrections into view again', async ({ 
   await expect(waiting).not.toBeInViewport()
 })
 
+const notAdded = 'Add the subject you typed, or clear it, before you continue.'
+const subjects = (...names: string[]) =>
+  names.map((name) => ({ name, characterId: null, variantId: null }))
+
+test('publishing waits until the keyboard adds a typed subject', async ({ page }) => {
+  const decided = sentTo(page, '/stickers/reviews/decide')
+  const first = proposal('p1', { description: 'A yellow cat waves.', characters: ['cat'] })
+  const { sheet, button, subject } = await openReview(page, first)
+  await button('Correct Characters').press('Enter')
+  await expect(subject).toBeFocused()
+  await page.keyboard.type('dog')
+  await button('Publish proposal').press('Enter')
+  await expect(sheet.getByText(notAdded)).toBeVisible()
+  await expect(button('Publish proposal')).toBeFocused()
+  expect(decided).toEqual([])
+  await subject.press('Enter')
+  await expect(sheet.getByText(notAdded)).toBeHidden()
+  await button('Publish combination').press('Enter')
+  const target = { stickerId: 'cat', baseRevisionId: 'r1', reviewId: 'p1' }
+  const edits = { characters: subjects('cat', 'dog') }
+  await expect
+    .poll(() => decided)
+    .toEqual([{ ...target, action: 'merge', fromCandidate: ['description'], edits }])
+})
+
+test('saving waits until a typed subject is cleared or added', async ({ page }) => {
+  const saved = sentTo(page, '/stickers/reviews/edit')
+  const { sheet, button, correct, subject } = await openReview(page)
+  await button('Correct Characters').click()
+  await subject.fill('dog')
+  await expect(sheet.getByText(notAdded)).toBeVisible()
+  await correct('Description', 'A cat bows.')
+  await button('Save as proposal').press('Enter')
+  await expect(sheet.getByText(notAdded)).toBeVisible()
+  expect(saved).toEqual([])
+  await subject.clear()
+  await button('Save as proposal').click()
+  const target = { stickerId: 'cat', baseRevisionId: 'r1' }
+  const description = 'A cat bows.'
+  await expect.poll(() => saved).toEqual([{ ...target, edits: { description } }])
+  await subject.fill('dog')
+  await button('Add subject').click()
+  await button('Save as proposal').click()
+  await expect
+    .poll(() => saved.slice(1))
+    .toEqual([{ ...target, edits: { description, characters: subjects('dog') } }])
+})
+
+test('only another version or keeping leaves a typed subject out', async ({ page }) => {
+  const decided = sentTo(page, '/stickers/reviews/decide')
+  const first = proposal('p1', { description: 'A yellow cat waves.', characters: ['cat'] })
+  const { sheet, button, subject } = await openReview(page, first)
+  await button('Correct Characters').click()
+  await subject.fill('dog')
+  await expect(button('Publish proposal')).toBeDisabled()
+  const characters = sheet.getByRole('group', { name: 'Characters', exact: true })
+  await characters.getByText('Proposal', { exact: true }).click()
+  await expect(button('Publish proposal')).toBeEnabled()
+  // Typing chooses the correction again, as in every other field.
+  await subject.fill('dogs')
+  await expect(characters.getByRole('radio', { name: 'Your correction' })).toBeChecked()
+  await expect(button('Publish proposal')).toBeDisabled()
+  // Keeping drops every correction, so it does not wait for this one.
+  await button('Keep current version').click()
+  const target = { stickerId: 'cat', baseRevisionId: 'r1', reviewId: 'p1' }
+  await expect.poll(() => decided).toEqual([{ ...target, action: 'keep' }])
+})
+
+test('keeping is not recommended while a typed subject waits', async ({ page }) => {
+  const first = proposal('p1', { description: 'A yellow cat waves.' })
+  const { sheet, button, subject } = await openReview(page, first)
+  await button('Use all from the current version').click()
+  const keep = button('Keep current version')
+  const primary = 'rgb(184, 58, 37)'
+  await expect(sheet.getByText('The result matches the current version.')).toBeVisible()
+  await expect(keep).toHaveCSS('background-color', primary)
+  await button('Correct Characters').click()
+  await subject.fill('dog')
+  await expect(sheet.getByText(notAdded)).toBeVisible()
+  await expect(keep).not.toHaveCSS('background-color', primary)
+  await subject.press('Enter')
+  await expect(button('Publish combination')).toHaveCSS('background-color', primary)
+})
+
 test.describe('on a phone in Traditional Chinese', () => {
   test.use({ locale: 'zh-TW', viewport: { width: 390, height: 844 } })
 
@@ -334,5 +419,21 @@ test.describe('on a phone in Traditional Chinese', () => {
     await expect(sheet.getByText('請先採用或捨棄你的修正。')).toBeInViewport({ ratio: 1 })
     await button('採用我的修正').click()
     await expect(keywords).toHaveValue('鞠躬')
+  })
+
+  test('the note about a typed subject fits beside both decisions', async ({ page }) => {
+    const server = await mockDashboard(page)
+    server['/stickers/reviews'] = [proposal('p1', { description: 'A yellow cat waves.' })]
+    await page.goto('/#/library?sticker=cat&analysis=review')
+    const sheet = page.getByRole('dialog', { name: '審核分析結果' })
+    const button = (name: string) => sheet.getByRole('button', { name, exact: true })
+    await button('修正角色').click()
+    await sheet.getByRole('textbox', { name: '新增主體' }).fill('狗')
+    await expect(sheet.getByText('請先加入或清除你輸入的主體。')).toBeInViewport({ ratio: 1 })
+    for (const name of ['保留目前版本', '發布提案'])
+      await expect(button(name)).toBeInViewport({ ratio: 1 })
+    await expect(button('發布提案')).toBeDisabled()
+    await button('加入主體').click()
+    await expect(button('發布組合結果')).toBeEnabled()
   })
 })

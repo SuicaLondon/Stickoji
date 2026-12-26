@@ -241,6 +241,7 @@ export const en = {
     subjectName: 'Name of subject {number}',
     descriptionRequired: 'Write a description.',
     subjectRequired: 'Name each subject, or remove it.',
+    subjectNotAdded: 'Add the subject you typed, or clear it, before you continue.',
     keywordHint: 'One per line: up to 12 in each language, 64 characters each.',
     keywordCount: 'Remove {extra} to keep 12 or fewer.',
     keywordLength: '“{term}” is longer than 64 characters.',

@@ -11,6 +11,7 @@ import {
   editsOf,
   invalidFields,
   isEdited,
+  leavesOutSubject,
   resultOf,
   reviewFields,
   sourceOf,
@@ -194,6 +195,7 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
     corrected: correctedFields(baseValues, candidate, result),
     corrections: Object.keys(corrections).length,
     invalid: invalidFields(result),
+    leavesOutSubject: leavesOutSubject(drafts.draft, proposed),
     // The collections whose search a publication reaches, named while they are few, kept through
     // the outcome. Until every collection's members load, the reach is unknown rather than empty.
     reach: reachOf(memberships, collections.length, names),

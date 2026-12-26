@@ -131,6 +131,17 @@ export const correct = <F extends ReviewField>(
   corrections: { ...draft.corrections, [field]: value },
 })
 
+// A subject to add is typed in the corrected characters, so it chooses them again too.
+export const typeSubject = (draft: ReviewDraft, subject: string): ReviewDraft => ({
+  ...choose(draft, 'characters', 'correction'),
+  subject,
+})
+
+// Whether the corrected characters lack a subject only because it was typed and not added. Choosing
+// another version sets the whole correction aside, so nothing is missing then.
+export const leavesOutSubject = (draft: ReviewDraft, proposed: boolean) =>
+  draft.subject.trim() !== '' && sourceOf(draft, 'characters', proposed) === 'correction'
+
 export function discardCorrection(draft: ReviewDraft, field: ReviewField): ReviewDraft {
   const corrections = { ...draft.corrections }
   const origins = { ...draft.origins }

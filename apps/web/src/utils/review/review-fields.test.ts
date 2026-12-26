@@ -13,12 +13,14 @@ import {
   emptyDraft,
   invalidFields,
   isEdited,
+  leavesOutSubject,
   linesOf,
   motionOf,
   resultOf,
   sourceOf,
   startCorrection,
   typedEdits,
+  typeSubject,
   valuesOf,
   versionOf,
   withProfileNames,
@@ -176,6 +178,19 @@ it('can lose a subject typed but not added, until its correction is discarded', 
   expect(isEdited(base, undefined, discardCorrection(draft, 'characters'))).toBe(false)
 })
 
+it('leaves out a typed subject until it is cleared or another version is chosen', () => {
+  const opened = startCorrection(emptyDraft, 'characters', 'proposal', candidate.characters)
+  const typed = typeSubject(opened, 'dog')
+  expect(leavesOutSubject(opened, true)).toBe(false)
+  expect(leavesOutSubject(typed, true)).toBe(true)
+  expect(leavesOutSubject(typeSubject(typed, ' '), true)).toBe(false)
+  expect(leavesOutSubject(discardCorrection(typed, 'characters'), true)).toBe(false)
+  const replaced = choose(typed, 'characters', 'proposal')
+  expect(leavesOutSubject(replaced, true)).toBe(false)
+  // Typing in the correction chooses it again.
+  expect(leavesOutSubject(typeSubject(replaced, 'dogs'), true)).toBe(true)
+})
+
 it('tells what was typed from what was only opened or picked', () => {
   let draft = startCorrection(emptyDraft, 'text', 'proposal', candidate.text)
   draft = choose(draft, 'description', 'current')
@@ -204,6 +219,7 @@ it('opens the characters again for a subject typed but not added', () => {
   expect(draft.subject).toBe('dog')
   expect(draft.corrections).toEqual({ characters: candidate.characters })
   expect(resultOf(base, candidate, draft)).toEqual(candidate)
+  expect(leavesOutSubject(draft, true)).toBe(true)
 })
 
 it('corrects the current version without a proposal', () => {

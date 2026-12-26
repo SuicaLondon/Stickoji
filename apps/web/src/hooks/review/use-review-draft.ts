@@ -8,6 +8,7 @@ import {
   emptyDraft,
   startCorrection,
   typedEdits,
+  typeSubject,
   type ReviewDraft,
   type ReviewField,
   type ReviewValues,
@@ -61,7 +62,7 @@ export function useReviewDraft(
       update((current) => startCorrection(current, field, from, value)),
     correct: <F extends ReviewField>(field: F, value: ReviewValues[F]) =>
       update((current) => correct(current, field, value)),
-    typeSubject: (subject: string) => update((current) => ({ ...current, subject })),
+    typeSubject: (subject: string) => update((current) => typeSubject(current, subject)),
     discard: (field: ReviewField) => update((current) => discardCorrection(current, field)),
   }
 }

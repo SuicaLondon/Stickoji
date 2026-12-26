@@ -236,6 +236,7 @@ export const zhTW: Messages = {
     subjectName: '第 {number} 個主體的名稱',
     descriptionRequired: '請填寫描述。',
     subjectRequired: '請為每個主體命名，或將它移除。',
+    subjectNotAdded: '請先加入或清除你輸入的主體。',
     keywordHint: '每行一個；每種語言最多 12 個，每個最多 64 字元。',
     keywordCount: '請刪除 {extra} 個，最多 12 個。',
     keywordLength: '「{term}」超過 64 個字元。',
