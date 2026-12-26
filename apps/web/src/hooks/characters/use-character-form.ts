@@ -20,6 +20,7 @@ import {
 } from '../../utils/characters/character-form'
 import { toggled } from '../../utils/shared/list'
 import { useAction } from '../app/use-action'
+import { useGone } from '../app/use-gone'
 import { routeHref } from '../app/use-route'
 import { useLeaveFor, useUnsaved } from '../app/use-unsaved'
 import { profileKeys, readCharacter, useBindStickers, useCreateCharacter } from './use-characters'
@@ -59,6 +60,7 @@ function returnHref(character: Character | undefined, origin: FormOrigin) {
 // changed on both sides is replaced only when the admin says so.
 export function useCharacterForm(character: Character | undefined, origin: FormOrigin) {
   const client = useQueryClient()
+  const gone = useGone()
   const [values, setValues] = useState(() => initialValues(character, origin))
   // The profile as last saved, and what each field held when its edit began. For a new character
   // both stay as the form opened.
@@ -97,6 +99,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const update = useAction(async ({ request, known }: ProfileEdit) => {
     const now = valuesOf(await readCharacter(client, request.id))
     if (differing(now, ...known).some((field) => field in request)) return false
+    if (gone.current) return false
     await post('/characters/update', request)
     settle()
     return true

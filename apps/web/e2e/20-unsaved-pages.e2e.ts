@@ -801,6 +801,53 @@ test('leaving while a character from a sticker is saved still links them', async
   await staysAt(page, sidebar, '/characters/stickers', end)
 })
 
+test('a character created after its form was discarded is still linked to its sticker', async ({
+  page,
+}) => {
+  await dashboard(page)
+  await page.goto('/#/characters?character=new&sticker=dog')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Bao')
+  const accept = await hold(page, '/characters')
+  const sent = page.waitForRequest(
+    (request) => request.url() === api + '/characters' && request.method() === 'POST',
+  )
+  await button(page, 'Save character').click()
+  await sent
+  await sidebar.go(page)
+  await discard(page)
+  await expect(sidebar.shows(page)).toBeVisible()
+  const linked = page.waitForRequest(api + '/characters/stickers')
+  accept()
+  expect((await linked).postDataJSON()).toMatchObject({ characterId: 'bao', stickerIds: ['dog'] })
+})
+
+test('a profile edit discarded while its save still reads is never written', async ({ page }) => {
+  await dashboard(page)
+  const { profile } = forms
+  const written: unknown[] = []
+  page.on('request', (request) => {
+    if (request.url() === api + profile.path) written.push(request.postDataJSON())
+  })
+  await page.goto('/#/queue')
+  await openForm(page, profile)
+  await profile.field(page).fill('Dropped')
+  const release = await hold(page, '/characters')
+  const reading = page.waitForRequest(api + '/characters')
+  await profile.save(page)
+  const read = await reading
+  await page.goBack()
+  await discard(page)
+  await expect(back.shows(page)).toBeVisible()
+
+  await openForm(page, profile)
+  await profile.field(page).fill('Mine')
+  await profile.save(page)
+  release()
+  await (await read.response())!.finished()
+  await expect(page).toHaveURL('/' + forms.variant.hash)
+  expect(written).toEqual([{ id: 'mochi', description: 'Mine' }])
+})
+
 for (const [way, { go, to, shows }] of Object.entries({ 'a link': sidebar, Back: back }))
   test(`${way} during a save that fails asks, and staying shows why`, async ({ page }) => {
     await dashboard(page)
