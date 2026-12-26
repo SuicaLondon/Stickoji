@@ -448,6 +448,42 @@ test('discarding a new character opens an empty form for another sticker, which 
   await expect(field).toHaveValue('Bao')
 })
 
+test('leaving out the link to its sticker is an edit of a new character until it is back', async ({
+  page,
+}) => {
+  await dashboard(page)
+  await page.goto('/' + fromSticker)
+  const link = page.getByRole('checkbox', { name: 'Link sticker dogdig to this character' })
+  await link.uncheck()
+  await sidebar.go(page)
+  await keepEditing(page)
+  await expect(link).not.toBeChecked()
+  await expect(button(page, 'Discard changes')).toBeVisible()
+
+  await link.check()
+  await expect(button(page, 'Cancel')).toBeVisible()
+  await sidebar.go(page)
+  await expect(sidebar.shows(page)).toBeVisible()
+  await expect(question(page)).toBeHidden()
+})
+
+test('a new character saved without the link to its sticker leaves without asking', async ({
+  page,
+}) => {
+  await dashboard(page)
+  const links: unknown[] = []
+  page.on('request', (request) => {
+    if (request.url() === api + '/characters/stickers') links.push(request.postDataJSON())
+  })
+  await page.goto('/' + fromSticker)
+  await page.getByRole('textbox', { name: 'Name' }).fill('Bao')
+  await page.getByRole('checkbox', { name: 'Link sticker dogdig to this character' }).uncheck()
+  await button(page, 'Save character').click()
+  await expect(anotherSticker.shows(page)).toBeVisible()
+  await expect(question(page)).toBeHidden()
+  expect(links).toEqual([])
+})
+
 test('a character saved without the link to its sticker has nothing left to ask about', async ({
   page,
 }) => {

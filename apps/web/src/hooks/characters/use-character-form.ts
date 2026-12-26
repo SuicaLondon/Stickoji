@@ -109,7 +109,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   const saving = create.isPending || update.isPending || bind.isPending
   // Typed but not added. Saving would leave it out, so that waits until it is added or cleared.
   const aliasLeft = alias.trim() !== ''
-  const unsaved = aliasLeft || !same(values, saved)
+  // A new character is linked to the sticker it started from, unless the admin leaves that out.
+  const unsaved = aliasLeft || !linkOrigin || !same(values, saved)
   useUnsaved(unsaved && created === undefined && !settled)
 
   const edit = (changes: Partial<CharacterValues>) =>
