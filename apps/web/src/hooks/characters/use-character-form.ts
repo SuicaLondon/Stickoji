@@ -1,4 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { ApiError, get, post } from '../../api/client'
 import type { Character, CharacterDraft } from '../../types/api'
 import {
   blankValues,
@@ -19,9 +21,10 @@ import {
   type CharacterValues,
 } from '../../utils/characters/character-form'
 import { toggled } from '../../utils/shared/list'
+import { useAction } from '../app/use-action'
 import { routeHref } from '../app/use-route'
 import { leaveFor, useUnsaved } from '../app/use-unsaved'
-import { useBindStickers, useCreateCharacter, useUpdateCharacter } from './use-characters'
+import { charactersQuery, profileKeys, useBindStickers, useCreateCharacter } from './use-characters'
 
 // Where a new character was started: a collection's page or a sticker's inspector. The form
 // returns there after saving or cancelling.
@@ -29,6 +32,9 @@ export type FormOrigin = { collectionId: string | null; stickerId: string | null
 
 // A draft that filled the form, with the values it replaced, so discarding it restores them.
 type AppliedDraft = { before: CharacterValues; costMicros: number | null }
+
+// The profile as this form shows it, and what was edited.
+type ProfileEdit = { profile: Character; base: CharacterValues; values: CharacterValues }
 
 function initialValues(character: Character | undefined, origin: FormOrigin) {
   if (character) return valuesOf(character)
@@ -69,6 +75,7 @@ function clashesWith(
 // sends only the fields changed here, so a change saved elsewhere meanwhile stays. A field
 // changed on both sides is replaced only when the admin says so.
 export function useCharacterForm(character: Character | undefined, origin: FormOrigin) {
+  const client = useQueryClient()
   // Where each field's edit is measured from: the value the form opened with, or the saved
   // value when the field was first changed.
   const [base, setBase] = useState(() => initialValues(character, origin))
@@ -89,7 +96,19 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     // Leaving before the refresh ends would skip the link to the sticker.
     if (!linksOrigin) settle()
   })
-  const update = useUpdateCharacter(settle)
+  // The API replaces every field it receives, so this reads the profile first. If an edited field
+  // changed to something this form has not shown yet, nothing is saved and the result is false.
+  const update = useAction(async ({ profile, base, values }: ProfileEdit) => {
+    // Read it here: a refetch that gets interrupted resolves with the older profile instead.
+    const list = await get('/characters')
+    client.setQueryData(charactersQuery.queryKey, list)
+    const now = list.find(({ id }) => id === profile.id)
+    if (!now) throw new ApiError(404, 'Record not found.')
+    if (conflicts(base, values, valuesOf(now), valuesOf(profile)).length > 0) return false
+    await post('/characters/update', updateRequest(profile.id, base, values))
+    settle()
+    return true
+  }, profileKeys)
   const bind = useBindStickers()
   const back = returnHref(character, origin)
   const saved = savedValues(character)
@@ -132,10 +151,16 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
       create.mutate(createRequest(values), { onSuccess: afterCreate })
       return
     }
-    const request = updateRequest(character.id, base, values)
-    if (isUnchanged(request)) return leave(character)
+    if (isUnchanged(updateRequest(character.id, base, values))) return leave(character)
     if (clashes.length > 0 && !replace) return
-    update.mutate(request, { onSuccess: () => leave(character) })
+    update.mutate(
+      { profile: character, base, values },
+      {
+        onSuccess: (accepted) => {
+          if (accepted) leave(character)
+        },
+      },
+    )
   }
 
   return {
@@ -169,6 +194,7 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
       setDraft(undefined)
     },
     clashes,
+    refused: update.data === false,
     // Saves this form's version of the fields that also changed elsewhere.
     keepMine: () => submit(true),
     // Drops this form's version of those fields, so they show the saved one.

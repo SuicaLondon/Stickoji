@@ -815,6 +815,7 @@ test('a slow save asks after a moment, and goes on by itself once it lands', asy
 for (const [name, form, list, change] of [
   ['note', forms.note, '/collections', { context: 'Theirs' }],
   ['variant', forms.variant, '/characters', { visualFeatures: 'Theirs' }],
+  ['profile', forms.profile, '/characters', { description: 'Theirs' }],
 ] as const)
   test(`leaving during a save that finds the ${name} changed elsewhere asks`, async ({ page }) => {
     const server = await dashboard(page)

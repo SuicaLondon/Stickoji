@@ -66,6 +66,11 @@ it('finds fields changed both here and elsewhere, unless both chose the same val
   expect(conflicts(base, values, { ...base, species: ' Hamster ' })).toEqual([])
   expect(conflicts(base, values, { ...base, collectionIds: ['work'] })).toEqual(['collectionIds'])
   expect(conflicts(base, values, { ...base, aliases: ['ピップ'] })).toEqual([])
+  // Keeping this version answers for the change already shown, not for the next one.
+  const seen = { ...base, species: 'Rabbit' }
+  expect(conflicts(base, values, seen, seen)).toEqual([])
+  expect(conflicts(base, values, base, seen)).toEqual([])
+  expect(conflicts(base, values, { ...base, species: 'Vole' }, seen)).toEqual(['species'])
   // Taking the saved version puts the field back to where the form started.
   expect(reverted(values, base, ['species'])).toEqual({ ...values, species: 'Mouse' })
 })

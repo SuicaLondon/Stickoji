@@ -102,20 +102,24 @@ export function updateRequest(
 }
 
 // Fields edited here that were also saved elsewhere, to something else, since the form opened.
-// Saving would replace that other change, so the form asks first.
+// Saving would replace that other change, so the form asks first. A version the admin has `seen`
+// was asked about already.
 export function conflicts(
   base: CharacterValues,
   values: CharacterValues,
   saved: CharacterValues,
+  seen = base,
 ): CharacterField[] {
   const next = trimmed(values)
   const before = trimmed(base)
   const now = trimmed(saved)
+  const known = trimmed(seen)
   return fieldsOf(next).filter(
     (field) =>
       !same(next[field], before[field]) &&
       !same(now[field], before[field]) &&
-      !same(now[field], next[field]),
+      !same(now[field], next[field]) &&
+      !same(now[field], known[field]),
   )
 }
 

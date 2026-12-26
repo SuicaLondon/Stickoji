@@ -42,8 +42,8 @@ const useProfileAction = <Input, Output>(
 export const useCreateCharacter = (onAccepted: () => void) =>
   useProfileAction((input: CharacterInput) => post('/characters', input), onAccepted)
 
-export const useUpdateCharacter = (onAccepted?: () => void) =>
-  useProfileAction((input: CharacterUpdate) => post('/characters/update', input), onAccepted)
+export const useUpdateCharacter = () =>
+  useProfileAction((input: CharacterUpdate) => post('/characters/update', input))
 
 export const useDeleteCharacter = (onAccepted: () => void) =>
   useProfileAction((id: string) => post('/characters/delete', { id }), onAccepted)
