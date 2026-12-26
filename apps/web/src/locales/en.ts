@@ -23,6 +23,8 @@ export const en = {
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',
+    crashed: 'Something went wrong, so this page cannot be shown. Reload to try again.',
+    reload: 'Reload',
     mainNav: 'Main',
   },
   nav: {
@@ -61,6 +63,11 @@ export const en = {
     code: 'Code',
     created: 'Created',
     estimate: 'Estimate',
+  },
+  unsaved: {
+    title: 'Discard your changes?',
+    body: 'They are not saved yet, and discarding them cannot be undone.',
+    stay: 'Keep editing',
   },
   errors: {
     0: 'The local API is not reachable.',

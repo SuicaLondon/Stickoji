@@ -2,6 +2,8 @@ import { Plus } from 'lucide-react'
 import { canEditCatalog } from '../../dashboard'
 import { useErrorMessage } from '../../hooks/app/use-error-message'
 import { useI18n } from '../../hooks/app/use-i18n'
+import { routeHref } from '../../hooks/app/use-route'
+import { useUnsaved } from '../../hooks/app/use-unsaved'
 import { useSaveTags } from '../../hooks/sticker/use-stickers'
 import { useTagDraft } from '../../hooks/sticker/use-tag-draft'
 import { TagChip } from '../sticker/tag-chip'
@@ -18,6 +20,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
   const m = messages.inspector
   const draft = useTagDraft(tags)
   const save = useSaveTags(stickerId)
+  useUnsaved(draft.dirty || draft.canAdd, routeHref('library', { sticker: stickerId }))
   if (!canEditCatalog)
     return (
       <div className="flex flex-wrap gap-1">
@@ -27,6 +30,8 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
         ))}
       </div>
     )
+  let saving: string | undefined
+  if (save.isPending) saving = messages.common.saving
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
@@ -36,6 +41,7 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
             tag={tag}
             kind="manual"
             removeLabel={t(m.removeTag, { tag })}
+            waiting={saving}
             onRemove={() => draft.remove(tag)}
           />
         ))}
@@ -56,15 +62,22 @@ export function TagEditor({ stickerId, tags }: { stickerId: string; tags: string
           maxLength={80}
           className="h-8 flex-1 px-2"
         />
-        <Button size="icon" type="submit" aria-label={m.addTagAction} disabled={!draft.canAdd}>
+        <Button
+          size="icon"
+          type="submit"
+          aria-label={m.addTagAction}
+          disabled={!draft.canAdd}
+          unavailable={save.isPending}
+          title={saving}
+        >
           <Plus aria-hidden className="size-4" />
         </Button>
         <Button
           size="sm"
           variant="primary"
-          disabled={!draft.dirty}
+          disabled={!draft.dirty && !save.isPending}
           busy={save.isPending}
-          onClick={() => save.mutate(draft.tags)}
+          onClick={() => save.mutate(draft.edits)}
         >
           {m.saveTags}
         </Button>

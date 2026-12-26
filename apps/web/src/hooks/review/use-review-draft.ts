@@ -33,6 +33,7 @@ export function useReviewDraft(key: string) {
       update((current) => startCorrection(current, field, from, value)),
     correct: <F extends ReviewField>(field: F, value: ReviewValues[F]) =>
       update((current) => correct(current, field, value)),
+    typeSubject: (subject: string) => update((current) => ({ ...current, subject })),
     discard: (field: ReviewField) => update((current) => discardCorrection(current, field)),
   }
 }

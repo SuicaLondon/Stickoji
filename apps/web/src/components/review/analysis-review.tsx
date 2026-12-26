@@ -27,8 +27,12 @@ export function AnalysisReview({
     <SheetDialog
       title={title}
       width="xl"
+      unsaved={review.unsaved}
       onClose={onClose}
-      footer={(close) => <ReviewFooter review={review} close={close} />}
+      footer={(close) => (
+        // Another proposal gets its own buttons, so a key meant for the last one decides nothing.
+        <ReviewFooter key={review.review?.reviewId} review={review} close={close} />
+      )}
     >
       <ReviewLayout sticker={sticker}>
         <ReviewBody review={review} sticker={sticker} job={job} />

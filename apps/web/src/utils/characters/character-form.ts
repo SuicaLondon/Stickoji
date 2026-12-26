@@ -45,6 +45,8 @@ export const blankValues = (fields: Partial<CharacterValues> = {}): CharacterVal
   ...fields,
 })
 
+// Reference stickers and collections have no order of their own, so they are sorted to compare as
+// the same.
 export const valuesOf = (character: Character): CharacterValues => ({
   name: character.name,
   aliases: character.aliases,
@@ -52,8 +54,8 @@ export const valuesOf = (character: Character): CharacterValues => ({
   description: character.description,
   visualFeatures: character.visualFeatures,
   avatarStickerId: character.avatarStickerId,
-  referenceStickerIds: character.referenceStickerIds,
-  collectionIds: character.collectionIds,
+  referenceStickerIds: character.referenceStickerIds.toSorted(),
+  collectionIds: character.collectionIds.toSorted(),
 })
 
 // Adds a typed alias unless it is blank, the name itself or already listed in another case.
@@ -77,9 +79,10 @@ const trimmed = (values: CharacterValues): CharacterInput => ({
 
 export const createRequest = (values: CharacterValues) => trimmed(values)
 
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+export const same = (left: unknown, right: unknown) =>
+  JSON.stringify(left) === JSON.stringify(right)
 
-const fieldsOf = (values: CharacterInput) => Object.keys(values) as (keyof CharacterInput)[]
+export const fieldsOf = <T extends object>(values: T) => Object.keys(values) as (keyof T)[]
 
 export type CharacterField = keyof CharacterValues
 
@@ -117,11 +120,7 @@ export function conflicts(
 }
 
 // Copies the given fields from one set of values onto another.
-const withFields = (
-  values: CharacterValues,
-  source: CharacterValues,
-  fields: CharacterField[],
-): CharacterValues => ({
+export const withFields = <T extends object>(values: T, source: T, fields: (keyof T)[]): T => ({
   ...values,
   ...Object.fromEntries(fields.map((field) => [field, source[field]])),
 })

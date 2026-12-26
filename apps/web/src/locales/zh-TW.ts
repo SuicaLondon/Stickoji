@@ -22,6 +22,8 @@ export const zhTW: Messages = {
     previewDown: '無法連線到管理介面 API。請檢查部署設定後重試。',
     apiDown: '無法連線到本機 API。請以 pnpm dev 啟動後再試一次。',
     retry: '重試',
+    crashed: '發生錯誤，無法顯示這個頁面。請重新載入後再試。',
+    reload: '重新載入',
     mainNav: '主要導覽',
   },
   nav: {
@@ -60,6 +62,11 @@ export const zhTW: Messages = {
     code: '代碼',
     created: '建立時間',
     estimate: '預估',
+  },
+  unsaved: {
+    title: '要捨棄變更嗎？',
+    body: '這些變更尚未儲存，捨棄後無法復原。',
+    stay: '繼續編輯',
   },
   errors: {
     0: '無法連線到本機 API。',

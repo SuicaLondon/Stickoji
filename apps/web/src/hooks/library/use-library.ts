@@ -11,6 +11,7 @@ import {
 } from '../../utils/library/sticker-filter'
 import { drawerQuery, useMediaQuery } from '../app/use-media-query'
 import { routeHref, useRoute } from '../app/use-route'
+import { leaveFor } from '../app/use-unsaved'
 import { useCollectionPages } from '../collections/use-collection-pages'
 import { useMembership } from '../collections/use-membership'
 import { useAnalysisState } from '../queue/use-analysis-state'
@@ -68,7 +69,7 @@ export function useLibrary() {
   // Replace a stale deep link only once the catalog has loaded successfully.
   useEffect(() => {
     if (selectedId === null || selected || !stickers.isSuccess || stickers.isFetching) return
-    window.location.replace(routeHref('library'))
+    leaveFor(routeHref('library'), 'replace')
   }, [selectedId, selected, stickers.isSuccess, stickers.isFetching])
 
   const close = useCallback(() => navigate('library'), [navigate])

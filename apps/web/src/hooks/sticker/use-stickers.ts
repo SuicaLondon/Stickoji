@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
-import { post } from '../../api/client'
+import { ApiError, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { stickersQuery, type Snapshot } from '../../api/sync'
 import type { Sticker } from '../../types/api'
+import { withEdits, type TagEdits } from '../../utils/sticker/tag-edits'
 import { useAction } from '../app/use-action'
 
 export const useStickers = () => useQuery(stickersQuery)
@@ -41,5 +42,29 @@ export function useActiveAnalyses(stickers: Sticker[]) {
   }, [stickers])
 }
 
-export const useSaveTags = (id: string) =>
-  useAction((tags: string[]) => post('/stickers/tags', { id, tags }), [keys.stickers])
+// The API replaces the whole list, so your edits go onto the tags read just before the save.
+export function useSaveTags(id: string) {
+  const client = useQueryClient()
+  return useAction(
+    async (edits: TagEdits) => {
+      // Read them here: a refetch that gets interrupted resolves with the older tags instead.
+      const snapshot = client.getQueryData(stickersQuery.queryKey)
+      const { items, reset } = await post('/stickers/sync', { cursor: snapshot?.cursor })
+      let latest = items.find((sticker) => sticker.id === id)
+      if (!latest && !reset) latest = snapshot?.items.find((sticker) => sticker.id === id)
+      if (!latest) throw new ApiError(404, 'Record not found.')
+      const tags = withEdits(latest.manual_tags, edits)
+      const { manual_tags } = await post('/stickers/tags', { id, tags })
+      // The refresh that follows can fail, so show what the API accepted right away.
+      client.setQueryData(stickersQuery.queryKey, (current) => {
+        if (!current) return
+        const items = current.items.map((sticker) => {
+          if (sticker.id === id) return { ...sticker, manual_tags }
+          return sticker
+        })
+        return { ...current, items }
+      })
+    },
+    [keys.stickers],
+  )
+}

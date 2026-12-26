@@ -9,6 +9,7 @@ import {
   isUnchanged,
   rebased,
   reverted,
+  same,
   shownValues,
   updateRequest,
   valuesOf,
@@ -18,7 +19,8 @@ import {
   type CharacterValues,
 } from '../../utils/characters/character-form'
 import { toggled } from '../../utils/shared/list'
-import { routeHref, useRoute } from '../app/use-route'
+import { routeHref } from '../app/use-route'
+import { leaveFor, useUnsaved } from '../app/use-unsaved'
 import { useBindStickers, useCreateCharacter, useUpdateCharacter } from './use-characters'
 
 // Where a new character was started: a collection's page or a sticker's inspector. The form
@@ -67,7 +69,6 @@ function clashesWith(
 // sends only the fields changed here, so a change saved elsewhere meanwhile stays. A field
 // changed on both sides is replaced only when the admin says so.
 export function useCharacterForm(character: Character | undefined, origin: FormOrigin) {
-  const { navigate } = useRoute()
   // Where each field's edit is measured from: the value the form opened with, or the saved
   // value when the field was first changed.
   const [base, setBase] = useState(() => initialValues(character, origin))
@@ -79,14 +80,25 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
   // to its sticker failed.
   const [created, setCreated] = useState<Character>()
   const [unlinked, setUnlinked] = useState<Character>()
-  const create = useCreateCharacter()
-  const update = useUpdateCharacter()
+  // What the form held when the API last accepted it. Those edits are settled.
+  const [settled, setSettled] = useState<string>()
+  const held = JSON.stringify([values, alias])
+  const settle = () => setSettled(held)
+  const linksOrigin = origin.stickerId !== null && linkOrigin
+  const create = useCreateCharacter(() => {
+    // Leaving before the refresh ends would skip the link to the sticker.
+    if (!linksOrigin) settle()
+  })
+  const update = useUpdateCharacter(settle)
   const bind = useBindStickers()
   const back = returnHref(character, origin)
   const saved = savedValues(character)
   const shown = shownValues(base, values, saved)
   const clashes = clashesWith(saved, base, values)
   const saving = create.isPending || update.isPending || bind.isPending
+  const dirty = !same(values, base)
+  const unsaved = !same(shown, saved ?? base) || alias.trim() !== ''
+  useUnsaved(unsaved && created === undefined && settled !== held)
 
   function edit(changes: Partial<CharacterValues>) {
     setBase(rebased(base, values, saved, Object.keys(changes) as CharacterField[]))
@@ -95,9 +107,8 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
 
   // A new character opens its own page, unless it was started somewhere else.
   function leave(profile: Character) {
-    if (character || origin.stickerId !== null || origin.collectionId !== null)
-      window.location.assign(back)
-    else navigate('characters', { character: profile.id })
+    if (character || origin.stickerId !== null || origin.collectionId !== null) leaveFor(back)
+    else leaveFor(routeHref('characters', { character: profile.id }))
   }
 
   // The sticker the character was started from shows it. If only that link fails, the saved
@@ -134,13 +145,16 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     edit,
     alias,
     setAlias,
+    // Every field waits during a save, but Enter would still add an alias.
     addAlias() {
+      if (saving) return
       edit({ aliases: withAlias(shown, alias) })
       setAlias('')
     },
     removeAlias: (text: string) =>
       edit({ aliases: shown.aliases.filter((value) => value !== text) }),
-    toggleCollection: (id: string) => edit({ collectionIds: toggled(shown.collectionIds, id) }),
+    toggleCollection: (id: string) =>
+      edit({ collectionIds: toggled(shown.collectionIds, id).toSorted() }),
     linkOrigin,
     setLinkOrigin,
     draft,
@@ -158,7 +172,10 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     // Saves this form's version of the fields that also changed elsewhere.
     keepMine: () => submit(true),
     // Drops this form's version of those fields, so they show the saved one.
-    takeSaved: () => setValues(reverted(values, base, clashes)),
+    takeSaved() {
+      update.reset()
+      setValues(reverted(values, base, clashes))
+    },
     unlinked,
     linkAgain() {
       if (unlinked === undefined || origin.stickerId === null) return
@@ -169,7 +186,12 @@ export function useCharacterForm(character: Character | undefined, origin: FormO
     },
     linking: bind.isPending,
     linkError: bind.error,
-    dirty: JSON.stringify(values) !== JSON.stringify(base),
+    dirty,
+    // What leaving would lose: edits the saved profile does not have yet, and an alias typed but
+    // not added, which Save leaves out.
+    unsaved,
+    // Nothing is left to ask about once the API has accepted the form or deleted the character.
+    settle,
     named: isNamed(shown),
     saving,
     error: create.error ?? update.error,

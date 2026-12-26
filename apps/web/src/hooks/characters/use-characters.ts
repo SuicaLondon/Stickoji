@@ -1,17 +1,17 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
-import type {
-  VariantInput,
-  BindingMode,
-  CharacterInput,
-  CharacterUpdate,
-  DraftRequest,
-} from '../../types/api'
+import type { BindingMode, CharacterInput, CharacterUpdate, DraftRequest } from '../../types/api'
 import { useAction } from '../app/use-action'
+import type { CatalogReadOptions } from '../collections/use-collections'
 
-export const useCharacters = () =>
-  useQuery({ queryKey: keys.characters, queryFn: () => get('/characters') })
+export const charactersQuery = queryOptions({
+  queryKey: keys.characters,
+  queryFn: () => get('/characters'),
+})
+
+export const useCharacters = (options?: CatalogReadOptions) =>
+  useQuery({ ...charactersQuery, ...options })
 
 export const useCharacterBindings = () =>
   useQuery({
@@ -26,21 +26,30 @@ export const useUnidentified = () =>
   })
 
 // Deleting a profile also drops its bindings, so both lists refresh after any profile change.
-const profileKeys = [keys.characters, keys.characterBindings]
+export const profileKeys = [keys.characters, keys.characterBindings]
 
-export const useCreateCharacter = () =>
-  useAction((input: CharacterInput) => post('/characters', input), profileKeys)
+// The refresh after a change can be slow or fail, so onAccepted runs as soon as the API has it.
+const useProfileAction = <Input, Output>(
+  run: (input: Input) => Promise<Output>,
+  onAccepted?: () => void,
+) =>
+  useAction(async (input: Input) => {
+    const output = await run(input)
+    onAccepted?.()
+    return output
+  }, profileKeys)
 
-export const useUpdateCharacter = () =>
-  useAction((input: CharacterUpdate) => post('/characters/update', input), profileKeys)
+export const useCreateCharacter = (onAccepted: () => void) =>
+  useProfileAction((input: CharacterInput) => post('/characters', input), onAccepted)
 
-export const useDeleteCharacter = () =>
-  useAction((id: string) => post('/characters/delete', { id }), profileKeys)
+export const useUpdateCharacter = (onAccepted?: () => void) =>
+  useProfileAction((input: CharacterUpdate) => post('/characters/update', input), onAccepted)
 
-export const useSaveVariant = () =>
-  useAction((input: VariantInput) => post('/characters/variants', input), profileKeys)
-export const useDeleteVariant = () =>
-  useAction((id: string) => post('/characters/variants/delete', { id }), profileKeys)
+export const useDeleteCharacter = (onAccepted: () => void) =>
+  useProfileAction((id: string) => post('/characters/delete', { id }), onAccepted)
+
+export const useDeleteVariant = (onAccepted: () => void) =>
+  useProfileAction((id: string) => post('/characters/variants/delete', { id }), onAccepted)
 
 // A collection link only makes the character a candidate for future analysis. It never changes
 // a sticker's binding and never queues work.
@@ -83,10 +92,12 @@ export function useDraftPreview(input: DraftRequest, enabled: boolean) {
 }
 
 // A paid request. It returns a draft for the form and saves nothing, and it is never retried.
+// Offline it fails at once. Waiting would keep its dialog open and send it later, unasked.
 export const useDraftCharacter = () =>
   useMutation({
     mutationFn: (input: DraftRequest) => post('/characters/draft', { ...input, confirmed: true }),
     retry: 0,
+    networkMode: 'always',
   })
 
 export type BindStickers = ReturnType<typeof useBindStickers>

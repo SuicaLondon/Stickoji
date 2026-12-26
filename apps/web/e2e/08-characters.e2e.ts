@@ -1,4 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test'
+import { hold } from './mock-api'
 import { api, decideReviews, expect, settle, stickers, test } from './test'
 
 // Characters get their own names and use the catalog the earlier specs built: "Daily replies"
@@ -204,8 +205,14 @@ test('an AI draft is confirmed first, fills only the form and can be discarded',
   expect(drafts).toEqual([])
 
   await start.click()
-  // A quick second activation does not pay for a second draft.
+  // A quick second activation does not pay for a second draft, and Escape waits for this one,
+  // however often it is pressed.
+  const answer = await hold(page, '/characters/draft')
   await dialog.getByRole('button', { name: 'Generate draft' }).dblclick()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  answer()
   await expect(
     page.getByText(/^Draft added to the profile\. Review it before you save\./),
   ).toBeVisible()
@@ -1004,6 +1011,7 @@ test('a linked character in the inspector previews how it looks', async ({ page 
 
   // In the drawer, keyboard focus on the name opens it, and Escape closes the preview first.
   await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(inspector).toBeFocused()
   await inspector.getByRole('button', { name: 'Remove Nori from this sticker' }).focus()
   await page.keyboard.press('Shift+Tab')
   await expect(name).toBeFocused()

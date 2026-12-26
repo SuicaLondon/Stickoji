@@ -10,6 +10,7 @@ import {
   planOf,
   editsOf,
   invalidFields,
+  isEdited,
   resultOf,
   reviewFields,
   sourceOf,
@@ -18,6 +19,7 @@ import {
   versionOf,
   withProfileNames,
   type Decision,
+  type ReviewDraft,
   type ReviewField,
   type ReviewPlan,
   type ReviewValues,
@@ -77,11 +79,14 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
   const catalog = useCharacterCatalog()
   const memberships = useStickerMemberships(sticker)
   const [sent, setSent] = useState<SentDecision>()
+  // The choices the API last accepted. Any edit since makes a new draft.
+  const [accepted, setAccepted] = useState<ReviewDraft>()
   const revisions = history.data ?? []
   const review = reviews.data?.find((item) => item.decision === null)
   const active = revisions.find((revision) => revision.active)
   const base = revisions.find((revision) => revision.id === review?.baseRevisionId) ?? active
   const drafts = useReviewDraft([review?.reviewId, base?.id].join(':'))
+  const onAccepted = () => setAccepted(drafts.draft)
   const failed: CombinedRetry | undefined = combinedRetry(
     [reviews, history].filter((query) => query.data === undefined),
   )
@@ -146,7 +151,7 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
       reviewId: review.reviewId,
     }
     decide.mutate(
-      { ...target, ...body },
+      { input: { ...target, ...body }, onAccepted },
       {
         onSuccess: (job) =>
           setSent({
@@ -199,8 +204,16 @@ export function useAnalysisReview(sticker: Sticker, job: Job | undefined) {
     keep: () => send({ action: 'keep' }),
     saveCorrections: () => {
       if (base === undefined) return
-      save.mutate({ stickerId: sticker.id, baseRevisionId: base.id, edits: corrections })
+      save.mutate({
+        input: { stickerId: sticker.id, baseRevisionId: base.id, edits: corrections },
+        onAccepted,
+      })
     },
+    // Closing now would lose choices or corrections the API has not accepted.
+    unsaved:
+      sent === undefined &&
+      drafts.draft !== accepted &&
+      isEdited(baseValues, candidate, drafts.draft),
     decide,
     save,
     sent,

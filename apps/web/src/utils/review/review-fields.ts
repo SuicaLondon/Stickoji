@@ -72,9 +72,11 @@ export type ReviewDraft = {
   picks: Partial<Record<ReviewField, Source>>
   corrections: Partial<ReviewValues>
   origins: Partial<Record<ReviewField, Version>>
+  // A subject typed beside the corrected characters but not added to them yet.
+  subject: string
 }
 
-export const emptyDraft: ReviewDraft = { picks: {}, corrections: {}, origins: {} }
+export const emptyDraft: ReviewDraft = { picks: {}, corrections: {}, origins: {}, subject: '' }
 
 // A review starts from the proposal the admin asked for; a correction starts from the current
 // version, the only one there is.
@@ -111,6 +113,7 @@ export function startCorrection<F extends ReviewField>(
   value: ReviewValues[F],
 ): ReviewDraft {
   return {
+    ...draft,
     picks: { ...draft.picks, [field]: 'correction' },
     corrections: { ...draft.corrections, [field]: value },
     origins: { ...draft.origins, [field]: from },
@@ -131,12 +134,15 @@ export const correct = <F extends ReviewField>(
 export function discardCorrection(draft: ReviewDraft, field: ReviewField): ReviewDraft {
   const corrections = { ...draft.corrections }
   const origins = { ...draft.origins }
+  let { subject } = draft
   delete corrections[field]
   delete origins[field]
+  if (field === 'characters') subject = ''
   return {
     picks: { ...draft.picks, [field]: draft.origins[field] ?? 'current' },
     corrections,
     origins,
+    subject,
   }
 }
 
@@ -214,6 +220,17 @@ export function correctedFields(
   const edits = editsOf(base, candidate, result)
   return reviewFields.filter((field) => edits[field] !== undefined)
 }
+
+// Whether leaving the review now would lose something: a choice that changes what it started
+// from, a typed correction, even one that another version replaced, or a subject not added yet.
+export const isEdited = (
+  base: ReviewValues,
+  candidate: ReviewValues | undefined,
+  draft: ReviewDraft,
+) =>
+  changedFields(candidate ?? base, resultOf(base, candidate, draft)).length > 0 ||
+  correctedFields(base, candidate, { ...base, ...draft.corrections }).length > 0 ||
+  draft.subject.trim() !== ''
 
 export type Decision =
   | { action: 'keep' }

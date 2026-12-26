@@ -19,7 +19,13 @@ export function Drawer({
   return (
     <>
       {/* For the pointer only: the keyboard closes the drawer with Escape or its close button. */}
-      <div aria-hidden onClick={onClose} className="fixed inset-0 z-10 bg-ink/30 xl:hidden" />
+      <div
+        aria-hidden
+        // Focus stays in the drawer, in case closing it asks first and the drawer stays open.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClose}
+        className="fixed inset-0 z-10 bg-ink/30 xl:hidden"
+      />
       <aside
         ref={panel}
         tabIndex={-1}

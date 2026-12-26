@@ -11,6 +11,7 @@ import {
   editsOf,
   emptyDraft,
   invalidFields,
+  isEdited,
   linesOf,
   motionOf,
   resultOf,
@@ -131,6 +132,46 @@ it('keeps a correction after another version is chosen, and returns to its origi
   draft = discardCorrection(draft, 'text')
   expect(draft.corrections).toEqual({})
   expect(sourceOf(draft, 'text', true)).toBe('current')
+})
+
+it('has nothing to lose until a choice or a correction changes something', () => {
+  expect(isEdited(base, candidate, emptyDraft)).toBe(false)
+  expect(isEdited(base, undefined, emptyDraft)).toBe(false)
+  // Pressing Correct, or taking everything from the proposal, changes nothing yet.
+  const opened = startCorrection(emptyDraft, 'text', 'proposal', candidate.text)
+  expect(isEdited(base, candidate, opened)).toBe(false)
+  expect(isEdited(base, undefined, startCorrection(emptyDraft, 'text', 'current', base.text))).toBe(
+    false,
+  )
+  expect(isEdited(base, candidate, chooseAll(emptyDraft, 'proposal'))).toBe(false)
+})
+
+it('can lose a picked version until the proposal is picked back', () => {
+  const picked = choose(emptyDraft, 'text', 'current')
+  expect(isEdited(base, candidate, picked)).toBe(true)
+  expect(isEdited(base, candidate, choose(picked, 'text', 'proposal'))).toBe(false)
+  expect(isEdited(base, candidate, chooseAll(emptyDraft, 'current'))).toBe(true)
+})
+
+it('can lose a typed correction, even one another version replaced', () => {
+  let draft = startCorrection(emptyDraft, 'tags', 'current', base.tags)
+  draft = correct(draft, 'tags', ['cat', 'nap'])
+  expect(isEdited(base, candidate, draft)).toBe(true)
+  expect(isEdited(base, undefined, draft)).toBe(true)
+  expect(isEdited(base, candidate, choose(draft, 'tags', 'proposal'))).toBe(true)
+  expect(isEdited(base, undefined, choose(draft, 'tags', 'current'))).toBe(true)
+  expect(isEdited(base, candidate, correct(draft, 'tags', base.tags))).toBe(false)
+  expect(isEdited(base, candidate, discardCorrection(draft, 'tags'))).toBe(false)
+})
+
+it('can lose a subject typed but not added, until its correction is discarded', () => {
+  const opened = startCorrection(emptyDraft, 'characters', 'current', base.characters)
+  const draft = { ...opened, subject: 'dog' }
+  expect(isEdited(base, undefined, draft)).toBe(true)
+  expect(isEdited(base, undefined, { ...draft, subject: ' ' })).toBe(false)
+  expect(isEdited(base, undefined, startCorrection(draft, 'text', 'current', base.text))).toBe(true)
+  expect(isEdited(base, undefined, discardCorrection(draft, 'text'))).toBe(true)
+  expect(isEdited(base, undefined, discardCorrection(draft, 'characters'))).toBe(false)
 })
 
 it('corrects the current version without a proposal', () => {
