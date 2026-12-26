@@ -203,6 +203,35 @@ test.describe('a sticker another admin just imported', () => {
   })
 })
 
+test('a sticker imported just before the connection dropped is not called unassigned', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  await page.goto('/#/library?sticker=dog')
+  const section = memberships(page)
+  await expect(section).toContainText('Not in any collection')
+  await refocus(page, '/stickers/sync')
+  await page.waitForLoadState('networkidle')
+  const answer = await hold(page, '/stickers/sync')
+  const asked = page.waitForRequest(api + '/stickers/sync')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await asked
+  await page.context().setOffline(true)
+  server['/stickers'].push(sticker('owl'))
+  server['/sets'].push({ ...stickerSet('owls', ['owl'], 'Owls'), context: '' })
+  server['/collections'][0].sets.push('owls')
+  server['/scope'][0].stickerIds.push('owl')
+  // The last answer to arrive. The lookups it asks for wait for the connection.
+  answer()
+  await page.locator('[data-sticker="owl"]').click()
+  await expect(section.getByRole('status')).toHaveText('Loading…')
+  await expect(section).not.toContainText('Not in')
+
+  await page.context().setOffline(false)
+  await expect(section.getByRole('listitem')).toHaveText([/^Daily replies.*searchable$/])
+  await expect(section).toContainText('Owls')
+})
+
 test('a collection created between two lookups does not read as none', async ({ page }) => {
   const server = await mockDashboard(page)
   server['/scope'].push({ collectionId: 'evenings', stickerIds: ['dog'] })
@@ -222,6 +251,52 @@ test('a collection created between two lookups does not read as none', async ({ 
     /^Evenings\s*directly included\s*searchable$/,
   ])
   await expect(section.getByRole('alert')).toHaveCount(0)
+})
+
+test('a collection listed without its members does not read as none, and an earlier answer stays', async ({
+  page,
+}) => {
+  const server = await mockDashboard(page)
+  // The members were read just before another admin created this collection.
+  server['/collections'].push(collection('evenings', { name: 'Evenings' }))
+  await page.goto('/#/library?sticker=dog')
+  await page.waitForLoadState('networkidle')
+  const section = memberships(page)
+  const failure = section.getByRole('alert')
+  const retry = section.getByRole('button', { name: 'Retry' })
+  const none = section.getByText('Not in any collection. It cannot appear in search.')
+  await expect(failure).toBeVisible()
+  await expect(none).toBeHidden()
+
+  // The members are still missing while the retry waits for them.
+  const release = await hold(page, '/scope')
+  const listed = page.waitForResponse(api + '/collections')
+  await retry.click()
+  await listed
+  await expect(none).toBeHidden()
+  server['/scope'].push({ collectionId: 'evenings', stickerIds: [] })
+  release()
+  await expect(none).toBeVisible()
+  await expect(failure).toHaveCount(0)
+
+  // Another one arrives the same way, now that the answer is known.
+  const mornings = collection('mornings', { name: 'Mornings' })
+  server['/collections'].push(mornings)
+  await refocus(page, '/collections')
+  await expect(failure).toBeVisible()
+  await expect(none).toBeVisible()
+
+  // Its rule for the sticker arrives before its members. Only those can call it searchable.
+  mornings.overrides.push({ stickerId: 'dog', mode: 'include' })
+  await refocus(page, '/collections')
+  await expect(failure).toBeVisible()
+  await expect(section.getByText('searchable', { exact: true })).toBeHidden()
+  server['/scope'].push({ collectionId: 'mornings', stickerIds: ['dog'] })
+  await retry.click()
+  await expect(section.getByRole('listitem')).toHaveText([
+    /^Mornings\s*directly included\s*searchable$/,
+  ])
+  await expect(failure).toHaveCount(0)
 })
 
 for (const { layout, viewport } of [

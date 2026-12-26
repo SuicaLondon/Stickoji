@@ -1,3 +1,4 @@
+import type { FetchStatus } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { Sticker } from '../../types/api'
 import { inAnyCollection } from '../../utils/collections/scopes'
@@ -9,6 +10,10 @@ export type MembershipReason = 'include' | 'exclude' | 'set'
 
 // Starts no request of its own, so it reports one only while it runs.
 const passive = { refetchOnMount: false }
+
+// `isFetching` is also false for a refresh that waits for the connection.
+const isCurrent = ({ isSuccess, fetchStatus }: { isSuccess: boolean; fetchStatus: FetchStatus }) =>
+  isSuccess && fetchStatus === 'idle'
 
 // The sticker's sets, and every collection that names it directly or through a set, or has it as
 // a member. Effective membership comes from each collection's API scope, and is certain only once
@@ -29,15 +34,14 @@ export function useStickerMemberships(sticker: Sticker) {
     return [{ collection, member, reason }]
   })
   // "None" can be older than what it leaves out, such as a sticker imported a moment ago. So it
-  // counts once every lookup was up to date while this sticker was open, and then stays through any
-  // refresh. Every import puts its stickers in a set, so for one in no set the sets load again.
+  // counts once every lookup was up to date and named the same collections while this sticker was
+  // open, and then stays through any refresh. Every import puts its stickers in a set, so for one in
+  // no set the sets load again.
   const [checked, setChecked] = useState<string>()
-  const setsCurrent = setsQuery.isSuccess && !setsQuery.isFetching
+  const setsCurrent = isCurrent(setsQuery)
   const setsKnown = loaded && (ownSets.length > 0 || setsCurrent || checked === sticker.id)
-  const current = [useSets(passive), useCollections(passive), useScopes(passive)].every(
-    (query) => query.isSuccess && !query.isFetching,
-  )
-  if (current && setsKnown && checked !== sticker.id) setChecked(sticker.id)
+  const current = [useSets(passive), useCollections(passive), useScopes(passive)].every(isCurrent)
+  if (known && current && setsKnown && checked !== sticker.id) setChecked(sticker.id)
   // The scopes can also name a collection that the catalog does not list yet.
   const none = checked === sticker.id && !inAnyCollection(sticker.id, scopes)
   const rowsKnown = loaded && (rows.length > 0 || none)
