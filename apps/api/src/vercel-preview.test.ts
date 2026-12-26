@@ -29,6 +29,7 @@ import {
   telegramStickerFiles,
   usageEvents,
 } from './platform/schema.js'
+import { RetryDelivery } from './services/hosted-analysis.js'
 import type { OpenAIConfig } from './services/openai-dispatch.js'
 import { createHostedAnalysisWorker } from './vercel-analysis.js'
 import { acceptCandidate } from './testing/accept-candidate.js'
@@ -1482,6 +1483,87 @@ describe('hosted analysis', () => {
     expect(
       await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId)),
     ).toMatchObject([{ outcome: 'uncertain', held: true }])
+  })
+
+  // Each set holds one square in the color it is named after.
+  function coloredSquares(uniqueId: string) {
+    const bot = simulatedTelegram()
+    bot.getStickerSet = async (name) => ({
+      name,
+      title: 'Square in ' + name,
+      sticker_type: 'regular',
+      stickers: [{ file_id: name, file_unique_id: uniqueId, is_video: false, is_animated: false }],
+    })
+    bot.downloadSticker = (background) =>
+      sharp({ create: { width: 10, height: 10, channels: 3, background } })
+        .webp()
+        .toBuffer()
+    return bot
+  }
+
+  async function importSquare(
+    request: (path: string, input: object) => Promise<{ id: string; stickerIds: string[] }>,
+    color: string,
+  ) {
+    const { id } = await request('/imports/telegram/preview', {
+      link: 'https://t.me/addstickers/' + color,
+    })
+    const { stickerIds } = await request('/imports/telegram/confirm', { id })
+    return stickerIds[0]
+  }
+
+  it('finishes an accepted job once even when the queue reports a failed send', async () => {
+    const bot = coloredSquares('accepted-send')
+    const { send, post, cookie, request } = await ownerDashboard(bot)
+    const id = await importSquare(request, 'teal')
+    const analyze = vi.fn(async () => ({
+      inputTokens: 100,
+      outputTokens: 10,
+      value: {
+        text: '',
+        description: 'A square',
+        characters: [],
+        actions: [],
+        emotions: [],
+        intent: [],
+        tags: [],
+        motion: null,
+      },
+    }))
+    const embed = vi
+      .fn(async () => ({ value: Array<number>(dimensions).fill(0.1), inputTokens: 20 }))
+      .mockRejectedValueOnce(Object.assign(new Error('Rate limit'), { statusCode: 429 }))
+    const deliver = createHostedAnalysisWorker(db, bot, { analyze, embed })
+    // The worker saves the analysis and postpones embedding before the send fails.
+    send.mockImplementationOnce(async (jobId) => {
+      await expect(deliver(jobId)).rejects.toThrow(RetryDelivery)
+      throw new Error('Lost response')
+    })
+    expect((await post(confirm, cookie, scope(id))).status).toBe(502)
+    const [[jobId]] = send.mock.calls
+    const store = orm(db)
+    const read = async () => (await store.select().from(jobs).where(eq(jobs.id, jobId)))[0]
+    expect(await read()).toMatchObject({
+      state: 'queued',
+      stage: 'embedding',
+      error: 'Rate limited. Retry scheduled.',
+    })
+    await store
+      .update(jobs)
+      .set({ available_at: new Date(0) })
+      .where(eq(jobs.id, jobId))
+    await deliver(jobId)
+    await deliver(jobId)
+    expect(await read()).toMatchObject({ state: 'completed' })
+    expect(await request('/stickers/history', { id })).toHaveLength(1)
+    const charges = await store.select().from(usageEvents).where(eq(usageEvents.job_id, jobId))
+    expect(charges.map((event) => [event.operation, event.outcome]).sort()).toEqual([
+      ['analysis', 'success'],
+      ['embedding', 'failed'],
+      ['embedding', 'success'],
+    ])
+    expect(charges.every((event) => event.reserved === 0)).toBe(true)
+    expect(send).toHaveBeenCalledOnce()
   })
 })
 

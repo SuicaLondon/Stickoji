@@ -46,6 +46,11 @@ export const jobFields = {
   attempt_id: jobs.attempt_id,
 }
 
+// Every write stamps a job with its transaction. A delivery keeps the stamp of the write
+// that queued the job, so a late failure can tell whether anything has changed since.
+export const deliveryFields = { ...jobFields, sync_xid: jobs.sync_xid }
+export type QueuedJob = Pick<typeof jobs.$inferSelect, 'id' | 'sync_xid'>
+
 export async function enqueue(client: PoolClient, stickerId: string, reanalyze = false) {
   const store = orm(client)
   const [sticker] = await store
@@ -189,12 +194,13 @@ function retryBatch(db: Pool, ids: string[], hosted: boolean) {
       .for('update')
     if (!selected.length) return []
     const locked = selected.map((job) => job.id)
-    await store
+    const queued = await store
       .update(jobs)
       .set({ ...resetRetry, hosted, available_at: now })
       .where(sql`${jobs.id} = any(${sql.param(locked)}::uuid[])`)
+      .returning({ id: jobs.id, sync_xid: jobs.sync_xid })
     await recordAudit(client, ...selected.map(retryAudit))
-    return locked
+    return queued
   })
 }
 
@@ -228,7 +234,7 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
           ...(!redelivery && resetRetry),
         })
         .where(target)
-        .returning(jobFields)
+        .returning(deliveryFields)
       job = updated
     }
     await recordAudit(client, retryAudit(current))
@@ -262,12 +268,20 @@ async function deliveryState(db: Pool, jobId: string) {
   return { state: 'done' as const }
 }
 
-async function markUndelivered(db: Pool, jobId: string) {
-  const store = orm(db)
-  await store
+// The queue can accept a message and still report a failure. By then a worker may have
+// queued the next stage, or an admin may have sent the job again. Leave both alone.
+async function markUndelivered(db: Pool, { id, sync_xid }: QueuedJob) {
+  await orm(db)
     .update(jobs)
     .set({ state: 'failed', error: operationalErrors.delivery })
-    .where(and(hostedTarget(store, jobId), eq(jobs.state, 'queued')))
+    .where(
+      and(
+        eq(jobs.id, id),
+        eq(jobs.sync_xid, sync_xid),
+        eq(jobs.hosted, true),
+        eq(jobs.state, 'queued'),
+      ),
+    )
 }
 
 // Compute the delay against the same clock that issued the leases. A budget change
@@ -523,7 +537,7 @@ export function createJobRepository(db: Pool, { hosted = false } = {}) {
   return {
     nextDelay: () => nextDelay(db),
     deliveryState: (jobId: string) => deliveryState(db, jobId),
-    markUndelivered: (jobId: string) => markUndelivered(db, jobId),
+    markUndelivered: (job: QueuedJob) => markUndelivered(db, job),
     enqueue: (id: string, reanalyze?: boolean) =>
       transaction(db, (client) => enqueue(client, id, reanalyze)),
     listJobs: async () => (await syncJobs(db, hosted)).items,

@@ -19,6 +19,8 @@ import { createAuditRepository } from '../repositories/audit-store.js'
 import { createContextRepository } from '../repositories/context-store.js'
 import { createLibraryRepository } from '../repositories/library-store.js'
 import { createUsageRepository } from '../repositories/usage-store.js'
+import { createAnalysisBatchService } from '../services/analysis-batch.js'
+import { createDelivery, QueueUnavailable } from '../services/hosted-analysis.js'
 import { createJobService, type AnalysisProvider } from '../services/jobs.js'
 import { analysisEstimate, createUsageService } from '../services/usage.js'
 import { jobSchema, revisionSchema, usageSchema } from '../http/schemas.js'
@@ -161,7 +163,7 @@ test('traces each batch sticker and review without copying the proposal or edits
   const audit = createAuditRepository(db)
   const batch = createAnalysisBatchRepository(db)
   const scope = { type: 'sticker' as const, id, stickerIds: [id, id, outside] }
-  const [{ jobId }] = await batch.confirm(scope)
+  const [{ id: jobId }] = await batch.confirm(scope)
   const { items } = await audit.list({ limit: 2 })
   const batchId = items[0].changes.batchId
   expect(batchId).toEqual(expect.any(String))
@@ -523,13 +525,23 @@ test('a manual correction wins even when automatic context is already in flight'
   expect(current).toEqual({ context: 'Penguin', context_source: 'manual' })
 })
 
-async function telegramJob(digest: string, { moving = false, hosted = true } = {}) {
+async function telegramSticker(digest: string, moving = false) {
   const store = orm(db)
   const [item] = await store.insert(stickers).values({ digest, moving, format: 'webp' }).returning()
   await store
     .insert(telegramStickerFiles)
     .values({ sticker_id: item.id, file_id: digest, file_unique_id: digest })
-  const [job] = await store.insert(jobs).values({ sticker_id: item.id, hosted }).returning()
+  return item.id
+}
+
+async function telegramJob(digest: string, { moving = false, hosted = true } = {}) {
+  const sticker_id = await telegramSticker(digest, moving)
+  const [job] = await orm(db).insert(jobs).values({ sticker_id, hosted }).returning()
+  return job
+}
+
+async function savedJob(id: string) {
+  const [job] = await orm(db).select().from(jobs).where(eq(jobs.id, id))
   return job
 }
 
@@ -589,10 +601,11 @@ test('a held or paused hosted delivery cannot affect another job or trigger a se
   expect(ai.analyze).toHaveBeenCalledOnce()
 
   valueOf(await worker.retry(chosen.id))
+  const queued = await savedJob(chosen.id)
   // Simulate the worker disappearing after reservation but before settlement.
   const cost = { model: 'mock', reserved: analysisEstimate }
   await repository.claim({ analysis: cost, embedding: cost }, chosen.id)
-  await repository.markUndelivered(chosen.id)
+  await repository.markUndelivered(queued)
   const lease = await repository.deliveryState(chosen.id)
   expect(lease.state).toBe('running')
   expect(lease.delaySeconds).toBeGreaterThan(170)
@@ -625,7 +638,7 @@ test('local and hosted claims stay separate until an explicit retry transfers ow
   const ai = provider()
   const cloud = createJobService(hosted, createContextRepository(db), ai, frames)
   expect(await cloud.runNext(original.id)).toBe(false)
-  await hosted.markUndelivered(original.id)
+  await hosted.markUndelivered(original)
   ai.analyze.mockRejectedValueOnce(Object.assign(new Error('No key'), { name: 'NoUsableKey' }))
   expect(await runNext(ai, frames)).toBe(false)
   expect(await hosted.deliveryState(waiting.id)).toMatchObject({ state: 'queued' })
@@ -633,7 +646,7 @@ test('local and hosted claims stay separate until an explicit retry transfers ow
   expect(await queue.runNext()).toBe(false)
   expect(await cloud.runNext(original.id)).toBe(true)
 
-  await hosted.markUndelivered(waiting.id)
+  await hosted.markUndelivered(waiting)
   valueOf(await queue.retry(waiting.id))
   expect(await cloud.runNext(waiting.id)).toBe(false)
   expect(await queue.runNext()).toBe(true)
@@ -691,8 +704,9 @@ test('manual redelivery only rescues stalled hosted jobs and retains attempts an
   expect(valueOf(await worker.retry(chosen.id))).toMatchObject({ state: 'queued', attempts: 2 })
   expect(await worker.retry(chosen.id)).toEqual(failure('conflict'))
   expect(await list(chosen.id)).toMatchObject({ redeliverable: false })
-  expect(send).toHaveBeenCalledExactlyOnceWith(chosen.id)
-  await hosted.markUndelivered(chosen.id)
+  const resumed = await savedJob(chosen.id)
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: chosen.id }))
+  await hosted.markUndelivered(resumed)
   expect(await list(chosen.id)).toMatchObject({ state: 'failed', attempts: 2 })
   valueOf(await worker.retry(chosen.id))
 
@@ -717,4 +731,189 @@ test('manual redelivery only rescues stalled hosted jobs and retains attempts an
   expect((await ledger.usage()).held).toMatchObject([
     { id: lease?.attempt_id, reserved: analysisEstimate },
   ])
+})
+
+const lostResponse = new Error('Lost response')
+
+// Run the hosted workflows against a simulated queue. It can accept a message and still
+// report a failure, even long after a worker has taken the job.
+function hostedQueue() {
+  const repository = createJobRepository(db, { hosted: true })
+  const send = vi.fn<(jobId: string) => Promise<void>>().mockResolvedValue(undefined)
+  const deliver = createDelivery(repository, send)
+  const ai = provider()
+  const contexts = createContextRepository(db)
+  const worker = createJobService(repository, contexts, ai, frames, undefined, deliver)
+  const batches = createAnalysisBatchRepository(db, { hosted: true })
+  const batch = createAnalysisBatchService(batches, deliver)
+  const reviews = createReviewService(createReviewRepository(db, { hosted: true }), deliver)
+  const confirm = (id: string, revisionId?: string) =>
+    batch.confirm({
+      type: 'sticker',
+      id,
+      stickerIds: [id],
+      ...(revisionId && { reanalyze: true, revisionIds: { [id]: revisionId } }),
+    })
+  // Hold the answer to one message until the test lets it fail.
+  async function sendLate(start: () => Promise<unknown>) {
+    let fail!: () => void
+    const answer = new Promise<void>((_, reject) => {
+      fail = () => reject(lostResponse)
+    })
+    send.mockClear()
+    send.mockReturnValueOnce(answer)
+    const delivery = start()
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    async function failLate() {
+      fail()
+      await expect(delivery).rejects.toThrow(QueueUnavailable)
+    }
+    return { jobId: send.mock.calls[0][0], failLate }
+  }
+  const read = async (id: string) => (await worker.listJobs()).find((job) => job.id === id)
+  return { ai, send, worker, reviews, confirm, sendLate, read }
+}
+
+test('a failed delivery stops its job and keeps a saved draft for the next retry', async () => {
+  const { ai, send, worker, confirm, read } = hostedQueue()
+  const undelivered = { state: 'failed', error: 'Queue delivery failed. Retry this job.' }
+  const id = await telegramSticker('undelivered')
+  send.mockRejectedValueOnce(lostResponse)
+  await expect(confirm(id)).rejects.toThrow(QueueUnavailable)
+  const [[jobId]] = send.mock.calls
+  expect(await read(jobId)).toMatchObject({ ...undelivered, stage: 'analysis' })
+  expect(await worker.runNext(jobId)).toBe(false)
+  valueOf(await worker.retry(jobId))
+  ai.embed.mockRejectedValueOnce(new Error('Invalid response'))
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await worker.runNext(jobId)).toBe(true)
+  send.mockRejectedValueOnce(lostResponse)
+  await expect(worker.retry(jobId)).rejects.toThrow(QueueUnavailable)
+  expect(await read(jobId)).toMatchObject({ ...undelivered, stage: 'embedding' })
+  valueOf(await worker.retry(jobId))
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await read(jobId)).toMatchObject({ state: 'completed' })
+  expect(ai.analyze).toHaveBeenCalledOnce()
+})
+
+test('a late delivery failure leaves embedding to the worker that finished the analysis', async () => {
+  const { ai, worker, confirm, sendLate, read } = hostedQueue()
+  const id = await telegramSticker('accepted')
+  const { jobId, failLate } = await sendLate(() => confirm(id))
+  expect(await worker.runNext(jobId)).toBe(true)
+  await failLate()
+  expect(await read(jobId)).toMatchObject({ state: 'queued', stage: 'embedding', error: null })
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await worker.runNext(jobId)).toBe(false)
+  expect(await read(jobId)).toMatchObject({ state: 'completed' })
+  expect(await history(id)).toMatchObject([{ active: true }])
+  expect(ai.analyze).toHaveBeenCalledOnce()
+  expect(ai.embed).toHaveBeenCalledOnce()
+  const { monthly, held } = await ledger.usage()
+  expect(held).toEqual([])
+  expect(monthly).toMatchObject([
+    { operation: 'analysis', outcome: 'success', calls: 1, reserved: 0 },
+    { operation: 'embedding', outcome: 'success', calls: 1, reserved: 0 },
+  ])
+})
+
+test('a late delivery failure cannot cancel a retry scheduled after a rate limit', async () => {
+  const { ai, worker, confirm, sendLate, read } = hostedQueue()
+  const id = await telegramSticker('limited')
+  const { jobId, failLate } = await sendLate(() => confirm(id))
+  ai.analyze.mockRejectedValueOnce(Object.assign(new Error('Rate limit'), { statusCode: 429 }))
+  expect(await worker.runNext(jobId)).toBe(true)
+  const scheduled = { state: 'queued', attempts: 1, error: 'Rate limited. Retry scheduled.' }
+  expect(await read(jobId)).toMatchObject(scheduled)
+  await failLate()
+  expect(await read(jobId)).toMatchObject(scheduled)
+  await orm(db)
+    .update(jobs)
+    .set({ available_at: new Date(0) })
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await read(jobId)).toMatchObject({ state: 'completed' })
+  expect(ai.analyze).toHaveBeenCalledTimes(2)
+  expect(ai.embed).toHaveBeenCalledOnce()
+})
+
+test('a late delivery failure cannot cancel a newer delivery of the same job', async () => {
+  const { ai, send, worker, confirm, sendLate, read } = hostedQueue()
+  const id = await telegramSticker('resumed')
+  const first = await sendLate(() => confirm(id))
+  const { jobId } = first
+  const stall = () =>
+    orm(db)
+      .update(jobs)
+      .set({ available_at: new Date(0) })
+  // No worker has claimed the job for three minutes, so an admin sends it again.
+  await stall()
+  const second = await sendLate(() => worker.retry(jobId))
+  await first.failLate()
+  const waiting = { state: 'queued', stage: 'analysis', attempts: 0, error: null }
+  expect(await read(jobId)).toMatchObject(waiting)
+  await stall()
+  valueOf(await worker.retry(jobId))
+  await second.failLate()
+  expect(await read(jobId)).toMatchObject(waiting)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await worker.runNext(jobId)).toBe(false)
+  expect(await read(jobId)).toMatchObject({ state: 'completed' })
+  expect(ai.analyze).toHaveBeenCalledOnce()
+  expect(ai.embed).toHaveBeenCalledOnce()
+})
+
+test('a late failure of the analysis message cannot stop an accepted proposal', async () => {
+  const { ai, worker, reviews, confirm, sendLate, read } = hostedQueue()
+  const id = await telegramSticker('reanalyzed')
+  await confirm(id)
+  const [{ id: first }] = await worker.listJobs()
+  await worker.runNext(first)
+  await worker.runNext(first)
+  const [{ id: baseRevisionId }] = await history(id)
+  const { jobId, failLate } = await sendLate(() => confirm(id, baseRevisionId))
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await read(jobId)).toMatchObject({ state: 'review' })
+  valueOf(
+    await reviews.submit({
+      stickerId: id,
+      reviewId: jobId,
+      baseRevisionId,
+      action: 'merge',
+      fromCandidate: [],
+      edits: { description: 'A cat waving' },
+    }),
+  )
+  await failLate()
+  expect(await read(jobId)).toMatchObject({ state: 'queued', stage: 'embedding', error: null })
+  expect(await worker.runNext(jobId)).toBe(true)
+  expect(await history(id)).toMatchObject([
+    { active: true, data: { description: 'A cat waving' } },
+    { active: false, id: baseRevisionId },
+  ])
+  expect(ai.analyze).toHaveBeenCalledTimes(2)
+  expect(ai.embed).toHaveBeenCalledTimes(2)
+})
+
+test('a batch that sends a job late leaves the stage an earlier message has started', async () => {
+  const { ai, send, worker, read } = hostedQueue()
+  const ids: string[] = []
+  for (let n = 0; n < 5; n++) ids.push((await telegramJob('batch-' + n)).id)
+  await orm(db).update(jobs).set({ state: 'failed' })
+  // Older messages arrive during the first four sends, before the batch sends the fifth job.
+  let work: Promise<void> | undefined
+  async function analyzeAll() {
+    for (const id of ids) await worker.runNext(id)
+  }
+  send.mockImplementation(async () => {
+    work ??= analyzeAll()
+    await work
+    throw lostResponse
+  })
+  expect(await worker.retryBatch(ids)).toEqual({ accepted: 0, unconfirmed: 5, skipped: 0 })
+  expect(ai.analyze).toHaveBeenCalledTimes(5)
+  for (const id of ids)
+    expect(await read(id)).toMatchObject({ state: 'queued', stage: 'embedding', error: null })
 })

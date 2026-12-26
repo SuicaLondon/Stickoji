@@ -193,8 +193,10 @@ PostgreSQL and reserves each stage separately. The `hosted` flag keeps local
 workers from claiming cloud jobs. Redelivery can resume embedding
 from a saved draft. An uncertain charge or expired lease puts the attempt on
 hold for reconciliation. A failed send leaves unclaimed work available for
-manual retry. Owners and admins can resume a queued job after three minutes without
-a new worker claim. The queue carries no images, prompts or credentials.
+manual retry. The queue may have accepted that message anyway, so a late failure
+never stops a job that has changed since it was queued. Owners and admins can
+resume a queued job after three minutes without a new worker claim. The queue
+carries no images, prompts or credentials.
 
 ## Search paths
 

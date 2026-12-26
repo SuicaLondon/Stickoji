@@ -15,7 +15,7 @@ import {
 import { embeddingModel, model } from '../platform/openai/config.js'
 import { analysisPrompt } from '../prompts/analysis.js'
 import { analysisContext } from './context.js'
-import { deliverBatch } from './hosted-analysis.js'
+import { deliverBatch, type Deliver } from './hosted-analysis.js'
 import { chargeFor } from './usage.js'
 import { direct, type Dispatch } from './openai-dispatch.js'
 
@@ -65,7 +65,7 @@ export function createJobService(
   provider: AnalysisProvider,
   frames: (digest: string) => Promise<Buffer[]>,
   dispatch: Dispatch = direct,
-  deliver?: (jobId: string) => Promise<void>,
+  deliver?: Deliver,
 ) {
   async function enqueue(stickerId: string, reanalyze?: boolean) {
     const job = await repository.enqueue(stickerId, reanalyze)
@@ -76,7 +76,7 @@ export function createJobService(
   async function retry(jobId: string) {
     const job = await repository.retry(jobId)
     if (!job) return failure('conflict')
-    if (job.state === 'queued') await deliver?.(job.id)
+    if (job.state === 'queued') await deliver?.(job)
     return success(job)
   }
 

@@ -14,7 +14,7 @@ import {
   stickers,
 } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
-import { hostedSticker, jobFields } from './job-store.js'
+import { deliveryFields, hostedSticker } from './job-store.js'
 
 type Target = Pick<ManualReview, 'stickerId' | 'baseRevisionId'>
 
@@ -153,7 +153,7 @@ export function createReviewRepository(
             prompt_version: 'manual',
           })
           .onConflictDoNothing()
-          .returning(jobFields)
+          .returning(deliveryFields)
         if (!job) return null
         await recordAudit(client, {
           action: 'review.edit',
@@ -189,7 +189,7 @@ export function createReviewRepository(
           }),
         })
         .where(pending(input))
-        .returning(jobFields)
+        .returning(deliveryFields)
       if (!job) return null
       await recordAudit(client, {
         action: `review.${input.action}`,

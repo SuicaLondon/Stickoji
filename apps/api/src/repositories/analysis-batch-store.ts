@@ -12,7 +12,7 @@ import { orm, transaction } from '../platform/db.js'
 import { jobs, setStickers, stickers } from '../platform/schema.js'
 import { recordAudit } from './audit-store.js'
 import { eligibleStickers } from './scope-store.js'
-import { hostedSticker } from './job-store.js'
+import { hostedSticker, type QueuedJob } from './job-store.js'
 
 function candidates(
   store: ReturnType<typeof orm>,
@@ -74,17 +74,17 @@ export function createAnalysisBatchRepository(
         const eligible = rows.filter(
           ({ id, revisionId }) => !scope.reanalyze || revisionIds?.[id] === revisionId,
         )
-        let queued: { stickerId: string; jobId: string }[] = []
+        let queued: (QueuedJob & { stickerId: string })[] = []
         if (eligible.length) {
           queued = await store
             .insert(jobs)
             .values(eligible.map(({ id }) => ({ sticker_id: id, hosted })))
             .onConflictDoNothing()
-            .returning({ stickerId: jobs.sticker_id, jobId: jobs.id })
+            .returning({ id: jobs.id, sync_xid: jobs.sync_xid, stickerId: jobs.sticker_id })
         }
 
         const batchId = randomUUID()
-        const jobIds = new Map(queued.map((row) => [row.stickerId, row.jobId]))
+        const jobIds = new Map(queued.map((row) => [row.stickerId, row.id]))
         const selected = new Map<string, string | null>()
         for (const id of stickerIds) {
           let baseRevisionId = null

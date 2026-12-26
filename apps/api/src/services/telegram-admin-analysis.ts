@@ -10,9 +10,11 @@ import type {
   Snapshot,
 } from '../contracts/telegram-admin.js'
 import { createAnalysisBatchRepository } from '../repositories/analysis-batch-store.js'
+import type { QueuedJob } from '../repositories/job-store.js'
 import { createReviewRepository } from '../repositories/review-store.js'
 import { createAdminAnalysisRepository } from '../repositories/telegram-admin-analysis.js'
 import { createAnalysisBatchService } from './analysis-batch.js'
+import type { Deliver } from './hosted-analysis.js'
 import { button, home } from './telegram-admin.js'
 import { createReviewService } from './reviews.js'
 
@@ -110,7 +112,7 @@ const deliveryIssue = 'Some jobs could not be delivered. Check the dashboard que
 
 export function createAdminAnalysis(
   db: Parameters<typeof createAdminAnalysisRepository>[0],
-  options: { hosted: boolean; deliver: (jobId: string) => Promise<void> },
+  options: { hosted: boolean; deliver: Deliver },
 ) {
   const { hosted } = options
   const repository = createAdminAnalysisRepository(db, hosted)
@@ -128,9 +130,9 @@ export function createAdminAnalysis(
     // Delivery follows the transaction. Report partial outages without abandoning later jobs.
     const delivery = {
       failed: false,
-      async send(id: string) {
+      async send(job: QueuedJob) {
         try {
-          await options.deliver(id)
+          await options.deliver(job)
         } catch {
           delivery.failed = true
         }
