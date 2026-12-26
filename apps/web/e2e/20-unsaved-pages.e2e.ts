@@ -1356,6 +1356,14 @@ for (const [where, from, to] of starts)
     expect(saved()).toEqual(['mochi', 'bao'])
   })
 
+test('a new character that lands during a check is linked to its sticker', async ({ page }) => {
+  await nameCharacter(page, fromSticker)
+  const linked = page.waitForRequest(api + '/characters/stickers')
+  await createDuringCheck(page, '/characters')
+  expect((await linked).postDataJSON()).toMatchObject({ characterId: 'bao', stickerIds: ['dog'] })
+  await expect(anotherSticker.shows(page)).toBeVisible()
+})
+
 test('a sticker link that lands during a check opens the sticker', async ({ page }) => {
   await nameCharacter(page, fromSticker)
   await createDuringCheck(page, '/characters/stickers')
