@@ -15,7 +15,8 @@ export function ReferenceField({ form }: { form: CharacterForm }) {
   const labelId = useId()
   const hintId = useId()
   const stickers = useStickerMap()
-  const [open, setOpen] = useState(false)
+  // The form's base when the picker opened, which a choice there builds on.
+  const [began, setBegan] = useState<CharacterForm['base']>()
   const ids = form.values.referenceStickerIds
   const references = ids.flatMap((id) => stickers.get(id) ?? [])
   return (
@@ -37,17 +38,19 @@ export function ReferenceField({ form }: { form: CharacterForm }) {
         <ul className="flex flex-wrap gap-2">
           {references.map((sticker) => {
             const label = t(m.picker.remove, { code: catalogCode(sticker.digest) })
+            let title = label
+            if (form.saving) title = messages.common.saving
             return (
               <li key={sticker.id} className="relative flex">
                 <StickerThumb art={sticker} size="lg" label={catalogCode(sticker.digest)} />
                 <button
                   type="button"
                   aria-label={label}
-                  title={label}
+                  title={title}
                   onClick={() =>
                     form.edit({ referenceStickerIds: ids.filter((id) => id !== sticker.id) })
                   }
-                  className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-line-strong bg-paper text-muted shadow-page hover:text-ink"
+                  className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border border-line-strong bg-paper text-muted shadow-page hover:text-ink in-aria-disabled:cursor-not-allowed in-aria-disabled:opacity-60"
                 >
                   <X aria-hidden className="size-3.5" />
                 </button>
@@ -57,22 +60,22 @@ export function ReferenceField({ form }: { form: CharacterForm }) {
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Button size="sm" aria-haspopup="dialog" onClick={() => setBegan(form.base)}>
           {m.chooseReferences}
         </Button>
         <span id={hintId} className="text-data text-muted">
           {m.referencesHint}
         </span>
       </div>
-      {open && (
+      {began && (
         <StickerChoice
           title={m.picker.referencesTitle}
           hint={m.picker.referencesHint}
           max={limits.references}
           initial={ids}
           confirmLabel={(count) => t(m.picker.useReferences, { count })}
-          onChoose={(chosen) => form.edit({ referenceStickerIds: chosen })}
-          onClose={() => setOpen(false)}
+          onChoose={(chosen) => form.edit({ referenceStickerIds: chosen.toSorted() }, began)}
+          onClose={() => setBegan(undefined)}
         />
       )}
     </div>

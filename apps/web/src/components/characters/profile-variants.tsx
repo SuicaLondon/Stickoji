@@ -19,7 +19,13 @@ export function ProfileVariants({ entry }: { entry: CharacterEntry }) {
   const m = messages.variants
   const [editing, setEditing] = useState<Variant | 'new'>()
   const [deleting, setDeleting] = useState<Variant>()
-  const remove = useDeleteVariant()
+  // The confirmation can be closed before the API answers. By then another form may be open here.
+  const remove = useDeleteVariant((id) =>
+    setEditing((open) => {
+      if (open !== 'new' && open?.id === id) return undefined
+      return open
+    }),
+  )
   const errorMessage = useErrorMessage()
   const stickers = useStickerMap()
   const { character, linked } = entry
@@ -72,14 +78,7 @@ export function ProfileVariants({ entry }: { entry: CharacterEntry }) {
             remove.reset()
             setDeleting(undefined)
           }}
-          onConfirm={() =>
-            remove.mutate(deleting.id, {
-              onSuccess: () => {
-                setDeleting(undefined)
-                setEditing(undefined)
-              },
-            })
-          }
+          onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(undefined) })}
         >
           <p>{m.note}</p>
           {remove.error && <Notice tone="danger">{errorMessage(remove.error)}</Notice>}

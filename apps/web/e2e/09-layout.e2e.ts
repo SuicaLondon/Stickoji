@@ -105,10 +105,11 @@ test('artwork of any shape stays inside a square slot', async ({ page }) => {
     if (route.request().resourceType() !== 'image') return route.continue()
     return route.fulfill({ contentType: 'image/svg+xml', body: tall })
   })
-  // How far the artwork makes each slot taller than wide, or leaves it.
+  // How far the artwork makes each slot taller than wide, or leaves it. Finds and measures the
+  // images in one step, because moving artwork is removed as soon as it leaves the view.
   const stretched = (within: Locator) =>
-    within.locator('img').evaluateAll((images) =>
-      images.map((image) => {
+    within.evaluate((node) =>
+      Array.from(node.querySelectorAll('img'), (image) => {
         const slot = image.closest('.slot')!.getBoundingClientRect()
         const art = image.getBoundingClientRect()
         return Math.max(slot.height - slot.width, art.height - slot.height)
@@ -128,6 +129,7 @@ test('artwork of any shape stays inside a square slot', async ({ page }) => {
     await page.getByRole('button', { name: 'Add stickers' }).click()
     const picker = page.getByRole('dialog')
     await picker.getByRole('button', { name: 'Choose stickers Garden Friends' }).click()
+    await expect(picker.getByRole('checkbox').locator('img').first()).toBeVisible()
     await expectSquare(picker)
     await picker.getByRole('button', { name: 'Done' }).click()
     await page.goto('/#/library')

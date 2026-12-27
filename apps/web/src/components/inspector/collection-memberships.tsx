@@ -4,9 +4,9 @@ import type { MembershipReason } from '../../hooks/sticker/use-sticker-membershi
 import type { Collection } from '../../types/api'
 import { Hint } from '../ui/hint'
 
-type Row = { collection: Collection; member: boolean; reason: MembershipReason }
+type Row = { collection: Collection; member: boolean; reason: MembershipReason | undefined }
 
-// Each collection that names the sticker, why it does, and whether the sticker is a member.
+// Each collection that lists the sticker, the reason once known, and whether it is a member.
 export function CollectionMemberships({ rows }: { rows: Row[] }) {
   const { messages } = useI18n()
   const m = messages.inspector
@@ -26,7 +26,7 @@ export function CollectionMemberships({ rows }: { rows: Row[] }) {
           >
             {collection.name}
           </a>
-          <span className="text-muted">{reasons[reason]}</span>
+          {reason && <span className="text-muted">{reasons[reason]}</span>}
           {member && <span className="ml-auto text-ok">{m.member}</span>}
         </li>
       ))}

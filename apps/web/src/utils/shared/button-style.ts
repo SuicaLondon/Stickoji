@@ -27,7 +27,7 @@ export type ButtonLook = {
 // Buttons and links that act as buttons look the same.
 export const buttonStyle = ({ variant = 'secondary', size = 'md', className }: ButtonLook) =>
   cn(
-    'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border font-bold whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
+    'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border font-bold whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 in-aria-disabled:cursor-not-allowed in-aria-disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
     sizes[size],
     variants[variant],
     className,

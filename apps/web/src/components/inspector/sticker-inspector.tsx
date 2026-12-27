@@ -106,7 +106,14 @@ export function StickerInspector({
       <Section title={m.digest}>
         <p className="font-mono text-data break-all text-muted">{sticker.digest}</p>
       </Section>
-      {panel === 'review' && <AnalysisReview sticker={sticker} job={job} onClose={closePanel} />}
+      {panel === 'review' && (
+        <AnalysisReview
+          key={`review/${sticker.id}`}
+          sticker={sticker}
+          job={job}
+          onClose={closePanel}
+        />
+      )}
       {panel === 'compare' && <RevisionCompare sticker={sticker} onClose={closePanel} />}
     </Drawer>
   )

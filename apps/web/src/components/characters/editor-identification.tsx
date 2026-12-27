@@ -33,6 +33,7 @@ export function EditorIdentification({ form }: { form: CharacterForm }) {
             rows={4}
             value={form.values.visualFeatures}
             maxLength={limits.visualFeatures}
+            readOnly={form.saving}
             onChange={(event) => form.edit({ visualFeatures: event.target.value })}
           />
         )}

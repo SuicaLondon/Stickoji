@@ -45,7 +45,6 @@ export type SearchMode = Panel['mode']
 export type SearchRequestMode = PostBody<'/search'>['mode']
 export type Character = GetResponse<'/characters'>[number]
 export type Variant = PostResponse<'/characters/variants'>
-export type VariantInput = PostBody<'/characters/variants'>
 export type CharacterInput = PostBody<'/characters'>
 export type CharacterUpdate = PostBody<'/characters/update'>
 export type CharacterBinding = GetResponse<'/characters/bindings'>[number]

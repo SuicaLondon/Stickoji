@@ -50,7 +50,8 @@ export function StickerChoice({
             variant="primary"
             unavailable={choice.selected.length === 0}
             onClick={() => {
-              onChoose(choice.selected)
+              // The same choice is no edit, which could undo one that was saved elsewhere.
+              if (!choice.unchanged) onChoose(choice.selected)
               close()
             }}
           >

@@ -2,6 +2,7 @@ import { useI18n } from '../../hooks/app/use-i18n'
 import { useAnalysisReview } from '../../hooks/review/use-analysis-review'
 import type { Job, Sticker } from '../../types/api'
 import { SheetDialog } from '../ui/sheet-dialog'
+import { EarlierCorrections } from './earlier-corrections'
 import { ReviewBody } from './review-body'
 import { ReviewFooter } from './review-footer'
 import { ReviewLayout } from './review-layout'
@@ -27,10 +28,15 @@ export function AnalysisReview({
     <SheetDialog
       title={title}
       width="xl"
+      unsaved={review.unsaved}
       onClose={onClose}
-      footer={(close) => <ReviewFooter review={review} close={close} />}
+      footer={(close) => (
+        // Another proposal gets its own buttons, so a key meant for the last one decides nothing.
+        <ReviewFooter key={review.review?.reviewId} review={review} close={close} />
+      )}
     >
       <ReviewLayout sticker={sticker}>
+        <EarlierCorrections review={review} />
         <ReviewBody review={review} sticker={sticker} job={job} />
       </ReviewLayout>
     </SheetDialog>

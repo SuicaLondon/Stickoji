@@ -23,6 +23,8 @@ export const en = {
     previewDown: 'The dashboard API is unavailable. Check the deployment settings and retry.',
     apiDown: 'The local API is not reachable. Start it with pnpm dev, then retry.',
     retry: 'Retry',
+    crashed: 'Something went wrong, so this page cannot be shown. Reload to try again.',
+    reload: 'Reload',
     mainNav: 'Main',
   },
   nav: {
@@ -61,6 +63,11 @@ export const en = {
     code: 'Code',
     created: 'Created',
     estimate: 'Estimate',
+  },
+  unsaved: {
+    title: 'Discard your changes?',
+    body: 'They are not saved yet, and discarding them cannot be undone.',
+    stay: 'Keep editing',
   },
   errors: {
     0: 'The local API is not reachable.',
@@ -234,6 +241,7 @@ export const en = {
     subjectName: 'Name of subject {number}',
     descriptionRequired: 'Write a description.',
     subjectRequired: 'Name each subject, or remove it.',
+    subjectNotAdded: 'Add the subject you typed, or clear it, before you continue.',
     keywordHint: 'One per line: up to 12 in each language, 64 characters each.',
     keywordCount: 'Remove {extra} to keep 12 or fewer.',
     keywordLength: '“{term}” is longer than 64 characters.',
@@ -245,6 +253,14 @@ export const en = {
     saved: 'Your corrections are saved as a proposal. Publish it to update search.',
     stale:
       'Nothing was saved because this sticker changed in another tab or job. The review now shows its latest state, so choose again.',
+    earlier: {
+      changed: 'This sticker changed while you were correcting it.',
+      kept: 'Your corrections are kept here until you use or discard them.',
+      use: 'Use my corrections',
+      discard: 'Discard my corrections',
+      waiting: 'Use or discard your corrections first.',
+      notReady: 'You can use them once the review is ready.',
+    },
     busy: 'This sticker has an unfinished job. Review or correct its analysis once the job completes.',
     unanalyzed: 'This sticker has no analysis yet.',
     kept: 'Not part of this review',
@@ -507,6 +523,7 @@ export const en = {
     aliasesHint: 'Other names people may search for, in any language.',
     addAlias: 'Add an alias',
     addAliasAction: 'Add',
+    aliasNotAdded: 'Add the alias you typed, or clear it, before you save.',
     removeAlias: 'Remove alias {alias}',
     species: 'Species',
     speciesPlaceholder: 'Cat, penguin, robot…',

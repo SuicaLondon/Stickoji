@@ -12,11 +12,14 @@ export function TagChip({
   kind = 'ai',
   onRemove,
   removeLabel,
+  waiting,
 }: {
   tag: string
   kind?: keyof typeof kinds
   onRemove?: () => void
   removeLabel?: string
+  // Why the tag cannot be removed for now.
+  waiting?: string
 }) {
   const { icon: Icon, tone } = kinds[kind]
   return (
@@ -31,9 +34,13 @@ export function TagChip({
       {onRemove && (
         <button
           type="button"
-          onClick={onRemove}
+          onClick={() => {
+            if (!waiting) onRemove()
+          }}
           aria-label={removeLabel}
-          className="-mr-0.5 rounded-full p-0.5 hover:bg-paper/20"
+          aria-disabled={Boolean(waiting) || undefined}
+          title={waiting}
+          className="-mr-0.5 rounded-full p-0.5 hover:bg-paper/20 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           <X aria-hidden className="size-3" />
         </button>

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { canImportTelegram } from '../../dashboard'
+import { editsSettled, followAddress } from './use-unsaved'
 
 const allPages = [
   'library',
@@ -28,7 +29,11 @@ function parse(hash: string) {
 
 const subscribe = (notify: () => void) => {
   window.addEventListener('hashchange', notify)
-  return () => window.removeEventListener('hashchange', notify)
+  window.addEventListener(editsSettled, notify)
+  return () => {
+    window.removeEventListener('hashchange', notify)
+    window.removeEventListener(editsSettled, notify)
+  }
 }
 
 // Empty and null values are left out of the link.
@@ -41,7 +46,7 @@ export function routeHref(page: Page, values: Values = {}) {
 }
 
 export function useRoute() {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash)
+  const hash = useSyncExternalStore(subscribe, () => followAddress().hash)
   const navigate = useCallback((next: Page, values: Values = {}) => {
     window.location.hash = routeHref(next, values)
   }, [])
