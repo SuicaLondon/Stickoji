@@ -15,7 +15,8 @@ export function AvatarField({ form }: { form: CharacterForm }) {
   const labelId = useId()
   const hintId = useId()
   const stickers = useStickerMap()
-  const [open, setOpen] = useState(false)
+  // The form's base when the picker opened, which a choice there builds on.
+  const [began, setBegan] = useState<CharacterForm['base']>()
   const { avatarStickerId, referenceStickerIds } = form.values
   let avatar: Sticker | undefined
   if (avatarStickerId !== null) avatar = stickers.get(avatarStickerId)
@@ -40,7 +41,7 @@ export function AvatarField({ form }: { form: CharacterForm }) {
           {hint}
         </span>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Button size="sm" aria-haspopup="dialog" onClick={() => setBegan(form.base)}>
             {m.chooseAvatar}
           </Button>
           {avatar && (
@@ -50,15 +51,15 @@ export function AvatarField({ form }: { form: CharacterForm }) {
           )}
         </div>
       </div>
-      {open && (
+      {began && (
         <StickerChoice
           title={m.picker.avatarTitle}
           hint={m.picker.avatarHint}
           max={1}
           initial={avatarIds(avatarStickerId)}
           confirmLabel={() => m.picker.useAvatar}
-          onChoose={(ids) => form.edit({ avatarStickerId: ids[0] ?? null })}
-          onClose={() => setOpen(false)}
+          onChoose={(ids) => form.edit({ avatarStickerId: ids[0] ?? null }, began)}
+          onClose={() => setBegan(undefined)}
         />
       )}
     </div>

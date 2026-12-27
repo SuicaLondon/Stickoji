@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { get, post } from '../../api/client'
 import { keys } from '../../api/query-keys'
 import type { GetResponse } from '../../types/api'
@@ -12,8 +12,13 @@ export type CatalogReadOptions = { refetchOnMount?: boolean }
 export const useSets = (options?: CatalogReadOptions) =>
   useQuery({ queryKey: keys.sets, queryFn: () => get('/sets'), ...options })
 
+export const collectionsQuery = queryOptions({
+  queryKey: keys.collections,
+  queryFn: () => get('/collections'),
+})
+
 export const useCollections = (options?: CatalogReadOptions) =>
-  useQuery({ queryKey: keys.collections, queryFn: () => get('/collections'), ...options })
+  useQuery({ ...collectionsQuery, ...options })
 
 // Effective members of the given collections, as decided by the API.
 export function useScope(collections: string[]) {

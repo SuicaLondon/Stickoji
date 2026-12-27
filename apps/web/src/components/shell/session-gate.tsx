@@ -1,22 +1,60 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 import {
   Activity,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
   type ReactNode,
 } from 'react'
-import { abortRequests, accessDenied, get, logout, sessionExpired } from '../../api/client'
+import {
+  abortRequests,
+  accessDenied,
+  get,
+  logout,
+  sessionExpired,
+  setAccount,
+} from '../../api/client'
 import { keys } from '../../api/query-keys'
 import { AccountContext } from '../../hooks/app/use-access'
+import { useEscape } from '../../hooks/app/use-escape'
 import { useI18n } from '../../hooks/app/use-i18n'
+import { useModal } from '../../hooks/app/use-modal'
 import type { GetResponse } from '../../types/api'
 import { SignIn } from './sign-in'
 
 type Session = GetResponse<'/auth/session'>
 const signedOut: Session = { mode: 'telegram', account: null }
+// All that the dashboard has read. The session is read by the gate itself.
+const dashboardData = { predicate: ({ queryKey }: Query) => queryKey[0] !== keys.session[0] }
+
+// Covers the dashboard after a check that failed. A dialog left open in the hidden dashboard blocks
+// everything except a dialog opened after it, so this has to be one.
+function Unreachable({ retry }: { retry: () => void }) {
+  const { messages } = useI18n()
+  const cached = useQueryClient().getQueryCache().findAll(dashboardData)
+  const { dialog } = useModal()
+  // Escape could close the dialogs underneath as well, with the edits they hold.
+  useEscape(true, () => {})
+  // The dialog opens on its first control, the language list, which the rest of what the admin was
+  // typing would change.
+  useEffect(() => dialog.current?.querySelector('button')?.focus(), [dialog])
+  // The hidden dashboard uses no data, and data that nothing uses is dropped after five minutes.
+  // The forms that need it would then start over.
+  useQueries({ queries: cached.map(({ queryKey }) => ({ queryKey, enabled: false, gcTime: 0 })) })
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={messages.management.signIn}
+      onClose={() => dialog.current?.showModal()}
+      className="size-full max-h-none max-w-none bg-transparent p-0 text-ink backdrop:bg-transparent"
+    >
+      <SignIn retry={retry} />
+    </dialog>
+  )
+}
 
 export function SessionGate({ children }: { children: ReactNode }) {
   const client = useQueryClient()
@@ -27,7 +65,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   function clearPrivateData() {
     abortRequests()
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] })
+    client.removeQueries(dashboardData)
     client.getMutationCache().clear()
   }
 
@@ -48,12 +86,17 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return current
     },
   })
+  const account = session.data?.account
+  // A change names the account whose page it comes from, so this follows the page and not the check.
+  // The requests of a new page start in its effects, which run after this.
+  useLayoutEffect(() => setAccount(account?.userId))
 
   function endSession(expired: boolean) {
     void client.cancelQueries()
     clearPrivateData()
+    setAccount(undefined)
     client.setQueryData(keys.session, signedOut)
-    window.history.replaceState(null, '', '/')
+    window.history.replaceState(window.history.state, '', '/')
     if (expired) setStatus('expired')
     else setStatus('idle')
   }
@@ -106,20 +149,23 @@ export function SessionGate({ children }: { children: ReactNode }) {
     </main>
   )
   if (session.isPending) return loading
-  if (session.isError || !session.data) return <SignIn retry={() => void session.refetch()} />
-  const { account, mode } = session.data
-  if (mode === 'local')
-    return <AccountContext.Provider value={null}>{children}</AccountContext.Provider>
-  if (!account) return <SignIn expired={status === 'expired'} />
+  let retry: (() => void) | undefined
+  if (session.isError) retry = () => void session.refetch()
+  if (!account && session.data?.mode !== 'local')
+    return <SignIn retry={retry} expired={status === 'expired'} />
+  let cover: ReactNode
+  if (retry) cover = <Unreachable retry={retry} />
+  if (checking && account) cover = loading
   let visibility: 'visible' | 'hidden' = 'visible'
-  if (checking) visibility = 'hidden'
+  if (cover) visibility = 'hidden'
+  let access = null
+  if (account)
+    access = { ...account, signOut, signingOut: status === 'busy', failed: status === 'failed' }
   return (
-    <AccountContext.Provider
-      key={`${account.userId}/${account.role}`}
-      value={{ ...account, signOut, signingOut: status === 'busy', failed: status === 'failed' }}
-    >
-      {checking && loading}
-      {/* Hide the dashboard and its dialogs while checking, but keep drafts for the same user. */}
+    <AccountContext.Provider key={`${account?.userId}/${account?.role}`} value={access}>
+      {cover}
+      {/* Hide the dashboard and its dialogs until the account is confirmed, but keep drafts for
+          the same user. */}
       <Activity mode={visibility}>{children}</Activity>
     </AccountContext.Provider>
   )

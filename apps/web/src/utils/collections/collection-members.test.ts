@@ -96,15 +96,50 @@ it('flips a membership with the smallest rule', () => {
   expect(flippedMode({ state: 'out', inherited: false })).toBe('include')
 })
 
+// Every way a sticker can relate to a collection that follows cats and dogs: the sets that hold it,
+// its own rule there and whether the scope has it. The scope can be one read behind the rules, so
+// each case comes with and without it.
+const relations = [['cats'], ['frogs'], ['cats', 'frogs'], ['cats', 'dogs'], []].flatMap((sets) =>
+  ([[], ['include'], ['exclude']] as const).flatMap((rules) =>
+    [true, false].map((member) => ({
+      id: JSON.stringify({ sets, rules, member }),
+      sets,
+      rules,
+      member,
+    })),
+  ),
+)
+const idsOf = (list: typeof relations) => list.map(({ id }) => id)
+
 // The collection pages read covers and set counts without building every tile.
-it('lists the same members as the listed groups, for every collection', () => {
-  const index = indexCatalog(catalog)
-  for (const item of catalog.collections) {
-    const listed = collectionGroups(item, catalog, index).filter((group) => group.listed)
-    expect(listedMembers(item, catalog, index)).toEqual({
-      members: listed.flatMap((group) => group.tiles.filter(isMember).map((tile) => tile.sticker)),
-      sets: listed.filter((group) => group.set).length,
+it('lists the same members as the listed groups, however a sticker relates to the collection', () => {
+  // Each sticker alone, so no other one gets its set listed, then all of them for their order.
+  for (const list of [...relations.map((relation) => [relation]), relations]) {
+    const old = collection('old', {
+      sets: ['cats', 'dogs'],
+      overrides: list.flatMap(({ id, rules }) => rules.map((mode) => ({ stickerId: id, mode }))),
     })
+    const library: Catalog = {
+      // The scopes were read before the second collection was created.
+      collections: [old, { ...old, id: 'new' }],
+      // Each set also holds a sticker that the library does not list yet.
+      sets: ['frogs', 'dogs', 'cats'].map((name) => {
+        const held = idsOf(list.filter(({ sets }) => sets.includes(name)))
+        return stickerSet(name, ['unlisted', ...held.reverse()])
+      }),
+      stickers: idsOf(list).map((id) => sticker(id)),
+      scopes: new Map([['old', new Set(idsOf(list.filter(({ member }) => member)))]]),
+    }
+    const index = indexCatalog(library)
+    for (const item of library.collections) {
+      const listed = collectionGroups(item, library, index).filter((group) => group.listed)
+      expect(listedMembers(item, library, index), `${item.id}: ${idsOf(list)}`).toEqual({
+        members: listed.flatMap((group) =>
+          group.tiles.filter(isMember).map((tile) => tile.sticker),
+        ),
+        sets: listed.filter((group) => group.set).length,
+      })
+    }
   }
 })
 

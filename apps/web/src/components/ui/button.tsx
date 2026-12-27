@@ -39,8 +39,10 @@ export function Button({
       aria-disabled={inactive || undefined}
       aria-busy={busy || undefined}
       onClick={(event) => {
-        if (inactive) event.preventDefault()
-        else onClick?.(event)
+        if (!inactive) return onClick?.(event)
+        event.preventDefault()
+        // Enter in a field presses its form's button, which may wait out of sight.
+        if (unavailable) event.currentTarget.scrollIntoView({ block: 'nearest' })
       }}
       className={buttonStyle({ variant, size, className })}
       {...rest}

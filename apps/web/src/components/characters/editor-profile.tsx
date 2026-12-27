@@ -36,6 +36,7 @@ export function EditorProfile({
             value={form.values.name}
             maxLength={limits.name}
             autoComplete="off"
+            readOnly={form.saving}
             onChange={(event) => form.edit({ name: event.target.value })}
             className="font-display text-title"
           />
@@ -49,6 +50,7 @@ export function EditorProfile({
             maxLength={limits.species}
             placeholder={m.speciesPlaceholder}
             autoComplete="off"
+            readOnly={form.saving}
             onChange={(event) => form.edit({ species: event.target.value })}
           />
         )}
@@ -60,6 +62,7 @@ export function EditorProfile({
             rows={4}
             value={form.values.description}
             maxLength={limits.description}
+            readOnly={form.saving}
             onChange={(event) => form.edit({ description: event.target.value })}
           />
         )}

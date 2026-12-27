@@ -53,10 +53,10 @@ function fixture(...ids: string[]) {
     ownerIds,
   })
   const get = (path: string, cookie = '') => app.request(origin + path, { headers: { cookie } })
-  const post = (path: string, cookie: string, input = {}) =>
+  const post = (path: string, cookie: string, input = {}, headers = {}) =>
     app.request(origin + path, {
       method: 'POST',
-      headers: { origin, cookie, 'Content-Type': 'application/json' },
+      headers: { origin, cookie, 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(input),
     })
 
@@ -183,6 +183,20 @@ it('protects the API, stream, media and documentation before loading any data', 
     expect((await get(path)).status, path).toBe(401)
   }
   expect(await (await get('/auth/session')).json()).toEqual({ mode: 'telegram', account: null })
+})
+
+// Another tab can sign in with another account. Its cookie then comes with the changes of a tab that
+// still shows the first one.
+it('refuses a change that names another account than its session has', async () => {
+  const { get, post, login } = fixture(ownerId, '5612')
+  const cookie = await login('5612')
+  const create = (name: string, account: string) =>
+    post('/collections', cookie, { name }, { 'X-Dashboard-Account': account })
+  expect((await create('For another account', ownerId)).status).toBe(403)
+  expect((await create('For this account', '5612')).status).toBe(200)
+  const saved = await (await get('/collections', cookie)).text()
+  expect(saved).toContain('For this account')
+  expect(saved).not.toContain('For another account')
 })
 
 it('protects a paginated, read-only history across deletion and concurrent owner sessions', async () => {

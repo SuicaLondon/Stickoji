@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { same } from '../../utils/characters/character-form'
 import { combinedRetry } from '../../utils/shared/combined-retry'
 import { choiceGroups, choose, openFilter } from '../../utils/sticker/sticker-choice'
 import { useMembership } from '../collections/use-membership'
@@ -8,7 +9,9 @@ import { useActiveAnalyses, useStickers } from './use-stickers'
 // reaches the caller when it is confirmed, so cancelling leaves everything as it was.
 export function useStickerChoice(initial: string[], max: number) {
   const [filter, setFilter] = useState(openFilter)
-  const [selected, setSelected] = useState(initial)
+  // The form behind the picker can refresh while it is open, so this keeps what it opened with.
+  const [opened] = useState(initial)
+  const [selected, setSelected] = useState(opened)
   const stickers = useStickers()
   const all = useMemo(() => stickers.data ?? [], [stickers.data])
   const membership = useMembership()
@@ -18,6 +21,7 @@ export function useStickerChoice(initial: string[], max: number) {
     filter,
     setFilter,
     selected,
+    unchanged: same(selected.toSorted(), opened.toSorted()),
     chosen: selected.flatMap((id) => byId.get(id) ?? []),
     toggle: (id: string) => setSelected((current) => choose(current, id, max)),
     remove: (id: string) => setSelected((current) => current.filter((value) => value !== id)),

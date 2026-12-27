@@ -9,6 +9,7 @@ import {
   refreshAfter,
   type ReviewOutcome,
 } from '../../utils/review/review-refresh'
+import { useReliableCallbacks } from '../app/use-action'
 
 export type Review = PostResponse<'/stickers/reviews'>[number]
 export type ReviewRequest = PostBody<'/stickers/reviews/decide'>
@@ -22,6 +23,9 @@ export const useReviews = (stickerId: string) =>
   })
 
 type ReviewInput = { stickerId: string; action?: string }
+
+// The refresh after a request can be slow or fail, so onAccepted runs as soon as the API has it.
+type Sent<Input> = { input: Input; onAccepted: () => void }
 
 // Another admin may have renamed a collection or changed its members during review.
 // Recheck cached results once at publication. Pending reads and failed reads keep their
@@ -51,11 +55,16 @@ function useReviewAction<Input extends ReviewInput, Output extends { state: stri
         client.invalidateQueries({ queryKey }),
       ),
     )
-  return useMutation({
-    mutationFn: run,
-    onSuccess: (job, input) => refresh(input, outcomeOf(input.action, job.state)),
-    onError: (error, input) => refresh(input, failureOf(error)),
-  })
+  return useReliableCallbacks(
+    useMutation({
+      mutationFn: ({ input }: Sent<Input>) => run(input),
+      onSuccess: (job, { input, onAccepted }) => {
+        onAccepted()
+        return refresh(input, outcomeOf(input.action, job.state))
+      },
+      onError: (error, { input }) => refresh(input, failureOf(error)),
+    }),
+  )
 }
 
 export const useDecideReview = () =>

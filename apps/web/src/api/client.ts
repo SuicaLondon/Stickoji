@@ -10,6 +10,20 @@ export function abortRequests() {
   pending = new AbortController()
 }
 
+// The account that this tab shows, if the dashboard has accounts. The API refuses a change that
+// names another one than its session, because another tab can have replaced the shared cookie.
+let account: string | undefined
+
+export function setAccount(userId: string | undefined) {
+  account = userId
+}
+
+// Aborting the refresh after a change ends that change, and its next step would then be sent for
+// whoever has signed in since.
+export function assertAccount(userId: string | undefined) {
+  if (userId !== account) throw new Error('Signed in with another account.')
+}
+
 // The Vite proxy forwards /api to the local API with the browser's Host header.
 const base = '/api'
 
@@ -41,6 +55,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, 'API unreachable.')
   }
   const body = await response.json().catch(() => null)
+  // Aborted while its body was arriving. That is no answer, and not an empty one either.
+  if (signal.aborted) throw new ApiError(0, 'API unreachable.')
   if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
   if (response.status === 403 && path !== '/auth/session')
     window.dispatchEvent(new Event(accessDenied))
@@ -70,13 +86,15 @@ export function logout() {
 
 export function post<P extends PostPath>(path: P, body: PostBody<P>, signal?: AbortSignal) {
   const json = JSON.stringify(body)
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (account) headers['X-Dashboard-Account'] = account
   return request<PostResponse<P>>(path, {
     method: 'POST',
     signal,
     // Keep the batch in flight on tab close. Browsers reject keepalive bodies over 64 KiB.
     // The batch contains only ASCII UUIDs, so the string length is its byte length.
     keepalive: path === '/jobs/retry-batch' && json.length <= 64 * 1024,
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: json,
   })
 }
