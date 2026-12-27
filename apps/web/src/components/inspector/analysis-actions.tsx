@@ -62,7 +62,7 @@ export function AnalysisActions({ sticker, job }: { sticker: Sticker; job: Job |
       {hostedStickerAnalysis && job?.state === 'paused' && job.error && (
         <Notice tone="warn">{job.error}</Notice>
       )}
-      {retry.isError && retry.variables === job?.id && (
+      {retry.isError && retry.variables.id === job?.id && (
         <Notice tone="danger">{errorMessage(retry.error)}</Notice>
       )}
     </div>

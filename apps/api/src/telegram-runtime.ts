@@ -10,6 +10,7 @@ import { createImportRepository, listImportCollections } from './repositories/im
 import { createSubscriptionRepository } from './repositories/subscription-store.js'
 import { createTelegramSearchRepository } from './repositories/telegram-search-store.js'
 import { createAdminInvitations } from './services/admin-invitations.js'
+import type { Deliver } from './services/hosted-analysis.js'
 import { createTelegramBotImport } from './services/telegram-bot-import.js'
 import { createTelegramCollections } from './services/telegram-collections.js'
 import { createTelegramImportService } from './services/telegram-imports.js'
@@ -30,7 +31,7 @@ type BotOptions = {
   dashboardOrigin?: string
   signal: AbortSignal
   env: OpenAIConfig
-  analysis: { hosted: boolean; deliver: (jobId: string) => Promise<void> }
+  analysis: { hosted: boolean; deliver: Deliver }
   state?: ReturnType<typeof createTelegramBotState>
 }
 

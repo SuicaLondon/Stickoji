@@ -4,7 +4,7 @@ import { failure, success } from '../contracts/result.js'
 import { AssetUnavailable } from '../contracts/asset-storage.js'
 import { operationalErrors } from '../contracts/job-errors.js'
 import type { ContextRepository } from '../repositories/context-store.js'
-import type { Completion, JobFailure, JobRepository } from '../repositories/job-store.js'
+import type { Completion, JobAction, JobFailure, JobRepository } from '../repositories/job-store.js'
 import {
   analysisFrameCounts,
   analysisSchema,
@@ -15,7 +15,7 @@ import {
 import { embeddingModel, model } from '../platform/openai/config.js'
 import { analysisPrompt } from '../prompts/analysis.js'
 import { analysisContext } from './context.js'
-import { deliverBatch } from './hosted-analysis.js'
+import { deliverBatch, type Deliver } from './hosted-analysis.js'
 import { chargeFor } from './usage.js'
 import { direct, type Dispatch } from './openai-dispatch.js'
 
@@ -65,7 +65,7 @@ export function createJobService(
   provider: AnalysisProvider,
   frames: (digest: string) => Promise<Buffer[]>,
   dispatch: Dispatch = direct,
-  deliver?: (jobId: string) => Promise<void>,
+  deliver?: Deliver,
 ) {
   async function enqueue(stickerId: string, reanalyze?: boolean) {
     const job = await repository.enqueue(stickerId, reanalyze)
@@ -73,10 +73,10 @@ export function createJobService(
     return success(job)
   }
 
-  async function retry(jobId: string) {
-    const job = await repository.retry(jobId)
+  async function retry(jobId: string, action: JobAction) {
+    const job = await repository.retry(jobId, action)
     if (!job) return failure('conflict')
-    if (job.state === 'queued') await deliver?.(job.id)
+    if (job.state === 'queued') await deliver?.(job)
     return success(job)
   }
 

@@ -8,11 +8,9 @@ import {
 } from '../catalog/analysis-review.js'
 import { failure, success } from '../contracts/result.js'
 import type { ReviewRepository } from '../repositories/review-store.js'
+import type { Deliver } from './hosted-analysis.js'
 
-export function createReviewService(
-  repository: ReviewRepository,
-  deliver?: (jobId: string) => Promise<void>,
-) {
+export function createReviewService(repository: ReviewRepository, deliver?: Deliver) {
   async function submit(input: ManualReview | ReviewDecision) {
     const base = await repository.active(input)
     if (!base) return failure('conflict')
@@ -43,7 +41,7 @@ export function createReviewService(
     const reuseEmbedding = 'action' in input && canReuseEmbeddingForKeywords(base.data, data)
     const job = await repository.save(input, data, reuseEmbedding)
     if (!job) return failure('conflict')
-    if (job.state === 'queued') await deliver?.(job.id)
+    if (job.state === 'queued') await deliver?.(job)
     return success(job)
   }
 

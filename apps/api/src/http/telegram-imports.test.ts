@@ -165,7 +165,9 @@ it('stops before inference when Telegram is unavailable and permits a manual ret
   expect(provider.analyze).not.toHaveBeenCalled()
   expect(provider.embed).not.toHaveBeenCalled()
   expect(await request('/usage')).toEqual(usage)
-  expect(await request('/jobs/retry', { id: job.id })).toMatchObject({ state: 'queued' })
+  expect(await request('/jobs/retry', { id: job.id, action: 'retry' })).toMatchObject({
+    state: 'queued',
+  })
 })
 
 it('rejects missing, unavailable or substituted media and allows a fresh retry', async () => {

@@ -100,7 +100,8 @@ account or role change clears the previous session's private data. Dashboard wri
 name the account they are for. The API refuses them once the browser's session
 belongs to another account.
 Only owners can manage invitations and grants, inspect keys, read audit history
-and see usage or budget settings. Admins see estimates before confirming analysis.
+and see usage or budget settings. The dashboard still shows admins an estimate before
+they confirm analysis. Telegram shows only the eligible count.
 
 The [audit actor](../apps/api/src/platform/audit-actor.ts) identifies the signed-in account,
 Telegram sender or anonymous local source. The [audit repository](../apps/api/src/repositories/audit-store.ts)
@@ -172,7 +173,7 @@ The [dashboard cache](../apps/web/src/api/sync.ts) keeps separate cursors for
 `POST /jobs/sync` and `POST /stickers/sync`. Each starts with an empty request
 object and a full list. Later reads send the last successful cursor and merge
 changed rows by ID. A deletion resets the affected list. Hosted responses also
-include stalled jobs so a retry button can appear or disappear as leases expire.
+include stalled jobs so their buttons can appear or disappear as leases expire.
 
 **Retry all** sends the confirmed job IDs in one `POST /jobs/retry-batch` request,
 across all pages and filters. The [repository](../apps/api/src/repositories/job-store.ts)
@@ -180,6 +181,11 @@ locks the selected rows and requeues only eligible failed or paused jobs, preser
 their stage and any saved draft. Once the server receives the request, the tab can
 close. The [service](../apps/api/src/services/jobs.ts) reports accepted, unconfirmed
 and skipped counts after delivery. Stalled deliveries still have individual controls.
+
+`POST /jobs/retry` changes one job and names the action its button showed. `retry` requeues
+a failed or paused job, `resume` sends a stalled delivery again and `check` holds a lost
+attempt for reconciliation. The repository compares the action with the job's current state
+under the row lock and refuses one that no longer fits. A late check never queues paid work.
 
 The [sync query](../apps/api/src/repositories/dashboard-sync.ts) reads the rows
 and the oldest open transaction ID in the same PostgreSQL snapshot. The next
@@ -195,9 +201,12 @@ The [consumer](../apps/api/src/services/hosted-analysis.ts) claims that ID in
 PostgreSQL and reserves each stage separately. The `hosted` flag keeps local
 workers from claiming cloud jobs. Redelivery can resume embedding
 from a saved draft. An uncertain charge or expired lease puts the attempt on
-hold for reconciliation. A failed send leaves unclaimed work available for
-manual retry. Owners and admins can resume a queued job after three minutes without
-a new worker claim. The queue carries no images, prompts or credentials.
+hold for reconciliation. An expired lease is held even if an import has moved the
+sticker's Telegram file. Claims, deliveries and retries still require the file.
+A failed send leaves unclaimed work available for manual retry. The queue may have
+accepted that message anyway, so a late failure never stops a job that has changed
+since it was queued. Owners and admins can resume a queued job after three minutes
+without a new worker claim. The queue carries no images, prompts or credentials.
 
 ## Search paths
 

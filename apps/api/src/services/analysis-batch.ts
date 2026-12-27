@@ -1,11 +1,11 @@
 import { analysisEstimate } from '../../../shared/analysis-cost.js'
 import type { AnalysisConfirmation, AnalysisScope } from '../catalog/analysis-batch.js'
 import type { createAnalysisBatchRepository } from '../repositories/analysis-batch-store.js'
-import { deliverBatch, QueueUnavailable } from './hosted-analysis.js'
+import { deliverBatch, QueueUnavailable, type Deliver } from './hosted-analysis.js'
 
 export function createAnalysisBatchService(
   repository: ReturnType<typeof createAnalysisBatchRepository>,
-  deliver?: (jobId: string) => Promise<void>,
+  deliver?: Deliver,
 ) {
   return {
     async preview(scope: AnalysisScope) {
@@ -24,10 +24,7 @@ export function createAnalysisBatchService(
     async confirm(input: AnalysisConfirmation) {
       const rows = await repository.confirm(input)
       if (deliver) {
-        const unconfirmed = await deliverBatch(
-          rows.map(({ jobId }) => jobId),
-          deliver,
-        )
+        const unconfirmed = await deliverBatch(rows, deliver)
         if (unconfirmed) throw new QueueUnavailable()
       }
       return { stickerIds: rows.map(({ stickerId }) => stickerId), queued: rows.length }

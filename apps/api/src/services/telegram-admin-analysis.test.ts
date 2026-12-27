@@ -274,7 +274,7 @@ it('leaves proposals open when a validation error prevents publication', async (
 it('identifies the selected sticker even if it has no preview', async () => {
   const id = await proposal('local')
   await store.delete(telegramStickerFiles)
-  const local = createAdminAnalysis(db, { hosted: false, deliver: send })
+  const local = createAdminAnalysis(db, { hosted: false, deliver: vi.fn() })
   const page = await local({ kind: 'reviews' })
   expect(page.stickerFileId).toBeUndefined()
   expect(page.text).toContain('No preview')

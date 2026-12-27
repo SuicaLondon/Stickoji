@@ -231,7 +231,7 @@ it('walks through catalog recovery, curation, reanalysis and four-mode compariso
   const [paused] = await request('/jobs')
   expect(paused.state).toBe('paused')
   await request('/settings', { budget: 1000000 })
-  await request('/jobs/retry', { id: paused.id })
+  await request('/jobs/retry', { id: paused.id, action: 'retry' })
   for (let i = 0; i < 2; i++) expect(await runNext()).toBe(true)
   await request('/stickers/tags', { id, tags: ['custom'] })
   await request('/stickers/analyze', { id, reanalyze: true })
@@ -273,7 +273,7 @@ it('settles an uncertain attempt once and recovers without disclosing provider e
   const job = (await request('/jobs')).find((j: { sticker_id: string }) => j.sticker_id === id)
   expect(job.state).toBe('held')
   expect(job.error).not.toContain('private')
-  await request('/jobs/retry', { id: job.id }, 409)
+  await request('/jobs/retry', { id: job.id, action: 'retry' }, 409)
   expect(await request('/jobs/retry-batch', { ids: [job.id] })).toEqual({
     accepted: 0,
     unconfirmed: 0,
@@ -284,7 +284,7 @@ it('settles an uncertain attempt once and recovers without disclosing provider e
   const charge = { id: held[0].id, cost: 10 }
   await request('/usage/reconcile', charge)
   await request('/usage/reconcile', charge, 409)
-  await request('/jobs/retry', { id: job.id })
+  await request('/jobs/retry', { id: job.id, action: 'retry' })
   for (let i = 0; i < 2; i++) expect(await runNext()).toBe(true)
   expect(await request('/stickers/history', { id })).toHaveLength(1)
 })
@@ -394,7 +394,7 @@ it('keeps a rejected proposal without paying for an embedding or changing search
   const target = { stickerId: id, reviewId: job.id, baseRevisionId: base.id }
   const decision = { ...target, action: 'keep' }
   const usage = await request('/usage')
-  await request('/jobs/retry', { id: job.id }, 409)
+  await request('/jobs/retry', { id: job.id, action: 'retry' }, 409)
   await request('/stickers/analyze', { id, reanalyze: true }, 409)
   await request('/stickers/reviews/decide', { ...decision, baseRevisionId: job.id }, 409)
   await request('/stickers/reviews/decide', { ...decision, stickerId: job.id }, 409)

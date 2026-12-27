@@ -1,29 +1,34 @@
-import type { JobRepository } from '../repositories/job-store.js'
+import type { JobRepository, QueuedJob } from '../repositories/job-store.js'
 import type { createJobService } from './jobs.js'
 
 export class QueueUnavailable extends Error {}
 
+export type Deliver = (job: QueuedJob) => Promise<void>
+
 // The transaction has committed every job. A failed send must not strand later jobs.
 const deliveryConcurrency = 4
 
-export async function deliverBatch(ids: string[], deliver: (jobId: string) => Promise<void>) {
+export async function deliverBatch(queued: QueuedJob[], deliver: Deliver) {
   let unconfirmed = 0
-  for (let start = 0; start < ids.length; start += deliveryConcurrency) {
-    const group = ids.slice(start, start + deliveryConcurrency)
-    const results = await Promise.allSettled(group.map((id) => deliver(id)))
+  for (let start = 0; start < queued.length; start += deliveryConcurrency) {
+    const group = queued.slice(start, start + deliveryConcurrency)
+    const results = await Promise.allSettled(group.map((job) => deliver(job)))
     unconfirmed += results.filter((result) => result.status === 'rejected').length
   }
   return unconfirmed
 }
 
-export function createDelivery(repository: JobRepository, send: (jobId: string) => Promise<void>) {
-  return async (jobId: string) => {
+export function createDelivery(
+  repository: JobRepository,
+  send: (jobId: string) => Promise<void>,
+): Deliver {
+  return async (job) => {
     try {
-      await send(jobId)
+      await send(job.id)
     } catch {
       // The broker may have accepted the message before we lost its response.
       // Never cancel an attempt the worker has already claimed.
-      await repository.markUndelivered(jobId)
+      await repository.markUndelivered(job)
       throw new QueueUnavailable()
     }
   }

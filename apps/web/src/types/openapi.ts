@@ -5188,7 +5188,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry a failed or paused job */
+        /** Retry a failed or paused job, resume a stalled delivery or hold a lost attempt */
         post: {
             parameters: {
                 query?: never;
@@ -5201,6 +5201,8 @@ export interface paths {
                     "application/json": {
                         /** Format: uuid */
                         id: string;
+                        /** @enum {string} */
+                        action: "retry" | "resume" | "check";
                     };
                 };
             };

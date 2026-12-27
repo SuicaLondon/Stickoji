@@ -46,6 +46,11 @@ export const jobFields = {
   attempt_id: jobs.attempt_id,
 }
 
+// Every write stamps a job with its transaction. A delivery keeps the stamp of the write
+// that queued the job, so a late failure can tell whether anything has changed since.
+export const deliveryFields = { ...jobFields, sync_xid: jobs.sync_xid }
+export type QueuedJob = Pick<typeof jobs.$inferSelect, 'id' | 'sync_xid'>
+
 export async function enqueue(client: PoolClient, stickerId: string, reanalyze = false) {
   const store = orm(client)
   const [sticker] = await store
@@ -87,8 +92,14 @@ function hostedMedia(store: ReturnType<typeof orm>) {
   )
 }
 
+// An import can move a sticker's only Telegram file while its job is running. A lost attempt
+// must still be found and held, which sends nothing. Every other step needs the file.
+function hostedReady(store: ReturnType<typeof orm>) {
+  return or(eq(jobs.state, 'running'), hostedMedia(store))
+}
+
 function hostedTarget(store: ReturnType<typeof orm>, jobId: string) {
-  return and(eq(jobs.id, jobId), eq(jobs.hosted, true), hostedMedia(store))
+  return and(eq(jobs.id, jobId), eq(jobs.hosted, true), hostedReady(store))
 }
 
 const expiredLease = and(eq(jobs.state, 'running'), lte(jobs.lease_until, now))
@@ -111,7 +122,7 @@ function stalled(store: ReturnType<typeof orm>) {
 
 function listingFields(store: ReturnType<typeof orm>, expired?: SQL) {
   if (!expired) return jobFields
-  const redeliverable = sql<boolean>`case when ${expired} then ${hostedMedia(store)} else false end`
+  const redeliverable = sql<boolean>`case when ${expired} then ${hostedReady(store)} else false end`
   return { ...jobFields, redeliverable }
 }
 
@@ -150,7 +161,15 @@ async function holdExpired(store: ReturnType<typeof orm>, target: SQL | undefine
     .where(and(eq(usageEvents.id, expired.attemptId), eq(usageEvents.outcome, 'pending')))
 }
 
-const retryable = inArray(jobs.state, ['failed', 'paused'])
+// The dashboard names the action its button showed. Another admin may have changed the job since,
+// and a late check of a lost attempt must never become a paid retry.
+const actionStates = {
+  retry: inArray(jobs.state, ['failed', 'paused']),
+  resume: eq(jobs.state, 'queued'),
+  check: eq(jobs.state, 'running'),
+}
+export type JobAction = keyof typeof actionStates
+const retryable = actionStates.retry
 const resetRetry = { state: 'queued' as const, error: null, attempts: 0 }
 
 function retryAudit(
@@ -189,26 +208,27 @@ function retryBatch(db: Pool, ids: string[], hosted: boolean) {
       .for('update')
     if (!selected.length) return []
     const locked = selected.map((job) => job.id)
-    await store
+    const queued = await store
       .update(jobs)
       .set({ ...resetRetry, hosted, available_at: now })
       .where(sql`${jobs.id} = any(${sql.param(locked)}::uuid[])`)
+      .returning({ id: jobs.id, sync_xid: jobs.sync_xid })
     await recordAudit(client, ...selected.map(retryAudit))
-    return locked
+    return queued
   })
 }
 
-function retry(db: Pool, jobId: string, hosted: boolean) {
+function retry(db: Pool, jobId: string, action: JobAction, hosted: boolean) {
   return transaction(db, async (client) => {
     const store = orm(client)
     await lockAdminGrant(store)
     let eligible: SQL | undefined = retryable
-    if (hosted) eligible = and(hostedMedia(store), or(retryable, stalled(store)))
+    if (hosted) eligible = and(hostedReady(store), or(retryable, stalled(store)))
     const target = eq(jobs.id, jobId)
     const [current] = await store
       .select(jobFields)
       .from(jobs)
-      .where(and(target, eligible))
+      .where(and(target, actionStates[action], eligible))
       .for('update')
     if (!current) return null
 
@@ -228,7 +248,7 @@ function retry(db: Pool, jobId: string, hosted: boolean) {
           ...(!redelivery && resetRetry),
         })
         .where(target)
-        .returning(jobFields)
+        .returning(deliveryFields)
       job = updated
     }
     await recordAudit(client, retryAudit(current))
@@ -262,12 +282,20 @@ async function deliveryState(db: Pool, jobId: string) {
   return { state: 'done' as const }
 }
 
-async function markUndelivered(db: Pool, jobId: string) {
-  const store = orm(db)
-  await store
+// The queue can accept a message and still report a failure. By then a worker may have
+// queued the next stage, or an admin may have sent the job again. Leave both alone.
+async function markUndelivered(db: Pool, { id, sync_xid }: QueuedJob) {
+  await orm(db)
     .update(jobs)
     .set({ state: 'failed', error: operationalErrors.delivery })
-    .where(and(hostedTarget(store, jobId), eq(jobs.state, 'queued')))
+    .where(
+      and(
+        eq(jobs.id, id),
+        eq(jobs.sync_xid, sync_xid),
+        eq(jobs.hosted, true),
+        eq(jobs.state, 'queued'),
+      ),
+    )
 }
 
 // Compute the delay against the same clock that issued the leases. A budget change
@@ -523,12 +551,12 @@ export function createJobRepository(db: Pool, { hosted = false } = {}) {
   return {
     nextDelay: () => nextDelay(db),
     deliveryState: (jobId: string) => deliveryState(db, jobId),
-    markUndelivered: (jobId: string) => markUndelivered(db, jobId),
+    markUndelivered: (job: QueuedJob) => markUndelivered(db, job),
     enqueue: (id: string, reanalyze?: boolean) =>
       transaction(db, (client) => enqueue(client, id, reanalyze)),
     listJobs: async () => (await syncJobs(db, hosted)).items,
     syncJobs: (cursor?: string) => syncJobs(db, hosted, cursor),
-    retry: (id: string) => retry(db, id, hosted),
+    retry: (id: string, action: JobAction) => retry(db, id, action, hosted),
     retryBatch: (ids: string[]) => retryBatch(db, ids, hosted),
     async claim(budgets: JobBudgets, jobId?: string) {
       if (hosted !== (jobId !== undefined)) return null

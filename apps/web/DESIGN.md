@@ -484,7 +484,7 @@ An open group lists its stickers in the same slots as the collection's page. The
 
 Use one page panel per held charge, sorted by hold time, with a 1px warn border at 30% opacity. Show the status mark, operation, hold time, reserved amount and key source. Include the job ID when present. If a sticker is available, show its thumbnail and link its catalog code to the library. Use monospace for the amount, job ID and catalog code.
 
-Use an ordered list with amber number markers. Hide the duplicate markers from assistive technology. First, ask the owner to check provider billing at the charge's UTC time. Then require confirmation before recording the verified cost. Replace the steps with an ok notice and Done. Show and focus Retry job only when the failed job matches this charge. Otherwise focus Done. With no held charges, show “No held charges.” beside the section title.
+Use an ordered list with amber number markers. Hide the duplicate markers from assistive technology. First, ask the owner to check provider billing at the charge's UTC time. Then require confirmation before recording the verified cost. Replace the steps with an ok notice and Done. Show Retry job before Done only when the failed job matches this charge. Focus Done either way and keep it in place, so a second press never starts a paid retry. With no held charges, show “No held charges.” beside the section title.
 
 ### Telegram Set Preview
 

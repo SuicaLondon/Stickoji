@@ -36,8 +36,8 @@ for one sticker, a set or a collection. Online analysis supports static WebP sti
 WebM videos and TGS stickers from Telegram. Each analysis uses one image for a still
 sticker or four ordered frames for an animation. Show the eligible count, estimated
 cost and sampling details before confirmation. Explain format restrictions beside
-disabled actions. Both roles can retry failed or paused jobs, resume a stalled delivery
-and decide on proposed versions.
+disabled actions. Both roles can retry failed or paused jobs, resume a stalled delivery,
+check a stalled job and decide on proposed versions. A check never starts a paid analysis.
 Let both roles correct and merge analysis fields. Only owners can manage API keys,
 set the shared budget and reconcile charges in production. Support desktop workspaces and narrow phone screens. The API handles
 Telegram and paid provider requests. Keep credentials on the server.
